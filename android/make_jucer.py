@@ -15,6 +15,9 @@ juce = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(root,
 version = sys.argv[2] if len(sys.argv) > 2 else "0.0.0"
 here = os.path.join(root, "android")
 rel = lambda p: os.path.relpath(p, here)
+# Header paths are used as written from the generated app folder (Builds/Android/app).
+appdir = os.path.join(here, "Builds", "Android", "app")
+hdr = os.path.relpath(os.path.join(root, "core", "include"), appdir)
 
 # Desktop/Apple-only sources stay out.
 skip = {"MediaFoundationDecoder.cpp", "AppleAacEncoder.cpp"}
@@ -23,7 +26,12 @@ core = sorted(glob.glob(os.path.join(root, "core/src/*.cpp")))
 
 p = ET.Element("JUCERPROJECT", id="YNOTAN", name="Ynot", projectType="guiapp", version=version,
                companyName="Ynot", bundleIdentifier="com.ynot.app", cppLanguageStandard="20",
-               displaySplashScreen="0", jucerFormatVersion="1")
+               displaySplashScreen="0", jucerFormatVersion="1",
+               # What JUCE's CMake API adds for every target: the module settings, visible to our
+               # sources too (they include module headers directly, not a JuceHeader.h).
+               defines=" ".join(["JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1", "JUCE_WEB_BROWSER=0", "JUCE_USE_CURL=0",
+                                 "JUCE_USE_MP3AUDIOFORMAT=1", "JUCE_PLUGINHOST_VST3=0", "JUCE_PLUGINHOST_AU=0",
+                                 "JUCE_USE_ANDROID_OBOE=1", "JUCE_DISPLAY_SPLASH_SCREEN=0"]))
 main = ET.SubElement(p, "MAINGROUP", id="MAIN", name="Ynot")
 n = 0
 def add(group, path, compile=True, resource=False):
@@ -56,11 +64,11 @@ a = ET.SubElement(ex, "ANDROIDSTUDIO", targetFolder="Builds/Android", androidMin
                   androidEnableRemoteNotifications="0", androidExternalReadNeeded="1",
                   androidExternalWriteNeeded="0", bigIcon=icon, smallIcon=icon,
                   extraCompilerFlags="-fexceptions -frtti",
-                  headerPath=rel(os.path.join(root, "core/include")))
+                  headerPath=hdr)
 cfgs = ET.SubElement(a, "CONFIGURATIONS")
 for debug, name in (("1", "Debug"), ("0", "Release")):
     ET.SubElement(cfgs, "CONFIGURATION", isDebug=debug, name=name, architectures="arm64-v8a x86_64",
-                  optimisation="3" if debug == "0" else "1", headerPath=rel(os.path.join(root, "core/include")))
+                  optimisation="3" if debug == "0" else "1", headerPath=hdr)
 paths = ET.SubElement(a, "MODULEPATHS")
 for m in modules:
     ET.SubElement(paths, "MODULEPATH", id=m, path=rel(os.path.join(juce, "modules")))

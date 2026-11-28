@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<JUCERPROJECT id="YNOTAN" name="Ynot" projectType="guiapp" version="0.21.0" companyName="Ynot" bundleIdentifier="com.ynot.app" cppLanguageStandard="20" displaySplashScreen="0" jucerFormatVersion="1" defines="JUCE_APPLICATION_NAME_STRING=&quot;Ynot&quot; JUCE_APPLICATION_VERSION_STRING=&quot;0.21.0&quot;">
+<JUCERPROJECT id="YNOTAN" name="Ynot" projectType="guiapp" version="0.21.0" companyName="Ynot" bundleIdentifier="com.ynot.app" cppLanguageStandard="20" displaySplashScreen="0" jucerFormatVersion="1" defines="JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_PLUGINHOST_VST3=0 JUCE_PLUGINHOST_AU=0 JUCE_USE_ANDROID_OBOE=1 JUCE_DISPLAY_SPLASH_SCREEN=0">
   <MAINGROUP id="MAIN" name="Ynot">
     <GROUP id="GAPP" name="app">
       <FILE id="F00001" name="AiPanel.cpp" compile="1" resource="0" file="../app/src/AiPanel.cpp" />
@@ -75,10 +75,10 @@
     <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
   </MODULES>
   <EXPORTFORMATS>
-    <ANDROIDSTUDIO targetFolder="Builds/Android" androidMinimumSDK="26" androidTargetSDK="34" androidScreenOrientation="unspecified" microphonePermissionNeeded="1" androidInternetNeeded="1" androidBluetoothNeeded="1" androidEnableRemoteNotifications="0" androidExternalReadNeeded="1" androidExternalWriteNeeded="0" bigIcon="F00053" smallIcon="F00053" extraCompilerFlags="-fexceptions -frtti" headerPath="../core/include">
+    <ANDROIDSTUDIO targetFolder="Builds/Android" androidMinimumSDK="26" androidTargetSDK="34" androidScreenOrientation="unspecified" microphonePermissionNeeded="1" androidInternetNeeded="1" androidBluetoothNeeded="1" androidEnableRemoteNotifications="0" androidExternalReadNeeded="1" androidExternalWriteNeeded="0" bigIcon="F00053" smallIcon="F00053" extraCompilerFlags="-fexceptions -frtti" headerPath="../../../../core/include">
       <CONFIGURATIONS>
-        <CONFIGURATION isDebug="1" name="Debug" architectures="arm64-v8a x86_64" optimisation="1" headerPath="../core/include" />
-        <CONFIGURATION isDebug="0" name="Release" architectures="arm64-v8a x86_64" optimisation="3" headerPath="../core/include" />
+        <CONFIGURATION isDebug="1" name="Debug" architectures="arm64-v8a x86_64" optimisation="1" headerPath="../../../../core/include" />
+        <CONFIGURATION isDebug="0" name="Release" architectures="arm64-v8a x86_64" optimisation="3" headerPath="../../../../core/include" />
       </CONFIGURATIONS>
       <MODULEPATHS>
         <MODULEPATH id="juce_core" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
