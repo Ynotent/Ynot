@@ -108,3 +108,56 @@ TEST("collab: edits cannot change ids or the format header") {
     CHECK(a.project().findTrack("t1") != nullptr);
     CHECK_EQ(a.document().getInt("formatVersion", 0), int64_t(1));
 }
+
+TEST("collab: whole-project edits become operations; two people editing at once converge") {
+    auto dir = th::tempDir("collab-diff");
+    Project start = makeDemoProject(dir);
+    const Json base = projectToJson(start);
+    Replica a("alice", base), b("bob", base);
+    Project pa = start, pb = start;
+
+    // Alice: renames a track, adds a reverb return with a send, moves the tempo.
+    const std::string vox = pa.tracks[0].id;
+    renameTrack(pa, vox, "Alice vocal");
+    const auto rev = addEffectReturn(pa, kBuiltinReverb);
+    setSend(pa, vox, rev, -12);
+    setTempo(pa, 96);
+    auto opsA = a.commitDocument(projectToJson(pa));
+    CHECK(!opsA.empty());
+    CHECK(a.document() == projectToJson(pa));  // applying them reproduces Alice's song exactly
+
+    // Bob, at the same time: deletes the strings track, adds a drum track, a master limiter.
+    std::string strings;
+    for (const auto& t : pb.tracks)
+        if (t.name == "Strings") strings = t.id;
+    removeTrack(pb, strings);
+    addDrumTrack(pb, 0, 2);
+    pb.masterInserts.push_back(makeBuiltin(kBuiltinLimiter, "Ynot Limiter"));
+    auto opsB = b.commitDocument(projectToJson(pb));
+    CHECK(b.document() == projectToJson(pb));
+
+    // Exchange (over the network, in any order).
+    for (const auto& op : opsB) a.receive(Operation::fromJson(op.toJson()));
+    for (const auto& op : opsA) b.receive(Operation::fromJson(op.toJson()));
+    CHECK(a.document() == b.document());
+    const Project merged = a.project();
+    CHECK(merged.findTrack(vox)->name == "Alice vocal");
+    CHECK(merged.findTrack(strings) == nullptr);
+    CHECK(merged.findTrack(rev) != nullptr);
+    CHECK_NEAR(merged.tempoBpm, 96.0, 1e-9);
+    CHECK_EQ(merged.masterInserts.size(), size_t(1));
+    bool drums = false;
+    for (const auto& t : merged.tracks) drums |= t.name == "Drums";
+    CHECK(drums);
+
+    // Reordering effects replaces the chain (order matters); removing a field removes it.
+    Project pc = a.project();
+    addInsert(pc, vox, makeBuiltin(kBuiltinEq, "Ynot EQ"), 0);
+    pc.findTrack(vox)->outputBusId = rev;
+    a.commitDocument(projectToJson(pc));
+    CHECK(a.document() == projectToJson(pc));
+    pc.findTrack(vox)->outputBusId.clear();
+    a.commitDocument(projectToJson(pc));
+    CHECK(a.document() == projectToJson(pc));
+    CHECK(a.commitDocument(projectToJson(pc)).empty());  // nothing changed, nothing sent
+}

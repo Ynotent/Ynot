@@ -1,5 +1,6 @@
 #include "ynot/collab.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <stdexcept>
@@ -85,6 +86,7 @@ bool applyOperation(Json& doc, const Operation& op) {
     switch (op.kind) {
         case OpKind::Set:
             if (isProtectedKey(op.key)) return false;
+            if (op.value.isNull()) return node->erase(op.key);  // null = the field was removed
             (*node)[op.key] = op.value;
             return true;
         case OpKind::Insert: {
@@ -109,6 +111,82 @@ bool applyOperation(Json& doc, const Operation& op) {
         }
     }
     return false;
+}
+
+namespace {
+bool isIdArray(const Json& v) {
+    if (!v.isArray()) return false;
+    for (const auto& e : v.asArray())
+        if (!e.isObject() || e.getString("id", "").empty()) return false;
+    return true;
+}
+
+std::vector<std::string> idsOf(const Json& arr) {
+    std::vector<std::string> ids;
+    for (const auto& e : arr.asArray()) ids.push_back(e.getString("id", ""));
+    return ids;
+}
+
+void diffInto(const Json& a, const Json& b, DocPath& path, std::vector<Operation>& out) {
+    std::vector<std::string> keys;
+    for (const auto& [k, v] : a.asObject()) keys.push_back(k);
+    for (const auto& [k, v] : b.asObject())
+        if (!a.contains(k)) keys.push_back(k);
+    for (const auto& k : keys) {
+        if (isProtectedKey(k)) continue;
+        const Json* va = a.find(k);
+        const Json* vb = b.find(k);
+        auto set = [&](Json v) { out.push_back({Hlc{}, OpKind::Set, path, k, std::move(v)}); };
+        if (!vb) { set(Json()); continue; }
+        if (!va) { set(*vb); continue; }
+        if (*va == *vb) continue;
+        const bool idArrays = isIdArray(*va) && isIdArray(*vb) && (!va->asArray().empty() || !vb->asArray().empty());
+        if (idArrays) {
+            // Element-wise, as long as applying it gives the same order (kept elements in order,
+            // new ones at the end); otherwise the order itself changed: replace the collection.
+            const auto ida = idsOf(*va), idb = idsOf(*vb);
+            std::vector<std::string> expect;
+            for (const auto& id : ida)
+                if (std::find(idb.begin(), idb.end(), id) != idb.end()) expect.push_back(id);
+            for (const auto& id : idb)
+                if (std::find(ida.begin(), ida.end(), id) == ida.end()) expect.push_back(id);
+            if (expect == idb) {
+                for (const auto& id : ida)
+                    if (std::find(idb.begin(), idb.end(), id) == idb.end())
+                        out.push_back({Hlc{}, OpKind::Remove, path, k, Json(id)});
+                for (const auto& eb : vb->asArray()) {
+                    const std::string id = eb.getString("id", "");
+                    const Json* ea = nullptr;
+                    for (const auto& x : va->asArray())
+                        if (x.getString("id", "") == id) ea = &x;
+                    if (!ea) {
+                        out.push_back({Hlc{}, OpKind::Insert, path, k, eb});
+                    } else if (!(*ea == eb)) {
+                        path.push_back({k, id});
+                        diffInto(*ea, eb, path, out);
+                        path.pop_back();
+                    }
+                }
+                continue;
+            }
+        }
+        set(*vb);
+    }
+}
+}  // namespace
+
+std::vector<Operation> diffDocuments(const Json& before, const Json& after) {
+    std::vector<Operation> out;
+    if (!before.isObject() || !after.isObject()) return out;
+    DocPath path;
+    diffInto(before, after, path, out);
+    return out;
+}
+
+std::vector<Operation> Replica::commitDocument(const Json& after) {
+    std::vector<Operation> out;
+    for (auto& d : diffDocuments(doc_, after)) out.push_back(stamp(d.kind, d.path, d.key, std::move(d.value)));
+    return out;
 }
 
 static int64_t systemWallMs() {

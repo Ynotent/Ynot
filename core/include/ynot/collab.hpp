@@ -70,6 +70,12 @@ public:
     Operation insert(const DocPath& path, const std::string& collection, Json element);
     Operation remove(const DocPath& path, const std::string& collection, const std::string& id);
 
+    // Records whatever changed between the current document and `after` (an edited copy of the
+    // project, e.g. projectToJson after any edit) as operations: fields that changed are Set,
+    // elements of id'd collections (tracks, clips, plugins, media...) are Inserted/Removed and
+    // edited in place. Applies them and returns them for broadcast.
+    std::vector<Operation> commitDocument(const Json& after);
+
     // Remote ops (from relay or another device). Idempotent; any order.
     void receive(const Operation& op);
 
@@ -95,6 +101,9 @@ private:
     Hlc clock_;
     int64_t (*wall_)();
 };
+
+// The changes that turn `before` into `after`, as unstamped operations (ts empty).
+std::vector<Operation> diffDocuments(const Json& before, const Json& after);
 
 // Convenience paths.
 inline DocPath trackPath(const std::string& trackId) { return {{"tracks", trackId}}; }
