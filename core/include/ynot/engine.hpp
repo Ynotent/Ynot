@@ -23,6 +23,7 @@
 #include "ynot/model.hpp"
 
 namespace ynot {
+namespace detail { class SincTable; }
 
 // A MIDI event within an audio block: a note, a controller (CC: mod wheel, sustain pedal,
 // knobs...) or pitch bend.
@@ -166,6 +167,7 @@ private:
     std::vector<EngineIssue> issues_;
     EngineOptions opts_;
     TempoMap tempo_;
+    std::vector<std::pair<double, std::unique_ptr<detail::SincTable>>> sincTables_;
     int64_t pos_ = 0;
     std::vector<float> scratchL_, scratchR_;
     std::atomic<bool> metronome_{false};

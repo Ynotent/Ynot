@@ -9,6 +9,7 @@
 #include "ynot/drums.hpp"
 #include "ynot/edit.hpp"
 #include "ynot/effects.hpp"
+#include "sinc_internal.hpp"
 #include "ynot/pitch_correct.hpp"
 #include "ynot/project_format.hpp"
 
@@ -216,6 +217,7 @@ struct Engine::TrackState {
         int64_t startFrame, endFrame;
         double srcOffset, ratio, gain;
         const AudioBuffer* buf;
+        const detail::SincTable* sinc = nullptr;  // set when the clip needs resampling
     };
     std::vector<ClipSrc> clips;
     std::unique_ptr<PluginProcessor> instrument;
@@ -418,6 +420,21 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             }
         tracks_.push_back(std::move(ts));
     }
+    // Clips at another rate (or between samples) play through a windowed-sinc interpolator;
+    // one table per distinct ratio.
+    sincTables_.clear();
+    for (auto& ts : tracks_)
+        for (auto& c : ts->clips) {
+            const bool exact = std::abs(c.ratio - 1.0) < 1e-12 && std::abs(c.srcOffset - std::round(c.srcOffset)) < 1e-9;
+            if (exact) continue;
+            auto it = std::find_if(sincTables_.begin(), sincTables_.end(),
+                                   [&](const auto& t) { return std::abs(t.first - c.ratio) < 1e-9; });
+            if (it == sincTables_.end()) {
+                sincTables_.emplace_back(c.ratio, std::make_unique<detail::SincTable>(c.ratio));
+                it = sincTables_.end() - 1;
+            }
+            c.sinc = it->second.get();
+        }
     // Routing: outputs into buses and sends. A bus's own delay (latent effects) is made up by
     // the tracks routed into it reading further ahead.
     if (!isolate) {
@@ -566,19 +583,25 @@ void Engine::processSegment(float* left, float* right, int frames, const float* 
             const int64_t n = b.frames();
             int from = static_cast<int>(std::max<int64_t>(0, c.startFrame - srcStart));
             int to = static_cast<int>(std::min<int64_t>(frames, c.endFrame - srcStart));
+            const auto g = static_cast<float>(c.gain);
+            const int rc = std::min(1, b.channels - 1);
+            if (!c.sinc) {  // same rate, on whole samples: a straight copy
+                const auto off = static_cast<int64_t>(std::llround(c.srcOffset)) - c.startFrame + srcStart;
+                for (int i = from; i < to; ++i) {
+                    const int64_t idx = off + i;
+                    if (idx < 0) continue;
+                    if (idx >= n) break;
+                    l[i] += b.samples[static_cast<size_t>(idx * b.channels)] * g;
+                    r[i] += b.samples[static_cast<size_t>(idx * b.channels + rc)] * g;
+                }
+                continue;
+            }
             for (int i = from; i < to; ++i) {
-                double src = c.srcOffset + static_cast<double>(srcStart + i - c.startFrame) * c.ratio;
+                const double src = c.srcOffset + static_cast<double>(srcStart + i - c.startFrame) * c.ratio;
                 if (src < 0) continue;
-                int64_t i0 = static_cast<int64_t>(src);
-                if (i0 + 1 >= n) break;
-                float f = static_cast<float>(src - static_cast<double>(i0));
-                auto sample = [&](int64_t idx, int ch) {
-                    return b.samples[static_cast<size_t>(idx * b.channels + std::min(ch, b.channels - 1))];
-                };
-                float sl = sample(i0, 0) + (sample(i0 + 1, 0) - sample(i0, 0)) * f;
-                float sr2 = sample(i0, 1) + (sample(i0 + 1, 1) - sample(i0, 1)) * f;
-                l[i] += sl * static_cast<float>(c.gain);
-                r[i] += sr2 * static_cast<float>(c.gain);
+                if (src >= static_cast<double>(n - 1)) break;
+                l[i] += c.sinc->at(b.samples.data(), n, b.channels, 0, src) * g;
+                r[i] += c.sinc->at(b.samples.data(), n, b.channels, rc, src) * g;
             }
         }
 

@@ -99,6 +99,7 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_analysis.cpp
         core/tests/test_clearance.cpp
         core/tests/test_buses.cpp
+        core/tests/test_resample.cpp
         core/tests/test_inspire.cpp
         core/tests/test_packs.cpp
         core/tests/test_tempo.cpp
