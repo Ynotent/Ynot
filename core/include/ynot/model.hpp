@@ -191,6 +191,7 @@ struct Project {
     int timeSigDenominator = 4;
     double sampleRateHint = 48000;  // last-used device rate; informative only
     double masterGainDb = 0.0;      // master fader
+    std::vector<PluginInstance> masterInserts;  // effects on the whole mix (mastering), before the fader
     std::vector<Track> tracks;
     std::vector<MediaRef> media;
     std::vector<SampleCredit> credits;  // sample clearance (outside audio only)

@@ -195,6 +195,42 @@ public:
             };
             route_.setMouseClickGrabsKeyboardFocus(false);
             addAndMakeVisible(route_);
+        } else {
+            // Master effects (mastering chain): see, bypass, remove, add.
+            route_.setTooltip("Effects on the whole mix (mastering)");
+            route_.onClick = [this] {
+                juce::PopupMenu m;
+                const auto chain = session_.project().masterInserts;
+                if (chain.empty()) m.addSectionHeader("No master effects yet");
+                for (const auto& fx : chain) {
+                    juce::PopupMenu sub;
+                    sub.addItem("Bypass", true, fx.bypassed, [this, id = fx.id, b = fx.bypassed] {
+                        session_.edit([&](ynot::Project& p) {
+                            for (auto& x : p.masterInserts)
+                                if (x.id == id) x.bypassed = !b;
+                        });
+                    });
+                    sub.addItem("Remove", [this, id = fx.id] {
+                        session_.edit([&](ynot::Project& p) {
+                            p.masterInserts.erase(std::remove_if(p.masterInserts.begin(), p.masterInserts.end(),
+                                                                 [&](const ynot::PluginInstance& x) { return x.id == id; }),
+                                                  p.masterInserts.end());
+                        });
+                    });
+                    m.addSubMenu(juce::String(fx.name) + (fx.bypassed ? " (off)" : ""), sub);
+                }
+                m.addSeparator();
+                auto add = [this](const char* uid, const char* name) {
+                    session_.edit([&](ynot::Project& p) { p.masterInserts.push_back(ynot::makeBuiltin(uid, name)); });
+                };
+                m.addItem("Add Ynot EQ", [add] { add(ynot::kBuiltinEq, "Ynot EQ"); });
+                m.addItem("Add Ynot Compressor", [add] { add(ynot::kBuiltinCompressor, "Ynot Compressor"); });
+                m.addItem("Add Ynot Limiter", [add] { add(ynot::kBuiltinLimiter, "Ynot Limiter"); });
+                m.addItem("Mix Assistant: master it for me...", [this] { if (onOpenAssistant) onOpenAssistant(); });
+                m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(route_));
+            };
+            route_.setMouseClickGrabsKeyboardFocus(false);
+            addAndMakeVisible(route_);
         }
         fader_.onRightClick = [this] {
             showLearnMenu(id_.empty() ? MidiTarget::MasterVolume : MidiTarget::TrackVolume, fader_);
@@ -256,6 +292,8 @@ public:
         updating_ = true;
         if (id_.empty()) {
             name_.setText("Master", juce::dontSendNotification);
+            const auto n = static_cast<int>(session_.project().masterInserts.size());
+            route_.setButtonText(n ? "FX (" + juce::String(n) + ")" : juce::String("FX"));
             color_ = theme_.text;
             fader_.setValue(std::max(kMinDb, session_.project().masterGainDb), juce::dontSendNotification);
         } else if (const auto* t = session_.project().findTrack(id_)) {
@@ -306,6 +344,10 @@ public:
         auto r = getLocalBounds().reduced(6);
         r.removeFromTop(4);
         name_.setBounds(r.removeFromTop(20));
+        if (id_.empty()) {
+            route_.setBounds(r.removeFromTop(22).reduced(2, 0));
+            r.removeFromTop(2);
+        }
         if (!id_.empty()) {
             route_.setBounds(r.removeFromTop(22).reduced(2, 0));
             r.removeFromTop(2);
@@ -329,6 +371,10 @@ private:
         return juce::String(static_cast<int>(std::lround(std::abs(pan) * 100))) + (pan < 0 ? " L" : " R");
     }
 
+public:
+    std::function<void()> onOpenAssistant;
+
+private:
     Session& session_;
     const Theme& theme_;
     std::string id_;
@@ -348,6 +394,7 @@ MixerView::MixerView(Session& session, const Theme& theme) : session_(session), 
     viewport_.setScrollBarsShown(false, true);
     addAndMakeVisible(viewport_);
     master_ = std::make_unique<Strip>(session_, theme_, std::string());
+    master_->onOpenAssistant = [this] { if (onOpenAssistant) onOpenAssistant(); };
     addAndMakeVisible(*master_);
     refresh();
     startTimerHz(30);

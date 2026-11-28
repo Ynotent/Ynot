@@ -991,6 +991,65 @@ std::string Session::ideaToSampler(const ynot::InspiredIdea& idea, const std::st
     return id;
 }
 
+void Session::suggestMixAsync(ynot::MixStyle style, std::function<void(const ynot::MixPlan&)> done) {
+    if (!loaded_) return;
+    runInBackground(
+        [p = project_, dir = dir_.getFullPathName().toStdString(), rate = sampleRate_, style] {
+            ynot::PackageMediaProvider media(dir);
+            ynot::BuiltinPluginHost host;
+            return ynot::suggestMix(p, ynot::analyzeTracks(p, media, host, rate), style);
+        },
+        [done](ynot::MixPlan plan) { done(plan); });
+}
+
+void Session::applyMixActions(const std::vector<ynot::MixAction>& actions) {
+    if (actions.empty()) return;
+    edit([&](ynot::Project& p) { ynot::applyMixActions(p, actions); });
+}
+
+void Session::masterAsync(ynot::MasterTarget target, std::function<void(const ynot::MasterResult&)> done) {
+    if (!loaded_) return;
+    runInBackground(
+        [p = project_, dir = dir_.getFullPathName().toStdString(), rate = sampleRate_, target]() mutable {
+            ynot::PackageMediaProvider media(dir);
+            ynot::BuiltinPluginHost host;
+            auto r = ynot::masterSong(p, media, host, rate, target);
+            return std::make_pair(r, p.masterInserts);
+        },
+        [this, done](std::pair<ynot::MasterResult, std::vector<ynot::PluginInstance>> r) {
+            edit([&](ynot::Project& p) { p.masterInserts = r.second; });
+            done(r.first);
+        });
+}
+
+void Session::removeAssistantMastering() {
+    edit([](ynot::Project& p) {
+        p.masterInserts.erase(std::remove_if(p.masterInserts.begin(), p.masterInserts.end(),
+                                             [](const ynot::PluginInstance& x) { return x.params.getBool("assistant", false); }),
+                              p.masterInserts.end());
+    });
+}
+
+void Session::measureSongAsync(std::function<void(const ynot::LoudnessReport&)> done) {
+    if (!loaded_) return;
+    runInBackground(
+        [p = project_, dir = dir_.getFullPathName().toStdString(), rate = sampleRate_] {
+            ynot::PackageMediaProvider media(dir);
+            ynot::BuiltinPluginHost host;
+            return ynot::measureLoudness(ynot::renderProject(p, media, host, rate, 1.0));
+        },
+        [done](ynot::LoudnessReport r) { done(r); });
+}
+
+bool Session::usesThirdPartyPlugins() const {
+    for (const auto& t : project_.tracks) {
+        if (t.instrument && t.instrument->format != ynot::PluginFormat::Builtin && !t.instrument->bypassed) return true;
+        for (const auto& fx : t.inserts)
+            if (fx.format != ynot::PluginFormat::Builtin && !fx.bypassed) return true;
+    }
+    return false;
+}
+
 std::string Session::addPackSoundToSampler(const std::string& soundId) {
     std::string id;
     edit([&](ynot::Project& p) { id = ynot::addPackSoundToSampler(p, dir_.getFullPathName().toStdString(), soundId, sampleRate_); });

@@ -270,6 +270,15 @@ public:
     std::vector<std::string> addIdea(const ynot::InspiredIdea& idea, bool useIdeaTempo, const std::string& referenceName);
     std::string ideaToSampler(const ynot::InspiredIdea& idea, const std::string& referenceName);
 
+    // ---- Mix and mastering assistants (analysis renders in the background with the built-in
+    // processors; third-party plugins are left out of what the assistant listens to).
+    void suggestMixAsync(ynot::MixStyle style, std::function<void(const ynot::MixPlan&)> done);
+    void applyMixActions(const std::vector<ynot::MixAction>& actions);  // one undo step
+    void masterAsync(ynot::MasterTarget target, std::function<void(const ynot::MasterResult&)> done);
+    void removeAssistantMastering();
+    void measureSongAsync(std::function<void(const ynot::LoudnessReport&)> done);
+    bool usesThirdPartyPlugins() const;
+
     // ---- Ynot sound packs
     std::string addPackSoundToSampler(const std::string& soundId);
     std::string addPackSoundAsClip(const std::string& soundId);  // new audio track, at the playhead

@@ -18,6 +18,7 @@ public:
     ~MixerView() override;
 
     void refresh();  // tracks or their settings changed
+    std::function<void()> onOpenAssistant;  // master FX menu > Mix Assistant
     void resized() override;
     void paint(juce::Graphics& g) override;
 

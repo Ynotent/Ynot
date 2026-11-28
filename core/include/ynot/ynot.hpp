@@ -14,8 +14,10 @@
 #include "ynot/inspire.hpp"
 #include "ynot/engine.hpp"
 #include "ynot/json.hpp"
+#include "ynot/loudness.hpp"
 #include "ynot/media.hpp"
 #include "ynot/midi_recorder.hpp"
+#include "ynot/mixassist.hpp"
 #include "ynot/model.hpp"
 #include "ynot/packs.hpp"
 #include "ynot/platform.hpp"
@@ -28,5 +30,5 @@
 #include "ynot/ui_layout.hpp"
 
 namespace ynot {
-inline constexpr const char* kCoreVersion = "0.19.0";
+inline constexpr const char* kCoreVersion = "0.20.0";
 }

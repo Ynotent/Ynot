@@ -267,7 +267,18 @@ Done so far (built and tested on the Linux dev host only):
   Mac disk image (drag to Applications, with a note for unsigned builds) and a Windows
   installer (Inno Setup: shortcuts, uninstaller). Still unsigned until there are signing
   certificates (Apple Developer ID; a Windows code-signing certificate).
-- Verified for all of the above: core unit tests (129) and app smoke tests on Linux, plus
+- **Mix Assistant and Mastering Assistant (AI menu, or the Master strip's FX button):** listens
+  to every track pre-fader, recognises its role (name, instrument, spectrum), and suggests
+  level balance by style (Balanced, Vocal forward, Punchy, Warm), panning (never overrides the
+  user's), clean-up EQ (rumble, mud, presence/harshness), compression, reverb sends, and a
+  bass-vs-kick dip at the kick's frequency; tick suggestions, apply as one undo step; re-runs
+  replace its own EQ/compressors. Mastering: tone shelves, glue compression and a true-peak
+  look-ahead limiter on a new master effects chain, rendered and re-measured until within
+  0.5 LU of the target (Streaming -14, Loud -9, Dynamic -18 LUFS; -1 dBTP).
+- **New built-ins:** Ynot EQ (HP/LP, shelves, two peaks), Ynot Compressor, Ynot Limiter
+  (look-ahead, 4x sinc true-peak detection, delay-compensated); master effects chain;
+  BS.1770 loudness meter (integrated, short-term, LRA, true peak).
+- Verified for all of the above: core unit tests (136) and app smoke tests on Linux, plus
   UI checks on a virtual display. Not yet verified by ear or on real interfaces: the drum
   sounds, Ynot Tune on real vocals, a real MPK25, the sampler and AI on real recordings, M4A/MP3 encoding on real Macs/PCs, multi-channel
   interfaces, and buffer/rate changes on hardware.
@@ -378,7 +389,7 @@ Still to do:
 
 ### M7: AI features
 - Done (on-device, every platform): chord and key detection, tempo detection,
-  audio-to-MIDI (monophonic), vocal tuning (Ynot Tune). Not yet: polyphonic audio-to-MIDI.
+  audio-to-MIDI (monophonic), vocal tuning (Ynot Tune), mix assistant, mastering assistant. Not yet: polyphonic audio-to-MIDI.
 - On-device: chord and key detection, vocal tuning.
 - On-device or cloud: stem separation, audio-to-MIDI, mix and mastering assistants.
 - Cloud: text-to-MIDI ideas.

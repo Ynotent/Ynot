@@ -15,6 +15,7 @@ set(YNOT_APP_SOURCES
     src/SamplerView.cpp
     src/AiPanel.cpp
     src/CreatorPanels.cpp
+    src/MixAssistantPanel.cpp
     src/MidiClock.cpp
     src/MainComponent.cpp
     src/ArrangeView.cpp

@@ -12,6 +12,7 @@
 
 #include "AiPanel.h"
 #include "CreatorPanels.h"
+#include "MixAssistantPanel.h"
 #include "MainComponent.h"
 #include "AudioImporter.h"
 #include "PluginSandbox.h"
@@ -875,6 +876,38 @@ static int runSmokeTest(const juce::File& dir) {
         session.undo();
     }
 
+    {   // Mix assistant + mastering in the app: suggestions apply as one undo step; the master
+        // chain loads and keeps the output under its ceiling while playing.
+        ynot::PackageMediaProvider media(session.packageDir().getFullPathName().toStdString());
+        ynot::BuiltinPluginHost builtin;
+        const auto plan = ynot::suggestMix(session.project(), ynot::analyzeTracks(session.project(), media, builtin, 48000),
+                                           ynot::MixStyle::Balanced);
+        session.applyMixActions(plan.actions);
+        const bool undoable = session.canUndo();
+        ynot::Project copy = session.project();
+        const auto r = ynot::masterSong(copy, media, builtin, 48000, ynot::MasterTarget::Streaming);
+        session.edit([&](ynot::Project& p) { p.masterInserts = copy.masterInserts; });
+        bool loaded = true;
+        for (const auto& i : session.engineIssues()) loaded &= i.message.find("Master effect") == std::string::npos;
+        std::vector<float> silence(512), outL(512), outR(512);
+        const float* ins[2] = {silence.data(), silence.data()};
+        float* outs[2] = {outL.data(), outR.data()};
+        session.seekToTick(0);
+        session.play();
+        float pk = 0;
+        for (int b = 0; b < 200; ++b) {
+            session.processForTesting(ins, 2, outs, 2, 512);
+            for (int i = 0; i < 512; ++i) pk = std::max({pk, std::abs(outL[static_cast<size_t>(i)]), std::abs(outR[static_cast<size_t>(i)])});
+        }
+        session.stop();
+        std::cout << "  info mix assistant: " << plan.actions.size() << " suggestions; mastered "
+                  << r.before.integratedLufs << " -> " << r.after.integratedLufs << " LUFS" << std::endl;
+        expect(!plan.actions.empty() && undoable && loaded && r.reachedTarget && pk <= std::pow(10.0f, -1.0f / 20) + 1e-3f,
+               "the mix assistant's suggestions apply; mastering hits -14 LUFS and the output stays under -1 dB");
+        session.undo();  // mastering
+        session.undo();  // mix
+    }
+
     {   // Ynot AI runs on this device: key of the demo song.
         const auto avail = Session::aiAvailable(ynot::AiFeature::ChordAndKeyDetection);
         ynot::PackageMediaProvider media(session.packageDir().getFullPathName().toStdString());
@@ -1092,6 +1125,17 @@ public:
                 const auto which = args[args.indexOf("--panel") + 1];
                 if (which == "clearance") aiPanel_ = std::make_unique<ClearancePanel>(*session_, panelTheme);
                 if (which == "packs") aiPanel_ = std::make_unique<SoundPacksPanel>(*session_, panelTheme);
+                if (which == "mixassist") {
+                    auto panel = std::make_unique<MixAssistantPanel>(*session_, panelTheme);
+                    ynot::PackageMediaProvider media(session_->packageDir().getFullPathName().toStdString());
+                    ynot::BuiltinPluginHost builtin;
+                    panel->setPlan(ynot::suggestMix(session_->project(),
+                                                    ynot::analyzeTracks(session_->project(), media, builtin, 48000),
+                                                    ynot::MixStyle::Balanced));
+                    ynot::Project copy = session_->project();
+                    panel->setMasterResult(ynot::masterSong(copy, media, builtin, 48000, ynot::MasterTarget::Streaming));
+                    aiPanel_ = std::move(panel);
+                }
                 if (which == "inspire") {
                     ynot::ReferenceProfile ref;
                     ref.bpm = 92;

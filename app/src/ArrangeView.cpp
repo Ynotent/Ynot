@@ -1241,6 +1241,12 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
     addFx.addItem("Gain (built-in)", [&session, tid = track.id] {
         session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinGain, "Gain")); });
     });
+    addFx.addItem("Ynot EQ (built-in)", [&session, tid = track.id] {
+        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinEq, "Ynot EQ")); });
+    });
+    addFx.addItem("Ynot Compressor (built-in)", [&session, tid = track.id] {
+        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinCompressor, "Ynot Compressor")); });
+    });
     addFx.addItem("Ynot Reverb (built-in)", [&session, tid = track.id] {
         session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinReverb, "Ynot Reverb")); });
     });

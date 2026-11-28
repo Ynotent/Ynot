@@ -14,7 +14,7 @@ namespace {
 // verbatim in `extras` and written back on save.
 const std::vector<std::string> kProjectKeys = {
     "format", "formatVersion", "id", "name", "tempoBpm", "tempoChanges", "loop", "masterGainDb", "timeSignature",
-    "sampleRateHint", "tracks", "media", "credits"};
+    "sampleRateHint", "tracks", "media", "credits", "masterInserts"};
 const std::vector<std::string> kTrackKeys = {
     "id", "name", "kind", "order", "gainDb", "pan", "mute", "solo", "armed", "color",
     "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen", "sends", "output"};
@@ -368,6 +368,11 @@ Json projectToJson(const Project& p) {
     Json media = Json::array();
     for (auto& m : p.media) media.push(mediaToJson(m));
     j["media"] = media;
+    if (!p.masterInserts.empty()) {
+        Json mi = Json::array();
+        for (const auto& pl : p.masterInserts) mi.push(pluginToJson(pl));
+        j["masterInserts"] = mi;
+    }
     if (!p.credits.empty()) {
         Json credits = Json::array();
         for (const auto& c : p.credits) {
@@ -423,6 +428,8 @@ Project projectFromJson(const Json& input) {
         for (auto& tj : tr->asArray()) p.tracks.push_back(trackFromJson(tj));
     if (auto* md = j.find("media"); md && md->isArray())
         for (auto& mj : md->asArray()) p.media.push_back(mediaFromJson(mj));
+    if (auto* mi = j.find("masterInserts"); mi && mi->isArray())
+        for (const auto& pj : mi->asArray()) p.masterInserts.push_back(pluginFromJson(pj));
     if (auto* cr = j.find("credits"); cr && cr->isArray())
         for (auto& cj : cr->asArray()) {
             if (!cj.isObject()) continue;

@@ -2,6 +2,7 @@
 
 #include "AiPanel.h"
 #include "CreatorPanels.h"
+#include "MixAssistantPanel.h"
 
 #include "AudioImporter.h"
 #include "AudioIOPanel.h"
@@ -78,6 +79,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     exportButton_.setTooltip("Export the song as WAV, FLAC, M4A... (Cmd/Ctrl+E)");
     exportButton_.onClick = [this] { ExportPanel::show(session_, theme_); };
     addChildComponent(mixer_);
+    mixer_.onOpenAssistant = [this] { MixAssistantPanel::show(session_, theme_); };
     mixerButton_.setTooltip("Show the mixer (X)");
     mixerButton_.onClick = [this] { toggleMixer(); };
     addTrackButton_.onClick = [this] {
@@ -1091,6 +1093,7 @@ void MainComponent::newSamplerTrack() {
 void MainComponent::addAiItems(juce::PopupMenu& m) {
     const bool hasSong = session_.hasProject();
     m.addSectionHeader("Ynot AI (runs on this device)");
+    m.addItem("Mix Assistant (mix and master my song)...", hasSong, false, [this] { MixAssistantPanel::show(session_, theme_); });
     m.addItem("Make an Original Idea from a Reference Song...", hasSong, false,
               [this] { InspirePanel::chooseReferenceAndShow(session_, theme_); });
     m.addItem("Detect Key & Chords...", hasSong, false, [this] { AiResultsPanel::detectKeyAndChords(session_, theme_); });
@@ -1110,8 +1113,7 @@ void MainComponent::addAiItems(juce::PopupMenu& m) {
     });
     m.addSeparator();
     m.addSectionHeader("Coming later (need Ynot's cloud service)");
-    for (auto f : {ynot::AiFeature::StemSeparation, ynot::AiFeature::AutoMixAssist, ynot::AiFeature::MasteringAssist,
-                   ynot::AiFeature::TextToMidiIdeas})
+    for (auto f : {ynot::AiFeature::StemSeparation, ynot::AiFeature::TextToMidiIdeas})
         m.addItem(juce::String(ynot::toString(f)), false, false, [] {});
 }
 

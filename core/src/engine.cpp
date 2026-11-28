@@ -166,7 +166,7 @@ private:
 }  // namespace
 
 std::vector<std::string> BuiltinPluginHost::builtinIds() {
-    return {kBuiltinSynth, kBuiltinGain, kBuiltinFilter, kBuiltinDrums, kBuiltinTune, kBuiltinSampler, kBuiltinReverb, kBuiltinDelay};
+    return {kBuiltinSynth, kBuiltinGain, kBuiltinFilter, kBuiltinDrums, kBuiltinTune, kBuiltinSampler, kBuiltinReverb, kBuiltinDelay, kBuiltinEq, kBuiltinCompressor, kBuiltinLimiter};
 }
 
 bool BuiltinPluginHost::isAvailable(const PluginInstance& p) const {
@@ -184,6 +184,9 @@ std::unique_ptr<PluginProcessor> BuiltinPluginHost::load(const PluginInstance& p
     if (p.uid == kBuiltinGain) return std::make_unique<GainFx>(p.params);
     if (p.uid == kBuiltinReverb) return makeReverb(p.params, sr);
     if (p.uid == kBuiltinDelay) return makeDelay(p.params, sr);
+    if (p.uid == kBuiltinEq) return makeEq(p.params, sr);
+    if (p.uid == kBuiltinCompressor) return makeCompressor(p.params, sr);
+    if (p.uid == kBuiltinLimiter) return makeLimiter(p.params, sr);
     if (p.uid == kBuiltinFilter) return std::make_unique<LowpassFx>(p.params, sr);
     return nullptr;
 }
@@ -420,6 +423,18 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             }
         tracks_.push_back(std::move(ts));
     }
+    // Master effects (mastering chain). Their delay is made up by every track reading ahead.
+    masterFx_.clear();
+    if (!isolate)
+        for (const auto& pl : project.masterInserts) {
+            if (pl.bypassed) continue;
+            if (auto proc = host.load(pl, sr, opts.maxBlock)) masterFx_.push_back(std::move(proc));
+            else issues_.push_back({"", "Master effect '" + pl.name + "' is unavailable on this device and is bypassed."});
+        }
+    int64_t masterLatency = 0;
+    for (auto& fx : masterFx_) masterLatency += fx->latencySamples();
+    if (masterLatency > 0)
+        for (auto& ts : tracks_) ts->latency += masterLatency;
     // Clips at another rate (or between samples) play through a windowed-sinc interpolator;
     // one table per distinct ratio.
     sincTables_.clear();
@@ -469,6 +484,7 @@ void Engine::seek(int64_t frame) {
         if (ts->instrument) ts->instrument->reset();
         for (auto& p : ts->inserts) p->reset();
     }
+    for (auto& fx : masterFx_) fx->reset();
 }
 
 const std::string& Engine::trackId(int index) const { return tracks_[static_cast<size_t>(index)]->id; }
@@ -695,6 +711,7 @@ void Engine::processSegment(float* left, float* right, int frames, const float* 
         if (pr > ts.peak[1].load(std::memory_order_relaxed)) ts.peak[1].store(pr, std::memory_order_relaxed);
     }
     if (opts_.isolateTrackPreFader.empty()) {
+        for (auto& fx : masterFx_) fx->process(left, right, frames, nullptr, 0);
         const float mg = masterGain_.load(std::memory_order_relaxed);
         float pl = 0, pr = 0;
         for (int i = 0; i < frames; ++i) {

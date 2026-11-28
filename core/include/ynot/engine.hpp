@@ -168,6 +168,7 @@ private:
     EngineOptions opts_;
     TempoMap tempo_;
     std::vector<std::pair<double, std::unique_ptr<detail::SincTable>>> sincTables_;
+    std::vector<std::unique_ptr<PluginProcessor>> masterFx_;  // mastering chain
     int64_t pos_ = 0;
     std::vector<float> scratchL_, scratchR_;
     std::atomic<bool> metronome_{false};
