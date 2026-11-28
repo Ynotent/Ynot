@@ -1,0 +1,99 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<JUCERPROJECT id="YNOTAN" name="Ynot" projectType="guiapp" version="0.21.0" companyName="Ynot" bundleIdentifier="com.ynot.app" cppLanguageStandard="20" displaySplashScreen="0" jucerFormatVersion="1" defines="JUCE_APPLICATION_NAME_STRING=&quot;Ynot&quot; JUCE_APPLICATION_VERSION_STRING=&quot;0.21.0&quot;">
+  <MAINGROUP id="MAIN" name="Ynot">
+    <GROUP id="GAPP" name="app">
+      <FILE id="F00001" name="AiPanel.cpp" compile="1" resource="0" file="../app/src/AiPanel.cpp" />
+      <FILE id="F00002" name="ArrangeView.cpp" compile="1" resource="0" file="../app/src/ArrangeView.cpp" />
+      <FILE id="F00003" name="AudioExporter.cpp" compile="1" resource="0" file="../app/src/AudioExporter.cpp" />
+      <FILE id="F00004" name="AudioIOPanel.cpp" compile="1" resource="0" file="../app/src/AudioIOPanel.cpp" />
+      <FILE id="F00005" name="AudioImporter.cpp" compile="1" resource="0" file="../app/src/AudioImporter.cpp" />
+      <FILE id="F00006" name="CollabPanel.cpp" compile="1" resource="0" file="../app/src/CollabPanel.cpp" />
+      <FILE id="F00007" name="CollabSession.cpp" compile="1" resource="0" file="../app/src/CollabSession.cpp" />
+      <FILE id="F00008" name="CreatorPanels.cpp" compile="1" resource="0" file="../app/src/CreatorPanels.cpp" />
+      <FILE id="F00009" name="ExportPanel.cpp" compile="1" resource="0" file="../app/src/ExportPanel.cpp" />
+      <FILE id="F00010" name="HelpPanel.cpp" compile="1" resource="0" file="../app/src/HelpPanel.cpp" />
+      <FILE id="F00011" name="InspectorView.cpp" compile="1" resource="0" file="../app/src/InspectorView.cpp" />
+      <FILE id="F00012" name="JuceAudioDevice.cpp" compile="1" resource="0" file="../app/src/JuceAudioDevice.cpp" />
+      <FILE id="F00013" name="JucePluginHost.cpp" compile="1" resource="0" file="../app/src/JucePluginHost.cpp" />
+      <FILE id="F00014" name="Main.cpp" compile="1" resource="0" file="../app/src/Main.cpp" />
+      <FILE id="F00015" name="MainComponent.cpp" compile="1" resource="0" file="../app/src/MainComponent.cpp" />
+      <FILE id="F00016" name="MidiClock.cpp" compile="1" resource="0" file="../app/src/MidiClock.cpp" />
+      <FILE id="F00017" name="MidiControl.cpp" compile="1" resource="0" file="../app/src/MidiControl.cpp" />
+      <FILE id="F00018" name="MixAssistantPanel.cpp" compile="1" resource="0" file="../app/src/MixAssistantPanel.cpp" />
+      <FILE id="F00019" name="MixerView.cpp" compile="1" resource="0" file="../app/src/MixerView.cpp" />
+      <FILE id="F00020" name="PluginSandbox.cpp" compile="1" resource="0" file="../app/src/PluginSandbox.cpp" />
+      <FILE id="F00021" name="SamplerView.cpp" compile="1" resource="0" file="../app/src/SamplerView.cpp" />
+      <FILE id="F00022" name="Session.cpp" compile="1" resource="0" file="../app/src/Session.cpp" />
+      <FILE id="F00023" name="StepSequencerView.cpp" compile="1" resource="0" file="../app/src/StepSequencerView.cpp" />
+      <FILE id="F00024" name="TunePanel.cpp" compile="1" resource="0" file="../app/src/TunePanel.cpp" />
+    </GROUP>
+    <GROUP id="GCORE" name="core">
+      <FILE id="F00025" name="account.cpp" compile="1" resource="0" file="../core/src/account.cpp" />
+      <FILE id="F00026" name="analysis.cpp" compile="1" resource="0" file="../core/src/analysis.cpp" />
+      <FILE id="F00027" name="audio_device.cpp" compile="1" resource="0" file="../core/src/audio_device.cpp" />
+      <FILE id="F00028" name="clearance.cpp" compile="1" resource="0" file="../core/src/clearance.cpp" />
+      <FILE id="F00029" name="collab.cpp" compile="1" resource="0" file="../core/src/collab.cpp" />
+      <FILE id="F00030" name="compatibility.cpp" compile="1" resource="0" file="../core/src/compatibility.cpp" />
+      <FILE id="F00031" name="demo.cpp" compile="1" resource="0" file="../core/src/demo.cpp" />
+      <FILE id="F00032" name="drums.cpp" compile="1" resource="0" file="../core/src/drums.cpp" />
+      <FILE id="F00033" name="edit.cpp" compile="1" resource="0" file="../core/src/edit.cpp" />
+      <FILE id="F00034" name="effects.cpp" compile="1" resource="0" file="../core/src/effects.cpp" />
+      <FILE id="F00035" name="engine.cpp" compile="1" resource="0" file="../core/src/engine.cpp" />
+      <FILE id="F00036" name="inspire.cpp" compile="1" resource="0" file="../core/src/inspire.cpp" />
+      <FILE id="F00037" name="json.cpp" compile="1" resource="0" file="../core/src/json.cpp" />
+      <FILE id="F00038" name="loudness.cpp" compile="1" resource="0" file="../core/src/loudness.cpp" />
+      <FILE id="F00039" name="media.cpp" compile="1" resource="0" file="../core/src/media.cpp" />
+      <FILE id="F00040" name="midi_recorder.cpp" compile="1" resource="0" file="../core/src/midi_recorder.cpp" />
+      <FILE id="F00041" name="mixassist.cpp" compile="1" resource="0" file="../core/src/mixassist.cpp" />
+      <FILE id="F00042" name="model.cpp" compile="1" resource="0" file="../core/src/model.cpp" />
+      <FILE id="F00043" name="packs.cpp" compile="1" resource="0" file="../core/src/packs.cpp" />
+      <FILE id="F00044" name="pitch_correct.cpp" compile="1" resource="0" file="../core/src/pitch_correct.cpp" />
+      <FILE id="F00045" name="platform.cpp" compile="1" resource="0" file="../core/src/platform.cpp" />
+      <FILE id="F00046" name="project_format.cpp" compile="1" resource="0" file="../core/src/project_format.cpp" />
+      <FILE id="F00047" name="quantize.cpp" compile="1" resource="0" file="../core/src/quantize.cpp" />
+      <FILE id="F00048" name="recorder.cpp" compile="1" resource="0" file="../core/src/recorder.cpp" />
+      <FILE id="F00049" name="sampler.cpp" compile="1" resource="0" file="../core/src/sampler.cpp" />
+      <FILE id="F00050" name="stretch.cpp" compile="1" resource="0" file="../core/src/stretch.cpp" />
+      <FILE id="F00051" name="ui_layout.cpp" compile="1" resource="0" file="../core/src/ui_layout.cpp" />
+    </GROUP>
+    <GROUP id="GRES" name="resources">
+      <FILE id="F00052" name="tokens.json" compile="0" resource="1" file="../design/tokens.json" />
+      <FILE id="F00053" name="ynot-icon-1024.png" compile="0" resource="0" file="../design/icon/ynot-icon-1024.png" />
+    </GROUP>
+  </MAINGROUP>
+  <MODULES>
+    <MODULE id="juce_core" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_events" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_data_structures" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_graphics" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_gui_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_gui_extra" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_devices" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_formats" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_processors" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+  </MODULES>
+  <EXPORTFORMATS>
+    <ANDROIDSTUDIO targetFolder="Builds/Android" androidMinimumSDK="26" androidTargetSDK="34" androidScreenOrientation="unspecified" microphonePermissionNeeded="1" androidInternetNeeded="1" androidBluetoothNeeded="1" androidEnableRemoteNotifications="0" androidExternalReadNeeded="1" androidExternalWriteNeeded="0" bigIcon="F00053" smallIcon="F00053" extraCompilerFlags="-fexceptions -frtti" headerPath="../core/include">
+      <CONFIGURATIONS>
+        <CONFIGURATION isDebug="1" name="Debug" architectures="arm64-v8a x86_64" optimisation="1" headerPath="../core/include" />
+        <CONFIGURATION isDebug="0" name="Release" architectures="arm64-v8a x86_64" optimisation="3" headerPath="../core/include" />
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="juce_core" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_events" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_data_structures" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_graphics" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_gui_basics" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_gui_extra" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_audio_basics" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_audio_devices" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_audio_formats" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_audio_processors" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+        <MODULEPATH id="juce_audio_utils" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />
+      </MODULEPATHS>
+    </ANDROIDSTUDIO>
+  </EXPORTFORMATS>
+  <JUCEOPTIONS JUCE_WEB_BROWSER="0" JUCE_USE_CURL="0" JUCE_USE_MP3AUDIOFORMAT="1" JUCE_PLUGINHOST_VST3="0" JUCE_PLUGINHOST_AU="0" JUCE_USE_ANDROID_OBOE="1" />
+</JUCERPROJECT>

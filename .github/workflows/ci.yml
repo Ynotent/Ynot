@@ -73,6 +73,43 @@ jobs:
                 -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release
           cmake --build build-android --target ynot_core -j
 
+  # Installable Android app. JUCE's CMake API doesn't target Android, so Projucer generates the
+  # Android Studio project from android/Ynot.jucer (generated from the same source lists).
+  app-android:
+    timeout-minutes: 60
+    name: App (Android APK, arm64-v8a + x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Projucer (JUCE 8.0.4)
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb libfreetype6 libfontconfig1 libx11-6 libxext6 libxinerama1 libxrandr2 libxcursor1 libcurl4
+          curl -sSL -o juce.zip https://github.com/juce-framework/JUCE/releases/download/8.0.4/juce-8.0.4-linux.zip
+          unzip -q juce.zip -d juce-dl
+          projucer=$(find "$PWD/juce-dl" -maxdepth 3 -name Projucer -type f | head -1)
+          echo "PROJUCER=$projucer" >> "$GITHUB_ENV"
+          echo "JUCE_DIR=$(dirname "$projucer")" >> "$GITHUB_ENV"
+      - name: Build the APK
+        run: |
+          version=$(sed -n 's/^project(Ynot VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          python3 android/make_jucer.py "$JUCE_DIR" "$version"
+          xvfb-run -a "$PROJUCER" --resave android/Ynot.jucer
+          cd android/Builds/Android
+          ls
+          if [ -f gradlew ]; then chmod +x gradlew; ./gradlew --no-daemon assembleDebug; else gradle --no-daemon assembleDebug; fi
+          apk=$(find . -name "*.apk" | head -1)
+          echo "APK: $apk"
+          cp "$apk" "$GITHUB_WORKSPACE/Ynot-Android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ynot-Android
+          path: Ynot-Android.apk
+          retention-days: 30
+
   # ---------------------------------------------------------------- JUCE app (M1)
   app-linux:
     timeout-minutes: 45

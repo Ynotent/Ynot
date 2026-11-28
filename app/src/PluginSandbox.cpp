@@ -26,6 +26,19 @@
 #include <unistd.h>
 #endif
 
+#if JUCE_ANDROID
+// Android has no POSIX shared memory (and no third-party plugins to sandbox): the sandbox
+// reports itself unavailable and plugins, if any, run in the app.
+#include <cerrno>
+namespace {
+int shm_open(const char*, int, mode_t) {
+    errno = ENOSYS;
+    return -1;
+}
+int shm_unlink(const char*) { return -1; }
+}  // namespace
+#endif
+
 namespace ynotapp {
 
 // ===================================================================== OS primitives
