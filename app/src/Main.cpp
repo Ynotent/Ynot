@@ -849,6 +849,32 @@ static int runSmokeTest(const juce::File& dir) {
         for (int i = 0; i < 6; ++i) session.undo();
     }
 
+    {   // Buses: a reverb return fed by a send rings on after the track stops.
+        session.edit([&](ynot::Project& p) {
+            const auto rev = ynot::addEffectReturn(p, ynot::kBuiltinReverb);
+            for (auto& t : p.tracks)
+                if (t.kind != ynot::TrackKind::Bus) {
+                    t.mute = t.name != "Keys";
+                    ynot::setSend(p, t.id, rev, -6);
+                }
+        });
+        bool reverbLoaded = true;
+        for (const auto& i : session.engineIssues()) reverbLoaded &= i.message.find("Reverb") == std::string::npos;
+        std::vector<float> silence(512), outL(512), outR(512);
+        const float* ins[2] = {silence.data(), silence.data()};
+        float* outs[2] = {outL.data(), outR.data()};
+        session.seekToTick(0);
+        session.play();
+        float pk = 0;
+        for (int b = 0; b < 60; ++b) {
+            session.processForTesting(ins, 2, outs, 2, 512);
+            for (float v : outL) pk = std::max(pk, std::abs(v));
+        }
+        session.stop();
+        expect(reverbLoaded && pk > 0.01f, "a reverb return bus with sends loads and plays in the app");
+        session.undo();
+    }
+
     {   // Ynot AI runs on this device: key of the demo song.
         const auto avail = Session::aiAvailable(ynot::AiFeature::ChordAndKeyDetection);
         ynot::PackageMediaProvider media(session.packageDir().getFullPathName().toStdString());
@@ -1016,6 +1042,14 @@ public:
         window_ = std::make_unique<MainWindow>(getApplicationName(), *session_, *host_);
         if (args.contains("--show-keys"))
             if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) mc->showKeyboard(true);
+        if (args.contains("--with-reverb-return") && session_->hasProject())  // UI checks: a return with sends
+            session_->edit([](ynot::Project& p) {
+                const auto rev = ynot::addEffectReturn(p, ynot::kBuiltinReverb);
+                for (auto& t : p.tracks)
+                    if (t.kind != ynot::TrackKind::Bus && t.id != rev) ynot::setSend(p, t.id, rev, -12);
+            });
+        if (args.contains("--show-mixer"))
+            if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) mc->showPanel("mixer");
         if (args.contains("--show-chords") && session_->hasProject()) {  // UI checks: detected chords on the ruler
             ynot::PackageMediaProvider media(session_->packageDir().getFullPathName().toStdString());
             session_->setShownChords(ynot::detectChords(session_->project(), media));

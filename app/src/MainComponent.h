@@ -118,7 +118,7 @@ private:
     void toggleMixer();
     void toggleSteps();
 public:
-    void showPanel(const juce::String& which) { if (which == "sampler") toggleSampler(); }
+    void showPanel(const juce::String& which) { if (which == "sampler") toggleSampler(); if (which == "mixer") toggleMixer(); }
 private:
     void toggleSampler();
     void openSampler(const std::string& trackId);

@@ -1,4 +1,6 @@
 #include "ynot/edit.hpp"
+#include "ynot/demo.hpp"
+#include "ynot/effects.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -391,7 +393,9 @@ std::string addTrack(Project& p, TrackKind kind, const std::string& name) {
         count += existing.kind == kind;
     }
     t.order = maxOrder + 1;
-    t.name = !name.empty() ? name : (kind == TrackKind::Audio ? "Audio " : "Instrument ") + std::to_string(count + 1);
+    t.name = !name.empty() ? name
+                           : (kind == TrackKind::Audio ? "Audio " : kind == TrackKind::Bus ? "Bus " : "Instrument ") +
+                                 std::to_string(count + 1);
     t.color = trackPalette()[p.tracks.size() % trackPalette().size()];
     if (kind == TrackKind::Instrument) {
         PluginInstance synth;
@@ -410,8 +414,85 @@ std::string addTrack(Project& p, TrackKind kind, const std::string& name) {
 bool removeTrack(Project& p, const std::string& trackId) {
     auto it = std::find_if(p.tracks.begin(), p.tracks.end(), [&](const Track& t) { return t.id == trackId; });
     if (it == p.tracks.end()) return false;
+    const bool wasBus = it->kind == TrackKind::Bus;
     p.tracks.erase(it);
+    if (wasBus)  // nothing may point at a bus that's gone
+        for (auto& t : p.tracks) {
+            if (t.outputBusId == trackId) t.outputBusId.clear();
+            t.sends.erase(std::remove_if(t.sends.begin(), t.sends.end(), [&](const Send& s) { return s.busId == trackId; }),
+                          t.sends.end());
+        }
     return true;
+}
+
+// ---------------------------------------------------------------- buses and sends
+
+std::string addBus(Project& p, const std::string& name) { return addTrack(p, TrackKind::Bus, name); }
+
+std::string addEffectReturn(Project& p, const std::string& effectUid) {
+    const bool reverb = effectUid == kBuiltinReverb;
+    const std::string id = addBus(p, reverb ? "Reverb" : "Delay");
+    PluginInstance fx = makeBuiltin(effectUid, reverb ? "Ynot Reverb" : "Ynot Delay");
+    fx.params["mix"] = 1.0;  // a return is all effect; the dry sound stays on the tracks
+    addInsert(p, id, fx);
+    return id;
+}
+
+namespace {
+bool isBusId(const Project& p, const std::string& id) {
+    const Track* b = p.findTrack(id);
+    return b && b->kind == TrackKind::Bus;
+}
+}  // namespace
+
+bool setSend(Project& p, const std::string& trackId, const std::string& busId, double levelDb, bool preFader) {
+    Track* t = p.findTrack(trackId);
+    if (!t || t->kind == TrackKind::Bus || !isBusId(p, busId)) return false;
+    levelDb = std::clamp(levelDb, -96.0, 12.0);
+    for (auto& s : t->sends)
+        if (s.busId == busId) {
+            s.levelDb = levelDb;
+            s.preFader = preFader;
+            return true;
+        }
+    t->sends.push_back({busId, levelDb, preFader});
+    return true;
+}
+
+bool removeSend(Project& p, const std::string& trackId, const std::string& busId) {
+    Track* t = p.findTrack(trackId);
+    if (!t) return false;
+    const auto before = t->sends.size();
+    t->sends.erase(std::remove_if(t->sends.begin(), t->sends.end(), [&](const Send& s) { return s.busId == busId; }),
+                   t->sends.end());
+    return t->sends.size() != before;
+}
+
+bool setTrackOutput(Project& p, const std::string& trackId, const std::string& busId) {
+    Track* t = p.findTrack(trackId);
+    if (!t || t->kind == TrackKind::Bus || (!busId.empty() && !isBusId(p, busId))) return false;
+    t->outputBusId = busId;
+    return true;
+}
+
+bool isAudible(const Project& p, const Track& t) {
+    if (t.mute) return false;
+    bool anySolo = false;
+    for (const auto& x : p.tracks) anySolo |= x.solo;
+    if (!anySolo || t.solo) return true;
+    if (t.kind == TrackKind::Bus) {
+        // A bus stays on while it carries a soloed track (its group or its effect).
+        for (const auto& x : p.tracks) {
+            if (!x.solo) continue;
+            if (x.outputBusId == t.id) return true;
+            for (const auto& s : x.sends)
+                if (s.busId == t.id) return true;
+        }
+        return false;
+    }
+    // Soloing a group bus plays what's routed into it.
+    if (const Track* out = t.outputBusId.empty() ? nullptr : p.findTrack(t.outputBusId)) return out->solo;
+    return false;
 }
 
 bool renameTrack(Project& p, const std::string& trackId, const std::string& name) {

@@ -182,10 +182,8 @@ void Session::auditionNote(int note, int velocity) {
 void Session::pushMixToEngine() {
     auto* e = active_.load();
     if (!e) return;
-    bool anySolo = false;
-    for (const auto& t : project_.tracks) anySolo |= t.solo;
     for (const auto& t : project_.tracks)
-        e->setTrackMix(e->trackIndex(t.id), t.gainDb, t.pan, t.mute || (anySolo && !t.solo));
+        e->setTrackMix(e->trackIndex(t.id), t.gainDb, t.pan, !ynot::isAudible(project_, t));
     e->setMasterGain(project_.masterGainDb);
 }
 

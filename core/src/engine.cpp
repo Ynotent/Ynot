@@ -7,6 +7,8 @@
 #include <limits>
 
 #include "ynot/drums.hpp"
+#include "ynot/edit.hpp"
+#include "ynot/effects.hpp"
 #include "ynot/pitch_correct.hpp"
 #include "ynot/project_format.hpp"
 
@@ -163,7 +165,7 @@ private:
 }  // namespace
 
 std::vector<std::string> BuiltinPluginHost::builtinIds() {
-    return {kBuiltinSynth, kBuiltinGain, kBuiltinFilter, kBuiltinDrums, kBuiltinTune, kBuiltinSampler};
+    return {kBuiltinSynth, kBuiltinGain, kBuiltinFilter, kBuiltinDrums, kBuiltinTune, kBuiltinSampler, kBuiltinReverb, kBuiltinDelay};
 }
 
 bool BuiltinPluginHost::isAvailable(const PluginInstance& p) const {
@@ -179,6 +181,8 @@ std::unique_ptr<PluginProcessor> BuiltinPluginHost::load(const PluginInstance& p
     if (p.uid == kBuiltinTune) return makePitchCorrector(p.params, sr);
     if (p.uid == kBuiltinSampler) return makeSampler(p.params, nullptr, sr);  // the engine supplies the sample
     if (p.uid == kBuiltinGain) return std::make_unique<GainFx>(p.params);
+    if (p.uid == kBuiltinReverb) return makeReverb(p.params, sr);
+    if (p.uid == kBuiltinDelay) return makeDelay(p.params, sr);
     if (p.uid == kBuiltinFilter) return std::make_unique<LowpassFx>(p.params, sr);
     return nullptr;
 }
@@ -225,6 +229,12 @@ struct Engine::TrackState {
     std::vector<int> monitor;  // live input channels routed into this track
     bool liveMidi = false;     // plays live MIDI input
     int64_t latency = 0;       // plugin delay on this track: sources are read this far ahead
+    // Routing. Buses mix what's sent or routed to them (busIn) instead of playing sources.
+    bool isBus = false;
+    std::vector<float> busInL, busInR;
+    int outBus = -1;  // index in tracks_ of the bus this track plays into (-1 = master)
+    struct SendDst { int bus; float gain; bool pre; };
+    std::vector<SendDst> sends;
 };
 
 Engine::Engine() = default;
@@ -247,8 +257,6 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
     auto tickToFrame = [&](int64_t tick) { return tempo_.tickToFrame(tick, sr); };
 
     bool isolate = !opts.isolateTrackPreFader.empty();
-    bool anySolo = false;
-    for (auto& t : project.tracks) anySolo |= t.solo;
 
     for (const Track* tp : project.orderedTracks()) {
         if (isolate && tp->id != opts.isolateTrackPreFader) continue;
@@ -261,7 +269,24 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             if (mon != opts.monitorInputs.end()) ts->monitor = mon->second;
             ts->liveMidi = opts.liveMidiTracks.count(t.id) > 0;
         }
-        ts->muted = !isolate && (t.mute || (anySolo && !t.solo));
+        ts->muted = !isolate && !isAudible(project, t);
+        if (t.kind == TrackKind::Bus) {
+            // A bus has no sources: just its effects and fader, fed by sends and routed tracks.
+            ts->isBus = true;
+            ts->busInL.assign(static_cast<size_t>(opts.maxBlock), 0.f);
+            ts->busInR.assign(static_cast<size_t>(opts.maxBlock), 0.f);
+            ts->gain = dbToGain(t.gainDb);
+            ts->pan = t.pan;
+            ts->gainLane = t.lane("track.gainDb");
+            ts->panLane = t.lane("track.pan");
+            for (auto& p : t.inserts) {
+                if (p.bypassed) continue;
+                if (auto proc = host.load(p, sr, opts.maxBlock)) ts->inserts.push_back(std::move(proc));
+                else issues_.push_back({t.id, "Effect '" + p.name + "' is unavailable on this device and is bypassed."});
+            }
+            tracks_.push_back(std::move(ts));
+            continue;
+        }
         ts->gain = isolate ? 1.0 : dbToGain(t.gainDb);
         ts->pan = isolate ? 0.0 : t.pan;
         if (!isolate) {
@@ -393,6 +418,28 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             }
         tracks_.push_back(std::move(ts));
     }
+    // Routing: outputs into buses and sends. A bus's own delay (latent effects) is made up by
+    // the tracks routed into it reading further ahead.
+    if (!isolate) {
+        for (auto& ts : tracks_) {
+            if (ts->isBus) continue;
+            const Track& t = ts->track;
+            if (!t.outputBusId.empty()) {
+                const int b = trackIndex(t.outputBusId);
+                if (b >= 0 && tracks_[static_cast<size_t>(b)]->isBus) ts->outBus = b;
+            }
+            for (const auto& snd : t.sends) {
+                const int b = trackIndex(snd.busId);
+                if (b >= 0 && tracks_[static_cast<size_t>(b)]->isBus)
+                    ts->sends.push_back({b, static_cast<float>(dbToGain(snd.levelDb)), snd.preFader});
+            }
+            if (ts->outBus >= 0) {
+                int64_t busLatency = 0;
+                for (auto& ins : tracks_[static_cast<size_t>(ts->outBus)]->inserts) busLatency += ins->latencySamples();
+                ts->latency += busLatency;
+            }
+        }
+    }
     seek(0);
 }
 
@@ -489,12 +536,25 @@ void Engine::processSegment(float* left, float* right, int frames, const float* 
     const double sr = opts_.sampleRate;
     const auto blockTick = static_cast<int64_t>(tempo_.secondsToTick(static_cast<double>(blockStart) / sr));
 
+    for (auto& tsp : tracks_)
+        if (tsp->isBus) {
+            std::fill(tsp->busInL.begin(), tsp->busInL.begin() + frames, 0.f);
+            std::fill(tsp->busInR.begin(), tsp->busInR.begin() + frames, 0.f);
+        }
+    // Tracks first (they feed the buses), then the buses.
+    for (int pass = 0; pass < 2; ++pass)
     for (auto& tsp : tracks_) {
         TrackState& ts = *tsp;
+        if (ts.isBus != (pass == 1)) continue;
         float* l = scratchL_.data();
         float* r = scratchR_.data();
-        std::fill(l, l + frames, 0.f);
-        std::fill(r, r + frames, 0.f);
+        if (ts.isBus) {
+            std::copy(ts.busInL.begin(), ts.busInL.begin() + frames, l);
+            std::copy(ts.busInR.begin(), ts.busInR.begin() + frames, r);
+        } else {
+            std::fill(l, l + frames, 0.f);
+            std::fill(r, r + frames, 0.f);
+        }
 
         // Audio sources (clips or frozen render), linear-interpolated resampling. With plugin
         // latency on the track, sources are read that far ahead so the output lands on time.
@@ -575,13 +635,38 @@ void Engine::processSegment(float* left, float* right, int frames, const float* 
         auto gl = static_cast<float>(gain * std::cos(angle) * std::sqrt(2.0));
         auto gr = static_cast<float>(gain * std::sin(angle) * std::sqrt(2.0));
         if (!opts_.isolateTrackPreFader.empty()) gl = gr = 1.0f;
+        // Pre-fader sends take the track's sound before the fader.
+        for (const auto& snd : ts.sends) {
+            if (!snd.pre) continue;
+            auto& bus = *tracks_[static_cast<size_t>(snd.bus)];
+            for (int i = 0; i < frames; ++i) {
+                bus.busInL[static_cast<size_t>(i)] += l[i] * snd.gain;
+                bus.busInR[static_cast<size_t>(i)] += r[i] * snd.gain;
+            }
+        }
+        float* outL = left;
+        float* outR = right;
+        if (ts.outBus >= 0) {
+            outL = tracks_[static_cast<size_t>(ts.outBus)]->busInL.data();
+            outR = tracks_[static_cast<size_t>(ts.outBus)]->busInR.data();
+        }
         float pl = 0, pr = 0;
         for (int i = 0; i < frames; ++i) {
             const float a = l[i] * gl, b = r[i] * gr;
-            left[i] += a;
-            right[i] += b;
+            outL[i] += a;
+            outR[i] += b;
+            l[i] = a;  // post-fader signal, for post-fader sends
+            r[i] = b;
             pl = std::max(pl, std::abs(a));
             pr = std::max(pr, std::abs(b));
+        }
+        for (const auto& snd : ts.sends) {
+            if (snd.pre) continue;
+            auto& bus = *tracks_[static_cast<size_t>(snd.bus)];
+            for (int i = 0; i < frames; ++i) {
+                bus.busInL[static_cast<size_t>(i)] += l[i] * snd.gain;
+                bus.busInR[static_cast<size_t>(i)] += r[i] * snd.gain;
+            }
         }
         if (pl > ts.peak[0].load(std::memory_order_relaxed)) ts.peak[0].store(pl, std::memory_order_relaxed);
         if (pr > ts.peak[1].load(std::memory_order_relaxed)) ts.peak[1].store(pr, std::memory_order_relaxed);

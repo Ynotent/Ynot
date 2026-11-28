@@ -5,11 +5,13 @@
 #include "AiPanel.h"
 #include "AudioImporter.h"
 #include "QuantizeMenus.h"
+#include "RoutingMenu.h"
 #include "TunePanel.h"
 #include "ynot/edit.hpp"
 #include "ynot/drums.hpp"
 #include "ynot/stretch.hpp"
 #include "ynot/sampler.hpp"
+#include "ynot/effects.hpp"
 
 namespace ynotapp {
 
@@ -68,7 +70,8 @@ public:
         track_ = t;
         stacked_ = stacked;
         const bool audio = t.kind == ynot::TrackKind::Audio;
-        arm_.setVisible(true);   // audio: records input; instrument: plays live MIDI and records it
+        const bool bus = t.kind == ynot::TrackKind::Bus;
+        arm_.setVisible(!bus);   // audio: records input; instrument: plays live MIDI and records it
         input_.setVisible(audio);
         arm_.setToggleState(t.armed, juce::dontSendNotification);
         input_.setButtonText(owner_.session_.inputLabel(t.id));
@@ -81,7 +84,7 @@ public:
         for (auto& p : t.inserts) check(p);
         freeze_.setEnabled(t.frozen || canFreeze);
         canFreeze_ = canFreeze;
-        freeze_.setVisible(!stacked);  // phones: Freeze lives in the track menu (tap the name)
+        freeze_.setVisible(!stacked && !bus);  // phones: Freeze lives in the track menu (tap the name)
         resized();
         repaint();
     }
@@ -112,6 +115,7 @@ public:
         g.setFont(juce::FontOptions(th.bodySize + 1.f, juce::Font::bold));
         juce::String title = track_.name;
         if (track_.frozen) title << "  (frozen)";
+        if (track_.kind == ynot::TrackKind::Bus) title << "  (bus)";
         title << "  \xe2\x96\xbe";  // ▾: click/tap for the track menu (instrument, effects...)
         const auto titleArea = stacked_ ? text : text.withTrimmedTop(4);
         g.drawText(title, titleArea, juce::Justification::centredLeft, true);
@@ -1237,6 +1241,12 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
     addFx.addItem("Gain (built-in)", [&session, tid = track.id] {
         session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinGain, "Gain")); });
     });
+    addFx.addItem("Ynot Reverb (built-in)", [&session, tid = track.id] {
+        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinReverb, "Ynot Reverb")); });
+    });
+    addFx.addItem("Ynot Delay (built-in)", [&session, tid = track.id] {
+        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinDelay, "Ynot Delay")); });
+    });
     addFx.addItem("Lowpass filter (built-in)", [&session, tid = track.id] {
         session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinFilter, "Lowpass")); });
     });
@@ -1256,6 +1266,7 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
                              session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, *inst); });
                      }));
     m.addSubMenu("Add effect", addFx);
+    if (track.kind != ynot::TrackKind::Bus) addRoutingItems(m, session, track);
     m.addSeparator();
 
     if (auto* header = dynamic_cast<TrackHeader*>(target))

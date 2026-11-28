@@ -17,7 +17,7 @@ const std::vector<std::string> kProjectKeys = {
     "sampleRateHint", "tracks", "media", "credits"};
 const std::vector<std::string> kTrackKeys = {
     "id", "name", "kind", "order", "gainDb", "pan", "mute", "solo", "armed", "color",
-    "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen"};
+    "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen", "sends", "output"};
 
 bool known(const std::vector<std::string>& keys, const std::string& k) {
     for (auto& x : keys)
@@ -121,7 +121,19 @@ Json trackToJson(const Track& t) {
     Json j = Json::object();
     j["id"] = t.id;
     j["name"] = t.name;
-    j["kind"] = t.kind == TrackKind::Audio ? "audio" : "instrument";
+    j["kind"] = t.kind == TrackKind::Audio ? "audio" : t.kind == TrackKind::Bus ? "bus" : "instrument";
+    if (!t.sends.empty()) {
+        Json sends = Json::array();
+        for (const auto& s : t.sends) {
+            Json sj = Json::object();
+            sj["bus"] = s.busId;
+            sj["levelDb"] = s.levelDb;
+            if (s.preFader) sj["pre"] = true;
+            sends.push(sj);
+        }
+        j["sends"] = sends;
+    }
+    if (!t.outputBusId.empty()) j["output"] = t.outputBusId;
     j["order"] = t.order;
     j["gainDb"] = t.gainDb;
     j["pan"] = t.pan;
@@ -221,7 +233,20 @@ Track trackFromJson(const Json& j) {
     Track t;
     t.id = j.at("id").asString();
     t.name = j.getString("name", "Track");
-    t.kind = j.getString("kind", "audio") == "instrument" ? TrackKind::Instrument : TrackKind::Audio;
+    {
+        const auto kind = j.getString("kind", "audio");
+        t.kind = kind == "instrument" ? TrackKind::Instrument : kind == "bus" ? TrackKind::Bus : TrackKind::Audio;
+    }
+    if (auto* sends = j.find("sends"); sends && sends->isArray())
+        for (const auto& sj : sends->asArray()) {
+            if (!sj.isObject()) continue;
+            Send s;
+            s.busId = sj.getString("bus", "");
+            s.levelDb = std::clamp(sj.getNumber("levelDb", -12.0), -96.0, 12.0);
+            s.preFader = sj.getBool("pre", false);
+            if (!s.busId.empty()) t.sends.push_back(s);
+        }
+    t.outputBusId = j.getString("output", "");
     t.order = j.getNumber("order", 0);
     t.gainDb = j.getNumber("gainDb", 0);
     t.pan = j.getNumber("pan", 0);
@@ -421,7 +446,7 @@ Project projectFromJson(const Json& input) {
 std::string trackFingerprint(const Track& t) {
     Json j = trackToJson(t);
     for (const char* k : {"name", "order", "gainDb", "pan", "mute", "solo", "armed", "color",
-                          "freeze", "frozen"})
+                          "freeze", "frozen", "sends", "output"})
         j.erase(k);
     // Where a plugin was last loaded is bookkeeping, not sound.
     if (auto* inst = j.find("instrument"); inst && inst->isObject()) j["instrument"].erase("seenOn");

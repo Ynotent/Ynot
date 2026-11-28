@@ -91,7 +91,9 @@ void InspectorView::refresh() {
     if (t) {
         name_.setText(t->name, juce::dontSendNotification);
         const bool audio = t->kind == ynot::TrackKind::Audio;
-        kind_.setText(audio ? "Audio track" : "Instrument track", juce::dontSendNotification);
+        const bool bus = t->kind == ynot::TrackKind::Bus;
+        kind_.setText(audio ? "Audio track" : bus ? "Bus (effects return or group)" : "Instrument track", juce::dontSendNotification);
+        arm_.setVisible(!bus);
         inputLabel_.setVisible(audio);
         input_.setVisible(audio);
         input_.setButtonText(juce::String(session_.inputLabel(t->id)) + "  \xe2\x96\xbe");

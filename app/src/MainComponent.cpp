@@ -930,6 +930,15 @@ void MainComponent::addTrackItems(juce::PopupMenu& m) {
     m.addItem("Instrument track (MIDI, starts with Ynot Synth)", session_.hasProject(), false, [this] {
         session_.edit([](ynot::Project& p) { ynot::addTrack(p, ynot::TrackKind::Instrument); });
     });
+    m.addItem("Reverb return (bus with Ynot Reverb; send tracks to it)", session_.hasProject(), false, [this] {
+        session_.edit([](ynot::Project& p) { ynot::addEffectReturn(p, ynot::kBuiltinReverb); });
+    });
+    m.addItem("Delay return (bus with Ynot Delay)", session_.hasProject(), false, [this] {
+        session_.edit([](ynot::Project& p) { ynot::addEffectReturn(p, ynot::kBuiltinDelay); });
+    });
+    m.addItem("Group bus (route tracks into it to mix them together)", session_.hasProject(), false, [this] {
+        session_.edit([](ynot::Project& p) { ynot::addBus(p, "Group"); });
+    });
     m.addItem("Drum track (Ynot Drums + step sequencer)", session_.hasProject(), false, [this] {
         const int64_t bar = session_.positionTick() / session_.project().barTicks() * session_.project().barTicks();
         std::string id;

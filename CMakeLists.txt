@@ -43,6 +43,7 @@ add_library(ynot_core STATIC
     core/src/sampler.cpp
     core/src/analysis.cpp
     core/src/clearance.cpp
+    core/src/effects.cpp
     core/src/inspire.cpp
     core/src/packs.cpp
     core/src/drums.cpp
@@ -97,6 +98,7 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_sampler.cpp
         core/tests/test_analysis.cpp
         core/tests/test_clearance.cpp
+        core/tests/test_buses.cpp
         core/tests/test_inspire.cpp
         core/tests/test_packs.cpp
         core/tests/test_tempo.cpp

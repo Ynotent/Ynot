@@ -48,6 +48,20 @@ int eraseNotesInRange(Track& track, int64_t fromTick, int64_t toTick);
 std::string addTrack(Project& p, TrackKind kind, const std::string& name = {});
 bool removeTrack(Project& p, const std::string& trackId);
 bool renameTrack(Project& p, const std::string& trackId, const std::string& name);
+
+// Buses: effects returns (a shared reverb) and groups. Removing a bus removes the sends and
+// routings that pointed at it.
+std::string addBus(Project& p, const std::string& name = {});
+// A bus with Ynot Reverb or Ynot Delay (kBuiltinReverb / kBuiltinDelay), fully wet.
+std::string addEffectReturn(Project& p, const std::string& effectUid);
+// Add or change a send from a track to a bus (buses don't send).
+bool setSend(Project& p, const std::string& trackId, const std::string& busId, double levelDb, bool preFader = false);
+bool removeSend(Project& p, const std::string& trackId, const std::string& busId);
+// Route a track into a bus instead of the master (empty busId = master).
+bool setTrackOutput(Project& p, const std::string& trackId, const std::string& busId);
+// Whether the track is heard with the current mute/solo settings (a bus stays on while it
+// carries a soloed track; soloing a group bus plays the tracks routed into it).
+bool isAudible(const Project& p, const Track& t);
 // Inserts an effect at `index` (-1 = end of the chain). Returns the plugin's id, empty on failure.
 std::string addInsert(Project& p, const std::string& trackId, PluginInstance plugin, int index = -1);
 // Replaces the instrument of an instrument track. Returns false for audio tracks.

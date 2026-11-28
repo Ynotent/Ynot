@@ -253,7 +253,11 @@ Done so far (built and tested on the Linux dev host only):
 - **Ynot Sound Packs:** 28 generated sounds (drum hits, 808, sub, breaks at 84-150 BPM,
   melodic loops and full ideas with key/tempo), preview player, add to Sampler or as a clip;
   credited royalty-free automatically.
-- Verified for all of the above: core unit tests (122) and app smoke tests on Linux, plus
+- **Buses and sends:** bus tracks (effects returns and groups), pre/post-fader sends, track
+  output into a group bus, solo that keeps a soloed track's return, delay compensation for
+  latent effects on group buses; built-in Ynot Reverb and Ynot Delay; Output/Sends in the
+  mixer and track menu; "+ Track > Reverb return / Delay return / Group bus".
+- Verified for all of the above: core unit tests (126) and app smoke tests on Linux, plus
   UI checks on a virtual display. Not yet verified by ear or on real interfaces: the drum
   sounds, Ynot Tune on real vocals, a real MPK25, the sampler and AI on real recordings, M4A/MP3 encoding on real Macs/PCs, multi-channel
   interfaces, and buffer/rate changes on hardware.
@@ -379,8 +383,6 @@ Still to do:
 
 ## Known gaps to fix before any release
 - Linear-interpolation resampler (quality) → windowed-sinc in M1.
-- Constant tempo only → tempo map in format v2.
-- No buses or sends yet → format v2.
 - `Replica::rematerialize()` is O(n) on out-of-order ops. That's fine for sessions; add
   periodic snapshots in M6.
 - JSON number parsing uses `strtod`. Shells must not change the C locale (`LC_NUMERIC`), or a

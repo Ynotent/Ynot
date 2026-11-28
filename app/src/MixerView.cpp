@@ -1,5 +1,7 @@
 #include "MixerView.h"
 
+#include "RoutingMenu.h"
+
 #include <cmath>
 
 namespace ynotapp {
@@ -171,6 +173,29 @@ public:
         }
         fader_.setMouseClickGrabsKeyboardFocus(false);
         pan_.setMouseClickGrabsKeyboardFocus(false);
+        if (!id_.empty()) {
+            // Routing: where this channel goes (master or a group) and its sends.
+            route_.setTooltip("Output and sends (reverb, delay, groups)");
+            route_.onClick = [this] {
+                const auto* t = session_.project().findTrack(id_);
+                if (!t) return;
+                juce::PopupMenu m;
+                if (t->kind == ynot::TrackKind::Bus) {
+                    m.addSectionHeader("This bus goes to the Master");
+                    m.addItem("Add Ynot Reverb here", [this] {
+                        session_.edit([&](ynot::Project& p) { ynot::addInsert(p, id_, ynot::makeBuiltin(ynot::kBuiltinReverb, "Ynot Reverb")); });
+                    });
+                    m.addItem("Add Ynot Delay here", [this] {
+                        session_.edit([&](ynot::Project& p) { ynot::addInsert(p, id_, ynot::makeBuiltin(ynot::kBuiltinDelay, "Ynot Delay")); });
+                    });
+                } else {
+                    addRoutingItems(m, session_, *t);
+                }
+                m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(route_));
+            };
+            route_.setMouseClickGrabsKeyboardFocus(false);
+            addAndMakeVisible(route_);
+        }
         fader_.onRightClick = [this] {
             showLearnMenu(id_.empty() ? MidiTarget::MasterVolume : MidiTarget::TrackVolume, fader_);
         };
@@ -248,6 +273,9 @@ public:
             autoLabel_ = gainAuto ? "AUTO" : "";
             mute_.setToggleState(t->mute, juce::dontSendNotification);
             solo_.setToggleState(t->solo, juce::dontSendNotification);
+            if (t->kind == ynot::TrackKind::Bus) route_.setButtonText("BUS");
+            else route_.setButtonText(juce::String(juce::CharPointer_UTF8("\xe2\x86\x92 ")) + outputName(session_, *t) +
+                                      (t->sends.empty() ? juce::String() : " +" + juce::String(static_cast<int>(t->sends.size()))));
         }
         fader_.updateText();
         updating_ = false;
@@ -279,6 +307,8 @@ public:
         r.removeFromTop(4);
         name_.setBounds(r.removeFromTop(20));
         if (!id_.empty()) {
+            route_.setBounds(r.removeFromTop(22).reduced(2, 0));
+            r.removeFromTop(2);
             auto panRow = r.removeFromTop(52);
             pan_.setBounds(panRow.withSizeKeepingCentre(52, 52));
             panText_.setBounds(r.removeFromTop(14));
@@ -304,7 +334,7 @@ private:
     std::string id_;
     juce::Label name_, panText_;
     LearnableSlider fader_, pan_;
-    juce::TextButton mute_{"M"}, solo_{"S"};
+    juce::TextButton mute_{"M"}, solo_{"S"}, route_;
     Meter meter_;
     juce::Colour color_;
     juce::String autoLabel_;

@@ -132,7 +132,16 @@ struct FreezeInfo {
     std::string renderedAt;       // ISO-8601
 };
 
-enum class TrackKind { Audio, Instrument };
+// Bus: no clips of its own; it mixes what tracks send or route to it (an effects return such
+// as a shared reverb, or a group), runs its inserts, and goes to the master.
+enum class TrackKind { Audio, Instrument, Bus };
+
+// A copy of a track's sound sent to a bus, at its own level (a reverb send, for example).
+struct Send {
+    std::string busId;
+    double levelDb = -12.0;
+    bool preFader = false;  // pre: independent of the track's fader (e.g. headphone mixes)
+};
 
 // A tempo change: from `tick` on, the song runs at `bpm` (quarter notes per minute) until the
 // next change. Changes are instant steps.
@@ -160,6 +169,8 @@ struct Track {
     std::vector<AutomationLane> automation;
     std::optional<FreezeInfo> freeze;
     bool frozen = false;  // user intent: play the freeze render instead of live processing
+    std::vector<Send> sends;
+    std::string outputBusId;  // empty = master; otherwise a bus (groups). Buses always go to master.
     Json extras = Json::object();  // unknown/forward-compatible fields, preserved on save
 
     const AutomationLane* lane(const std::string& target) const;

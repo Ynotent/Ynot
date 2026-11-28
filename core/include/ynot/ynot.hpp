@@ -10,6 +10,7 @@
 #include "ynot/demo.hpp"
 #include "ynot/drums.hpp"
 #include "ynot/edit.hpp"
+#include "ynot/effects.hpp"
 #include "ynot/inspire.hpp"
 #include "ynot/engine.hpp"
 #include "ynot/json.hpp"
