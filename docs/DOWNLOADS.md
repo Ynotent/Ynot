@@ -18,8 +18,10 @@ cd ~/Ynot && git pull && ./tools/install-macos.sh
 1. Open the repository's **Actions** tab on GitHub and click the newest green run on the
    `claude/universal-cross-platform-music-mufnfc` branch.
 2. Scroll to **Artifacts** at the bottom of the run page and download:
-   - **Ynot-macOS-AppleSilicon** for M1/M2/M3/M4 Macs;
-   - **Ynot-Windows-x64** for 64-bit Windows 10/11.
+   - **Ynot-macOS-AppleSilicon-dmg** (disk image: open it and drag Ynot to Applications) or
+     **Ynot-macOS-AppleSilicon** (zip) for M1/M2/M3/M4 Macs;
+   - **Ynot-Windows-Installer** (Ynot-Setup.exe: Start menu and desktop shortcuts, uninstaller) or
+     **Ynot-Windows-x64** (the bare Ynot.exe) for 64-bit Windows 10/11.
 
    You need to be signed in to GitHub to download artifacts.
 
@@ -35,7 +37,8 @@ cd ~/Ynot && git pull && ./tools/install-macos.sh
 3. Allow microphone access when you first record.
 
 ## Windows
-1. Unzip and run **Ynot.exe**. It's a single file with no installer.
+1. Unzip and run **Ynot-Setup.exe** (installs Ynot with shortcuts and an uninstaller), or run
+   the bare **Ynot.exe** from the other download.
 2. SmartScreen may say "Windows protected your PC" because the build isn't signed. Click
    **More info**, then **Run anyway**.
 3. Audio uses WASAPI. ASIO needs a build with Steinberg's ASIO SDK (not included).

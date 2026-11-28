@@ -263,6 +263,10 @@ Done so far (built and tested on the Linux dev host only):
 - **Autosave and crash recovery:** unsaved changes are written to `project.autosave.json` every
   minute (the song file only changes on Save); after a crash, opening the song offers to
   recover them. Project numbers are read/written locale-independently (tested under de_DE).
+- **App icon and installers:** original Ynot icon (design/icon) on every platform; CI builds a
+  Mac disk image (drag to Applications, with a note for unsigned builds) and a Windows
+  installer (Inno Setup: shortcuts, uninstaller). Still unsigned until there are signing
+  certificates (Apple Developer ID; a Windows code-signing certificate).
 - Verified for all of the above: core unit tests (129) and app smoke tests on Linux, plus
   UI checks on a virtual display. Not yet verified by ear or on real interfaces: the drum
   sounds, Ynot Tune on real vocals, a real MPK25, the sampler and AI on real recordings, M4A/MP3 encoding on real Macs/PCs, multi-channel
