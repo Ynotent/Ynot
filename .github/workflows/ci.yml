@@ -131,15 +131,16 @@ jobs:
           kill $relay
 
   app-macos:
-    timeout-minutes: 90
+    timeout-minutes: 120
     name: App (macOS, CoreAudio + AU/VST3 hosting)
     runs-on: macos-15  # macos-14 was retired by GitHub on 2026-11-02
     steps:
       - uses: actions/checkout@v4
       - run: |
-          # Apple Silicon only here: a universal app build takes ~37 min per push. The core job
-          # still builds and tests universal (arm64 + x86_64); Intel app builds are a release step.
-          cmake -S . -B build -DYNOT_BUILD_APP=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+          # Universal (Apple silicon + Intel): runs on Intel Macs, and on Apple silicon it can be
+          # opened "using Rosetta" so older Intel-only Audio Units load in-process with their
+          # own windows. (Natively, Intel-only AUs load out of process: cmake/patches.)
+          cmake -S . -B build -DYNOT_BUILD_APP=ON -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
           cmake --build build -j 3  # unbounded -j overloads the 3-core runner (timed out at 75 min)
           ctest --test-dir build --output-on-failure
           build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --smoke-test "$RUNNER_TEMP/smoke.ynot"
@@ -149,8 +150,12 @@ jobs:
           plistmin=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' build/app/YnotApp_artefacts/Release/Ynot.app/Contents/Info.plist || echo none)
           echo "Minimum macOS: binary $minos, Info.plist $plistmin"
           test "$minos" = "12.0"
+          lipo -archs build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot | grep -q x86_64
+          lipo -archs build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot | grep -q arm64
+          # The Audio Unit out-of-process patch was applied to JUCE.
+          grep -q "Ynot: an AU v2 plug-in" build/_deps/juce-src/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm
           # Downloadable build (unsigned, not notarized: see docs/DOWNLOADS.md).
-          ditto -c -k --keepParent build/app/YnotApp_artefacts/Release/Ynot.app Ynot-macOS-AppleSilicon.zip
+          ditto -c -k --keepParent build/app/YnotApp_artefacts/Release/Ynot.app Ynot-macOS-AppleSilicon.zip  # universal; name kept for links
           # The app has its icon.
           test -f build/app/YnotApp_artefacts/Release/Ynot.app/Contents/Resources/Icon.icns
           # Drag-to-Applications disk image.

@@ -72,7 +72,10 @@ if(YNOT_BUILD_APP)
         FetchContent_Declare(juce
             GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
             GIT_TAG 8.0.4
-            GIT_SHALLOW TRUE)
+            GIT_SHALLOW TRUE
+            # Intel-only Audio Units on Apple silicon: load them out of process (Rosetta).
+            PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/juce-au-out-of-process.patch
+                          -P ${CMAKE_SOURCE_DIR}/cmake/apply_patch.cmake)
         FetchContent_MakeAvailable(juce)
     endif()
 endif()

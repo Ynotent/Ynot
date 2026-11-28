@@ -1,0 +1,49 @@
+diff --git a/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm b/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm
+index 1008231..8de184f 100644
+--- a/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm
++++ b/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm
+@@ -518,6 +518,44 @@ static void createAudioUnit (VersionedAudioComponent versionedComponent, AudioUn
+ 
+     AudioComponentInstance audioUnit;
+     auto err = AudioComponentInstanceNew (versionedComponent.audioComponent, &audioUnit);
++
++   #if JUCE_ARM && JUCE_MAC
++    // Ynot: an AU v2 plug-in that can't load in this process (typically Intel-only on Apple
++    // silicon) can still run out of process: macOS hosts it under Rosetta and bridges it.
++    // Waits here (keeping the main run loop turning if this is the main thread), so callers
++    // see the same synchronous behaviour as an in-process AU v2.
++    if (err != noErr)
++    {
++        if (@available (macOS 11.0, *))
++        {
++            __block AudioComponentInstance outOfProcessUnit = nullptr;
++            __block OSStatus outOfProcessErr = kAudioUnitErr_FailedInitialization;
++            dispatch_semaphore_t ready = dispatch_semaphore_create (0);
++            AudioComponentInstantiate (versionedComponent.audioComponent,
++                                       kAudioComponentInstantiation_LoadOutOfProcess,
++                                       ^(AudioComponentInstance unit, OSStatus status)
++                                       {
++                                           outOfProcessUnit = unit;
++                                           outOfProcessErr = status;
++                                           dispatch_semaphore_signal (ready);
++                                       });
++            const auto deadline = Time::getMillisecondCounterHiRes() + 30000.0;
++            bool finished = false;
++            while (! finished && Time::getMillisecondCounterHiRes() < deadline)
++            {
++                finished = dispatch_semaphore_wait (ready, dispatch_time (DISPATCH_TIME_NOW, 10 * NSEC_PER_MSEC)) == 0;
++                if (! finished && [NSThread isMainThread])
++                    CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.01, true);
++            }
++            if (finished && outOfProcessErr == noErr && outOfProcessUnit != nullptr)
++            {
++                callback (outOfProcessUnit, noErr);
++                return;
++            }
++        }
++    }
++   #endif
++
+     callback (err != noErr ? nullptr : audioUnit, err);
+ }
+ 

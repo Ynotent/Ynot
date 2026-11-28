@@ -49,3 +49,16 @@ These builds are for testing by the team. Before anyone outside the team downloa
 - **JUCE license:** settle the JUCE license (ADR-0002). A closed-source release needs a
   commercial JUCE license.
 - **ASIO:** if you ship ASIO support, it is subject to Steinberg's licence terms.
+
+## Older Audio Unit plug-ins on Apple silicon Macs
+- **64-bit Intel-only Audio Units** (most plug-ins from about 2010-2020 that were never updated
+  for Apple silicon) load automatically: macOS runs them in a separate process under Rosetta
+  and Ynot plays them like any other plug-in. If a plug-in's own window can't open that way,
+  Ynot shows a window with its controls instead. Rosetta must be installed (macOS offers it the
+  first time; or run `softwareupdate --install-rosetta` in Terminal).
+- **To get their own windows too**, open Ynot itself under Rosetta: in Applications, select
+  Ynot, File > Get Info, tick **Open using Rosetta**, and reopen Ynot. Everything then runs as
+  Intel (Apple silicon-only plug-ins won't load in that mode). Untick to go back.
+- **32-bit and PowerPC plug-ins** (Mac OS X 10.0 to 10.14 era builds that were never made
+  64-bit) can't run on any current Mac: Apple removed support for them in macOS 10.15. No host
+  can load them; ask the maker for a 64-bit or Apple silicon version.
