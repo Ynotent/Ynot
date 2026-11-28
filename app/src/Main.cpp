@@ -18,6 +18,7 @@
 #include "CreatorPanels.h"
 #include "MixAssistantPanel.h"
 #include "MainComponent.h"
+#include "SunoFolder.h"
 #include "AudioImporter.h"
 #include "PluginSandbox.h"
 
@@ -1297,6 +1298,49 @@ public:
             };
             return;
         }
+        if (args.contains("--suno-test")) {  // Suno folder: zipped stems unpack safely and are listed
+            const juce::File dir(args[args.indexOf("--suno-test") + 1].unquoted());
+            dir.deleteRecursively();
+            dir.createDirectory();
+            int failures = 0;
+            auto expect = [&](bool ok, const char* what) {
+                std::cout << (ok ? "  ok   " : "  FAIL ") << what << std::endl;
+                failures += ok ? 0 : 1;
+            };
+            ynot::AudioBuffer tone;
+            tone.channels = 2;
+            for (int i = 0; i < 4800; ++i) tone.samples.insert(tone.samples.end(), 2, static_cast<float>(std::sin(i * 0.05) * 0.3));
+            const auto wav = ynot::encodeWavFloat32(tone);
+            dir.getChildFile("Midnight Drive.wav").replaceWithData(wav.data(), wav.size());
+            {
+                juce::ZipFile::Builder zb;
+                const auto tmp = dir.getParentDirectory().getChildFile("suno-test-src");
+                tmp.createDirectory();
+                for (const char* n : {"Midnight Drive - Vocals.wav", "Midnight Drive - Drums.wav"}) {
+                    tmp.getChildFile(n).replaceWithData(wav.data(), wav.size());
+                    zb.addFile(tmp.getChildFile(n), 0, n);
+                }
+                tmp.getChildFile("evil.wav").replaceWithData(wav.data(), wav.size());
+                zb.addFile(tmp.getChildFile("evil.wav"), 0, "../../evil.wav");
+                juce::FileOutputStream out(dir.getChildFile("Midnight Drive (Stems).zip"));
+                zb.writeToStream(out, nullptr);
+            }
+            expect(unzipNewArchives(dir) == 3, "zipped stems are unpacked");
+            expect(!dir.getParentDirectory().getChildFile("evil.wav").exists() &&
+                       !dir.getParentDirectory().getParentDirectory().getChildFile("evil.wav").exists(),
+                   "a zip can't write outside the Suno folder");
+            expect(unzipNewArchives(dir) == 0, "each zip is unpacked once");
+            const auto files = ynot::scanLibraryFolder(dir.getFullPathName().toStdString());
+            int stems = 0;
+            for (const auto& f : files) stems += f.stem.empty() ? 0 : 1;
+            expect(files.size() == 4 && stems == 2, "the song and its stems are listed, stems named");
+            DecodedAudio d = decodeAudioFile(juce::File(files.back().path));
+            expect(d.ok && d.audio.frames() == 4800, "the files decode for preview and import");
+            std::cout << (failures ? "SUNO TEST FAILED" : "suno test passed") << std::endl;
+            setApplicationReturnValue(failures ? 1 : 0);
+            quit();
+            return;
+        }
         if (args.contains("--smoke-test")) {
             auto dirArg = args[args.indexOf("--smoke-test") + 1].unquoted();
             auto dir = dirArg.isNotEmpty() ? juce::File(dirArg)
@@ -1462,6 +1506,7 @@ public:
             if (args.contains("--panel") && session_->hasProject()) {  // UI checks: clearance | inspire | packs
                 const auto which = args[args.indexOf("--panel") + 1];
                 if (which == "clearance") aiPanel_ = std::make_unique<ClearancePanel>(*session_, panelTheme);
+                if (which == "suno") aiPanel_ = std::make_unique<SunoFolderPanel>(*session_, panelTheme);
                 if (which == "packs") aiPanel_ = std::make_unique<SoundPacksPanel>(*session_, panelTheme);
                 if (which == "guide") aiPanel_.reset(HelpPanel::makeGuideForTesting(panelTheme));
                 if (which == "tutorial") {

@@ -14,6 +14,7 @@
 #include "PianoRollView.h"
 #include "CollabSession.h"
 #include "Session.h"
+#include "ynot/library_folder.hpp"
 #include "Theme.h"
 #include "ynot/ui_layout.hpp"
 
@@ -165,6 +166,8 @@ private:
     juce::Label status_;
     juce::String note_;          // a short message from an edit command, shown for a few seconds
     juce::uint32 noteUntil_ = 0;
+    ynot::LibraryWatcher sunoWatcher_;
+    int sunoTick_ = 0;
     ArrangeView arrange_;
     CounterDisplay counter_;
     InspectorView inspector_;

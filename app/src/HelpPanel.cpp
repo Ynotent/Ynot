@@ -160,6 +160,8 @@ juce::String guideText() {
       << "- Collaborate (toolbar) works on a song live with other people, here or anywhere (see the guide in "
          "the window). File > Sample Clearance keeps track of samples you'll need permission for.\n\n"
       << "# Tips\n"
+      << "- Suno songs: File > Suno Folder watches the folder your Suno downloads go into; add songs, "
+         "stems (each on its own track) or send them to the Sampler.\n"
       << "- Help > Keyboard Shortcuts lists every shortcut.\n"
       << "- Right-click (or long-press on touch screens) almost anything for more options.\n"
       << "- Undo (" << kCmd << "+Z) undoes almost everything.\n";

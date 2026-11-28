@@ -130,6 +130,7 @@ jobs:
           # Logic-style key commands, pressed in the real window.
           build/ynot demo "$RUNNER_TEMP/keys.ynot"
           xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --open "$RUNNER_TEMP/keys.ynot" --keys-test
+          xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --suno-test "$RUNNER_TEMP/suno/lib"
           # Live collaboration between two Ynot sessions: direct, then through the relay.
           xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --collab-test "$RUNNER_TEMP/collab-direct"
           python3 tools/relay/ynot_relay.py --port 47920 & relay=$!

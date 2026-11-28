@@ -2,6 +2,7 @@
 
 #include "AiPanel.h"
 #include "CreatorPanels.h"
+#include "SunoFolder.h"
 #include "MixAssistantPanel.h"
 #include "CollabPanel.h"
 #include "HelpPanel.h"
@@ -611,6 +612,20 @@ void MainComponent::timerCallback() {
     } else {
         status_.setColour(juce::Label::textColourId, theme_.text);
     }
+    // New Suno downloads (checked every few seconds once the Suno folder is set up).
+    if (++sunoTick_ % 40 == 0) {  // every 4 s (timer runs at 10 Hz)
+        const auto suno = SunoSettings::load();
+        if (suno.folder.isDirectory()) {
+            unzipNewArchives(suno.folder);
+            sunoWatcher_.setFolder(suno.folder.getFullPathName().toStdString());
+            const auto ready = sunoWatcher_.poll(sunoKnownFiles());
+            if (!ready.empty()) {
+                note_ = ready.size() == 1 ? "New in your Suno folder: " + juce::String(ready[0].name) + " (File > Suno Folder)"
+                                          : juce::String(static_cast<int>(ready.size())) + " new files in your Suno folder (File > Suno Folder)";
+                noteUntil_ = juce::Time::getMillisecondCounter() + 8000;
+            }
+        }
+    }
     if (note_.isNotEmpty() && juce::Time::getMillisecondCounter() < noteUntil_) s = note_ + "   " + s;
     status_.setText(s, juce::dontSendNotification);
     playButton_.setButtonText(session_.isPlaying() ? "Stop" : "Play");
@@ -877,6 +892,9 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Collaborate Live...", {}, hasSong || true, collab_ && collab_->active(),
                 [this] { CollabPanel::show(session_, *collab_, theme_); });
             add("Send Song as a File (.ynotsong)...", {}, hasSong, false, [this] { shareSongFile(); });
+            add("Suno Folder (your Suno downloads)...", {}, true, false, [this] {
+                SunoFolderPanel::show(session_, theme_, [this](const std::string& id) { openSampler(id); });
+            });
             add("Ynot Sound Packs...", {}, hasSong, false, [this] {
                 SoundPacksPanel::show(session_, theme_, [this](const std::string& id) { openSampler(id); });
             });

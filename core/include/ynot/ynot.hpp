@@ -21,6 +21,7 @@
 #include "ynot/model.hpp"
 #include "ynot/notes.hpp"
 #include "ynot/regions.hpp"
+#include "ynot/library_folder.hpp"
 #include "ynot/packs.hpp"
 #include "ynot/platform.hpp"
 #include "ynot/pitch_correct.hpp"
