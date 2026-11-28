@@ -10,6 +10,7 @@
 #include <limits>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <thread>
 
@@ -22,6 +23,23 @@
 #include "ynot/ynot.hpp"
 
 namespace ynotapp {
+
+// Keeps Ynot's built-in instruments and effects alive between engine rebuilds (as the plugin
+// host does for third-party plugins), so an edit made while the song plays doesn't cut off
+// sustained notes or reverb tails. A processor is reused while its settings are unchanged.
+class ProcessorCache : public ynot::PluginHost {
+public:
+    explicit ProcessorCache(ynot::PluginHost& inner) : inner_(inner) {}
+    std::unique_ptr<ynot::PluginProcessor> load(const ynot::PluginInstance& p, double sampleRate, int maxBlock) override;
+    bool isAvailable(const ynot::PluginInstance& p) const override { return inner_.isAvailable(p); }
+    void beginBuild() { used_.clear(); }
+    void endBuild();  // forget processors the new engine doesn't use
+
+private:
+    ynot::PluginHost& inner_;
+    std::map<std::string, std::shared_ptr<ynot::PluginProcessor>> cache_;
+    std::set<std::string> used_;
+};
 
 class Session : private juce::MidiInputCallback {
 public:
@@ -326,7 +344,8 @@ public:
     std::function<void()> onChange;  // UI refresh hook
 
 private:
-    void rebuild();
+    void rebuild(bool resetPlugins = false);  // false: playing notes and effect tails carry on
+
     void deviceChanged();                            // device reconfigured (any source)
     void applyDeviceFormat(double rate, int block);  // adopt a new rate/block size
     void applyProjectRate();                         // switch the device to the project's rate
@@ -336,6 +355,8 @@ private:
     void audioCallback(const float* const* ins, int numIns, float* const* outs, int numOuts, int frames);
 
     JucePluginHost& host_;
+    ProcessorCache processorCache_{host_};  // after host_: it keeps a reference to it
+    std::map<std::string, std::string> midiSignature_;  // per track: what its instrument plays
     JuceAudioDevice device_;
     ynot::Project project_;
     juce::File dir_;

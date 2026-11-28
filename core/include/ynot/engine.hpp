@@ -119,6 +119,9 @@ struct EngineOptions {
     // limiters, pitch correction, latent plugins) are skipped, so what you play is heard with
     // only the audio interface's own latency. Never used for exports.
     bool lowLatency = false;
+    // Tracks whose instrument should release every note on the first block (their notes were
+    // edited while playing, so a note-off the instrument is waiting for may be gone).
+    std::set<std::string> releaseNotesOnTracks;
 };
 
 class Engine {
@@ -137,6 +140,9 @@ public:
                  int numInputs = 0, bool transportRunning = true, const MidiEvent* liveMidi = nullptr,
                  int numLiveMidi = 0);
     void seek(int64_t frame);
+    // Position without resetting instruments and effects (sustained notes and reverb tails
+    // carry on): used when the song is rebuilt after an edit while it plays.
+    void continueFrom(int64_t frame);
     int64_t position() const { return pos_; }
     // Cycle: while enabled and the transport runs, reaching endTick jumps back to startTick,
     // sample-accurately. Held notes are released at the jump; effect tails carry on. Safe to

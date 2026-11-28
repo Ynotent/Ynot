@@ -458,7 +458,37 @@ void Session::unfreeze(const std::string& trackId) {
     edit([&](ynot::Project& p) { ynot::unfreezeTrack(p, trackId); });
 }
 
-void Session::rebuild() {
+namespace {
+class CachedRef : public ynot::PluginProcessor {
+public:
+    explicit CachedRef(std::shared_ptr<ynot::PluginProcessor> p) : p_(std::move(p)) {}
+    void process(float* l, float* r, int n, const ynot::MidiEvent* e, int ne) override { p_->process(l, r, n, e, ne); }
+    void setParameter(const std::string& id, double v) override { p_->setParameter(id, v); }
+    void reset() override { p_->reset(); }
+    int latencySamples() const override { return p_->latencySamples(); }
+
+private:
+    std::shared_ptr<ynot::PluginProcessor> p_;
+};
+}  // namespace
+
+std::unique_ptr<ynot::PluginProcessor> ProcessorCache::load(const ynot::PluginInstance& p, double sr, int maxBlock) {
+    if (p.format != ynot::PluginFormat::Builtin) return inner_.load(p, sr, maxBlock);  // the plugin host keeps these
+    const std::string key = p.id + "|" + p.uid + "|" + p.params.dump() + "|" + std::to_string(sr) + "|" + std::to_string(maxBlock);
+    used_.insert(key);
+    if (auto it = cache_.find(key); it != cache_.end()) return std::make_unique<CachedRef>(it->second);
+    std::shared_ptr<ynot::PluginProcessor> proc = inner_.load(p, sr, maxBlock);
+    if (!proc) return nullptr;
+    cache_[key] = proc;
+    return std::make_unique<CachedRef>(proc);
+}
+
+void ProcessorCache::endBuild() {
+    for (auto it = cache_.begin(); it != cache_.end();)
+        it = used_.count(it->first) ? std::next(it) : cache_.erase(it);
+}
+
+void Session::rebuild(bool resetPlugins) {
     if (!loaded_) return;
     auto* fresh = new ynot::Engine();
     ynot::EngineOptions opts;
@@ -475,9 +505,27 @@ void Session::rebuild() {
             liveMidi = true;
         }
     liveMidiActive_ = liveMidi;
-    fresh->prepare(project_, *media_, host_, opts);
+    // Instruments whose notes changed let go of what they're holding (its note-off may be gone).
+    std::map<std::string, std::string> signature;
+    for (const auto& t : project_.tracks) {
+        std::string sig;
+        for (const auto& c : t.midiClips) {
+            sig += c.id + ":" + std::to_string(c.startTick) + ":" + std::to_string(c.lengthTick) + ":" +
+                   std::to_string(c.notes.size());
+            for (const auto& n : c.notes)
+                sig += "," + std::to_string(n.tick) + "/" + std::to_string(n.lengthTick) + "/" + std::to_string(n.pitch);
+        }
+        signature[t.id] = sig;
+        if (auto it = midiSignature_.find(t.id); it != midiSignature_.end() && it->second != sig)
+            opts.releaseNotesOnTracks.insert(t.id);
+    }
+    midiSignature_ = std::move(signature);
+    processorCache_.beginBuild();
+    fresh->prepare(project_, *media_, processorCache_, opts);
+    processorCache_.endBuild();
     pendingSeek_ = kNoSeek;  // position_ already holds the latest seek; a stale one must not override it
-    fresh->seek(position_.load());
+    if (resetPlugins) fresh->seek(position_.load());
+    else fresh->continueFrom(position_.load());
     fresh->setMetronome(metronomeOn_.load());
     fresh->setForcedClickUntil(forcedClickUntil_);
     applyLoopToEngine(*fresh);
@@ -493,7 +541,7 @@ void Session::rebuild() {
 bool Session::startAudio(const std::string& deviceId) {
     ynot::AudioStreamConfig cfg;
     cfg.sampleRate = 48000;
-    cfg.bufferSize = 256;
+    cfg.bufferSize = 128;  // responsive; the user can raise it in Audio settings
     cfg.inputChannels = {0, 1};  // first stereo pair; more inputs can be enabled in Audio settings
 #if JUCE_ANDROID
     if (!juce::RuntimePermissions::isGranted(juce::RuntimePermissions::recordAudio)) {
@@ -1407,7 +1455,7 @@ void Session::stop() {
     if (recording_) { stopRecording(); return; }
     playing_ = false;
     position_ = 0;
-    rebuild();  // rewinds and resets plugin/instrument state
+    rebuild(true);  // rewinds and resets plugin/instrument state
 }
 
 double Session::positionSeconds() const { return static_cast<double>(position_.load()) / sampleRate_; }

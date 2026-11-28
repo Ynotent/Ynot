@@ -45,6 +45,7 @@ add_library(ynot_core STATIC
     core/src/clearance.cpp
     core/src/effects.cpp
     core/src/loudness.cpp
+    core/src/notes.cpp
     core/src/mixassist.cpp
     core/src/inspire.cpp
     core/src/packs.cpp
@@ -108,6 +109,7 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_dynamics.cpp
         core/tests/test_mixassist.cpp
         core/tests/test_quality.cpp
+        core/tests/test_notes.cpp
         core/tests/test_inspire.cpp
         core/tests/test_packs.cpp
         core/tests/test_tempo.cpp

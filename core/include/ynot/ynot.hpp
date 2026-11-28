@@ -19,6 +19,7 @@
 #include "ynot/midi_recorder.hpp"
 #include "ynot/mixassist.hpp"
 #include "ynot/model.hpp"
+#include "ynot/notes.hpp"
 #include "ynot/packs.hpp"
 #include "ynot/platform.hpp"
 #include "ynot/pitch_correct.hpp"

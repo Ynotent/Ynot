@@ -263,6 +263,7 @@ struct Engine::TrackState {
     std::vector<PluginAuto> pluginAutomation;
     std::vector<int> monitor;  // live input channels routed into this track
     bool liveMidi = false;     // plays live MIDI input
+    bool releaseNotes = false; // send all-notes-off on the next block
     int64_t latency = 0;       // plugin delay on this track: sources are read this far ahead
     // Routing. Buses mix what's sent or routed to them (busIn) instead of playing sources.
     bool isBus = false;
@@ -300,6 +301,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
         ts->track = *tp;
         const Track& t = ts->track;
         ts->id = t.id;
+        ts->releaseNotes = opts.releaseNotesOnTracks.count(t.id) > 0;
         if (!isolate) {
             auto mon = opts.monitorInputs.find(t.id);
             if (mon != opts.monitorInputs.end()) ts->monitor = mon->second;
@@ -429,7 +431,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                              auto rank = [](const MidiEvent& e) { return !e.isNote() ? 0 : e.noteOn ? 2 : 1; };
                              return rank(a.ev) < rank(b.ev);
                          });
-        ts->blockEvents.reserve(ts->events.size() + kMaxLiveMidiPerBlock);
+        ts->blockEvents.reserve(ts->events.size() + kMaxLiveMidiPerBlock + 2);
 
         for (auto& p : t.inserts) {
             if (p.bypassed) continue;
@@ -513,7 +515,16 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             }
         }
     }
-    seek(0);
+    continueFrom(0);  // fresh processors: nothing to reset
+}
+
+void Engine::continueFrom(int64_t frame) {
+    pos_ = frame;
+    for (auto& ts : tracks_) {
+        auto it = std::lower_bound(ts->events.begin(), ts->events.end(), frame + ts->latency,
+                                   [](const TrackState::TimedEvent& e, int64_t f) { return e.frame < f; });
+        ts->eventCursor = static_cast<size_t>(it - ts->events.begin());
+    }
 }
 
 void Engine::seek(int64_t frame) {
@@ -682,6 +693,11 @@ void Engine::processSegment(float* left, float* right, int frames, const float* 
 
         if (ts.instrument) {
             ts.blockEvents.clear();
+            if (ts.releaseNotes) {  // edited while playing: let go of anything left sounding
+                ts.blockEvents.push_back(MidiEvent::control(0, kCcSustain, 0));
+                ts.blockEvents.push_back(MidiEvent::control(0, 123, 0));
+                ts.releaseNotes = false;
+            }
             while (transportRunning && ts.eventCursor < ts.events.size() &&
                    ts.events[ts.eventCursor].frame < blockEnd + ts.latency) {
                 auto e = ts.events[ts.eventCursor++];

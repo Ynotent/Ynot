@@ -141,6 +141,7 @@ public:
     void process(float* l, float* r, int n, const ynot::MidiEvent* e, int ne) override { p_->process(l, r, n, e, ne); }
     void setParameter(const std::string& id, double v) override { p_->setParameter(id, v); }
     void reset() override { p_->reset(); }
+    int latencySamples() const override { return p_->latencySamples(); }  // keep delay compensation
 
 private:
     std::shared_ptr<ynot::PluginProcessor> p_;

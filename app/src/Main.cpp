@@ -984,6 +984,50 @@ static int runSmokeTest(const juce::File& dir) {
         session.undo();
     }
 
+    {   // Editing while the song plays: a held note and the reverb tail carry on through an edit
+        // elsewhere (instruments and effects aren't reset); editing that track's notes lets go.
+        session.edit([](ynot::Project& p) {
+            for (auto& t : p.tracks) t.mute = t.name != "Keys";
+            const auto rev = ynot::addEffectReturn(p, ynot::kBuiltinReverb);
+            for (auto& t : p.tracks)
+                if (t.name == "Keys") {
+                    t.midiClips = {{ynot::newId(), 0, 16 * ynot::kTicksPerQuarter, {{0, 16 * ynot::kTicksPerQuarter, 60, 100}}, std::nullopt, {}}};
+                    ynot::setSend(p, t.id, rev, -6);
+                }
+        });
+        std::vector<float> silence(512), outL(512), outR(512);
+        const float* ins[2] = {silence.data(), silence.data()};
+        float* outs[2] = {outL.data(), outR.data()};
+        auto level = [&](int blocks) {
+            double e = 0;
+            for (int b = 0; b < blocks; ++b) {
+                session.processForTesting(ins, 2, outs, 2, 512);
+                for (float v : outL) e += static_cast<double>(v) * v;
+            }
+            return std::sqrt(e / (blocks * 512.0));
+        };
+        session.seekToTick(0);
+        session.play();
+        const double before = level(40);
+        session.edit([](ynot::Project& p) { p.tempoBpm = 121; });  // an edit somewhere else
+        const double after = level(4);
+        std::string keys;
+        for (const auto& t : session.project().tracks)
+            if (t.name == "Keys") keys = t.id;
+        session.edit([&](ynot::Project& p) {
+            for (auto& t : p.tracks)
+                if (t.id == keys) t.midiClips[0].notes.clear();  // the held note is deleted
+        });
+        level(40);  // release + reverb tail die away
+        const double released = level(8);
+        session.stop();
+        expect(before > 0.01 && after > 0.5 * before && released < 0.2 * before,
+               "editing while playing doesn't cut sound off; deleting a held note releases it");
+        session.undo();
+        session.undo();
+        session.undo();
+    }
+
     {   // Sharing: the song (with its recordings) as one .ynotsong file that opens anywhere.
         session.save();
         const auto original = session.packageDir();
