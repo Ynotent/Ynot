@@ -62,3 +62,9 @@ These builds are for testing by the team. Before anyone outside the team downloa
 - **32-bit and PowerPC plug-ins** (Mac OS X 10.0 to 10.14 era builds that were never made
   64-bit) can't run on any current Mac: Apple removed support for them in macOS 10.15. No host
   can load them; ask the maker for a 64-bit or Apple silicon version.
+
+## Android (test build)
+Download **Ynot-Android** from a CI run (a zip containing `Ynot-Android.apk`), on the phone or
+copied over. Allow your browser or Files app to "Install unknown apps" (Settings asks the first
+time), then tap the APK. Android 8.0 or newer; arm64 phones and x86_64 emulators. It's signed
+with a debug key (not the Play Store) and hasn't been tested on real phones yet.

@@ -391,6 +391,8 @@ Still to do:
     the freezes.
 
 ### M5: Android
+- Done: the full app builds as an installable APK in CI (android/make_jucer.py → Projucer →
+  Gradle; arm64-v8a + x86_64; debug-signed). Not yet: real-device testing, Play release signing.
 - Android shell: Oboe/AAudio `AudioDevice`, built-in plugins, Compact and Expanded layouts.
 - AAP evaluation stays behind a feature flag.
 - **Real-device gate:**
