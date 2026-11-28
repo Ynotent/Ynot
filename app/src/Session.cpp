@@ -20,6 +20,7 @@ Session::Session(JucePluginHost& host) : host_(host) {
     midiControls_ = std::make_unique<MidiControlMap>(
         juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
             .getChildFile("Ynot").getChildFile("midi-controls.json"));
+    autosaveTimer_.startTimer(60 * 1000);  // writes only when there are unsaved changes
     midiControls_->onControl = [this](const MidiMapping& m, int v) { applyMidiControl(m, v); };
     midiControls_->onTransport = [this](TransportCommand c) { if (onTransportCommand) onTransportCommand(c); };
     midiControls_->onLearned = [this] { if (onChange) onChange(); };
@@ -129,6 +130,7 @@ void Session::open(const juce::File& dir) {
     media_ = std::make_unique<ynot::PackageMediaProvider>(dir_.getFullPathName().toStdString());
     rebuild();
     applyProjectRate();
+    if (hasRecoverableAutosave() && onAutosaveFound) onAutosaveFound();
 }
 
 void Session::save() {
@@ -136,7 +138,42 @@ void Session::save() {
     host_.captureState(project_);
     ynot::saveProjectPackage(project_, dir_.getFullPathName().toStdString());
     modified_ = false;
+    autosaveFile().deleteFile();  // nothing unsaved any more
 }
+
+void Session::autosaveNow() {
+    if (!loaded_ || !modified_) return;
+    try {
+        host_.captureState(project_);
+        const auto tmp = autosaveFile().withFileExtension(".tmp");
+        tmp.replaceWithText(juce::String(ynot::projectToJson(project_).dump(2)));
+        tmp.moveFileTo(autosaveFile());
+    } catch (...) {
+        // Autosave must never interrupt work; the next attempt tries again.
+    }
+}
+
+bool Session::hasRecoverableAutosave() const {
+    if (!loaded_) return false;
+    const auto a = autosaveFile(), saved = dir_.getChildFile("project.json");
+    return a.existsAsFile() && a.getLastModificationTime() >= saved.getLastModificationTime();
+}
+
+bool Session::recoverAutosave() {
+    if (!hasRecoverableAutosave()) return false;
+    try {
+        project_ = ynot::projectFromJson(ynot::Json::parse(autosaveFile().loadFileAsString().toStdString()));
+    } catch (...) {
+        return false;
+    }
+    history_.clear();
+    modified_ = true;  // recovered changes are unsaved until the user saves
+    rebuild();
+    if (onChange) onChange();
+    return true;
+}
+
+void Session::discardAutosave() { autosaveFile().deleteFile(); }
 
 void Session::edit(const std::function<void(ynot::Project&)>& fn, bool undoStep) {
     if (!loaded_) return;

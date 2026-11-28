@@ -99,6 +99,7 @@ private:
     void showAudioSettings();
     void toggleRecording();
     void togglePlay();
+    void offerRecovery();
     void handleTransport(TransportCommand c);
     void addMidiControllerItems(juce::PopupMenu& m);
     void scanPlugins();

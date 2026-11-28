@@ -197,6 +197,9 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     };
     arrange_.onImportRequest = [this](const std::string& trackId) { importAudio(trackId); };
     session_.onChange = [this] { refresh(); };
+    // Crash recovery: a song with unsaved changes from a session that didn't end normally.
+    session_.onAutosaveFound = [this] { offerRecovery(); };
+    if (session_.hasRecoverableAutosave()) offerRecovery();
     // Controller transport buttons (MMC from an Akai MPK and similar, or learned CC buttons).
     session_.onTransportCommand = [this](TransportCommand c) { handleTransport(c); };
     setSize(1280, 800);
@@ -583,6 +586,23 @@ void MainComponent::refreshCompatibility() {
                                                                                   (problems == 1 ? "" : "s"));
     compatSummary_.setColour(juce::TextButton::textColourOffId,
                              report.count(ynot::Severity::Blocking) > 0 ? theme_.record : theme_.text);
+}
+
+void MainComponent::offerRecovery() {
+    juce::Component::SafePointer<MainComponent> safe(this);
+    juce::MessageManager::callAsync([safe] {
+        if (!safe || !safe->session_.hasRecoverableAutosave()) return;
+        juce::AlertWindow::showOkCancelBox(
+            juce::MessageBoxIconType::QuestionIcon, "Recover unsaved changes?",
+            "Ynot closed before \"" + juce::String(safe->session_.project().name) +
+                "\" was saved. Recover the changes from the last autosave (up to a minute old)?",
+            "Recover", "Discard", nullptr, juce::ModalCallbackFunction::create([safe](int ok) {
+                if (!safe) return;
+                if (ok) safe->session_.recoverAutosave();
+                else safe->session_.discardAutosave();
+                safe->refresh();
+            }));
+    });
 }
 
 void MainComponent::togglePlay() {

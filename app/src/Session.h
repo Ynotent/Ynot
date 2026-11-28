@@ -36,6 +36,15 @@ public:
     // Copies the whole project (with its recordings) to a new folder and continues there.
     juce::String saveAs(const juce::File& packageDir);  // error message, or empty
     bool isModified() const { return modified_; }       // edits since the last save
+    // Autosave: unsaved changes are written to a recovery file in the song folder every
+    // minute (the song itself only changes when you save). After a crash, opening the song
+    // offers to recover them.
+    void autosaveNow();
+    bool hasRecoverableAutosave() const;  // a recovery file newer than the saved song
+    bool recoverAutosave();               // load it (as unsaved changes)
+    void discardAutosave();
+    juce::File autosaveFile() const { return dir_.getChildFile("project.autosave.json"); }
+    std::function<void()> onAutosaveFound;  // called after open() when there is one
     // Recently used projects on this device (most recent first).
     static juce::StringArray recentProjects();
     static void rememberRecent(const juce::File& packageDir);
@@ -322,6 +331,11 @@ private:
     static constexpr int kMaxLiveMidi = 512;
     juce::MidiMessageCollector collector_;
     std::vector<ynot::ChordSpan> shownChords_;
+    struct AutosaveTimer : juce::Timer {
+        Session& s;
+        explicit AutosaveTimer(Session& session) : s(session) {}
+        void timerCallback() override { s.autosaveNow(); }
+    } autosaveTimer_{*this};
     // Preview: the audio thread reads previewBuf_; buffers stay alive in previewKeep_ until a
     // later preview replaces them (never freed while the audio thread could be reading them).
     std::atomic<const ynot::AudioBuffer*> previewBuf_{nullptr};

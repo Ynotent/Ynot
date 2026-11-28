@@ -260,7 +260,10 @@ Done so far (built and tested on the Linux dev host only):
 - **Resampling quality:** audio at another sample rate plays through a 32+ tap Blackman-windowed
   sinc (error < -60 dB up to 17 kHz for 44.1 to 48 kHz; anti-aliased when the source rate is
   higher); same-rate audio is copied bit-exact.
-- Verified for all of the above: core unit tests (128) and app smoke tests on Linux, plus
+- **Autosave and crash recovery:** unsaved changes are written to `project.autosave.json` every
+  minute (the song file only changes on Save); after a crash, opening the song offers to
+  recover them. Project numbers are read/written locale-independently (tested under de_DE).
+- Verified for all of the above: core unit tests (129) and app smoke tests on Linux, plus
   UI checks on a virtual display. Not yet verified by ear or on real interfaces: the drum
   sounds, Ynot Tune on real vocals, a real MPK25, the sampler and AI on real recordings, M4A/MP3 encoding on real Macs/PCs, multi-channel
   interfaces, and buffer/rate changes on hardware.
@@ -387,5 +390,3 @@ Still to do:
 ## Known gaps to fix before any release
 - `Replica::rematerialize()` is O(n) on out-of-order ops. That's fine for sessions; add
   periodic snapshots in M6.
-- JSON number parsing uses `strtod`. Shells must not change the C locale (`LC_NUMERIC`), or a
-  locale-independent parser has to be substituted.

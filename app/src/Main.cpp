@@ -886,6 +886,27 @@ static int runSmokeTest(const juce::File& dir) {
         expect(Session::aiAvailable(ynot::AiFeature::TranscribeAudioToMidi).available, "audio to MIDI is available on this device");
     }
 
+    {   // Autosave: unsaved changes survive a crash and can be recovered; saving clears them.
+        session.save();
+        session.edit([&](ynot::Project& p) { p.tracks[0].name = "Recovered name"; });
+        session.autosaveNow();
+        const bool written = session.autosaveFile().existsAsFile();
+        const auto dirNow = session.packageDir();
+        // Simulate a crash: reopen without saving.
+        bool offered = false;
+        session.onAutosaveFound = [&] { offered = true; };
+        session.open(dirNow);
+        const bool beforeRecover = session.project().tracks[0].name != "Recovered name";
+        const bool recovered = session.recoverAutosave() && session.project().tracks[0].name == "Recovered name" &&
+                               session.isModified();
+        session.save();
+        session.onAutosaveFound = nullptr;
+        expect(written && offered && beforeRecover && recovered && !session.autosaveFile().existsAsFile(),
+               "autosave keeps unsaved changes through a crash; recovering restores them; saving clears it");
+        session.edit([&](ynot::Project& p) { p.tracks[0].name = "Lead vocal"; });
+        session.save();
+    }
+
     {   // Save As copies the song (with its recordings) and continues in the copy; edits mark it unsaved.
         session.edit([&](ynot::Project& p) { p.tracks[0].name = "Lead vocal"; });
         const bool markedEdited = session.isModified();

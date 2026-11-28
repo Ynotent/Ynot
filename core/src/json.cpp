@@ -1,5 +1,9 @@
 #include "ynot/json.hpp"
 
+#include <iomanip>
+#include <locale>
+#include <sstream>
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -159,6 +163,15 @@ static void escapeString(std::string& out, const std::string& s) {
     out += '"';
 }
 
+// Numbers are read and written with the "C" locale whatever the app or OS locale is, so a
+// German or French computer (decimal comma) writes the same project.json as any other.
+static bool parseNumberC(const std::string& text, double& out) {
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    in >> out;
+    return !in.fail() && in.peek() == std::char_traits<char>::eof();
+}
+
 static void formatNumber(std::string& out, double d) {
     if (!std::isfinite(d)) { out += "null"; return; }
     if (d == std::floor(d) && std::fabs(d) < 9.007199254740992e15) {
@@ -168,14 +181,16 @@ static void formatNumber(std::string& out, double d) {
         return;
     }
     // Shortest representation that round-trips; locale-independent ('.' only).
-    char buf[40];
+    std::string text;
     for (int prec = 15; prec <= 17; ++prec) {
-        std::snprintf(buf, sizeof buf, "%.*g", prec, d);
-        if (std::strtod(buf, nullptr) == d) break;
+        std::ostringstream o;
+        o.imbue(std::locale::classic());
+        o << std::setprecision(prec) << d;
+        text = o.str();
+        double back = 0;
+        if (parseNumberC(text, back) && back == d) break;
     }
-    for (char* p = buf; *p; ++p)
-        if (*p == ',') *p = '.';
-    out += buf;
+    out += text;
 }
 
 void Json::dumpTo(std::string& out, int indent, int depth) const {
@@ -364,9 +379,8 @@ struct Parser {
                                     s[i] == 'E' || s[i] == '+' || s[i] == '-'))
                 ++i;
             std::string num = s.substr(start, i - start);
-            char* end = nullptr;
-            double d = std::strtod(num.c_str(), &end);
-            if (!end || *end != '\0') fail("bad number");
+            double d = 0;
+            if (!parseNumberC(num, d)) fail("bad number");
             result = Json(d);
         } else {
             fail("unexpected character");

@@ -1,4 +1,8 @@
 #include "test.hpp"
+
+#include <clocale>
+#include <cstdio>
+#include <locale>
 #include "ynot/json.hpp"
 
 using namespace ynot;
@@ -41,4 +45,26 @@ TEST("json: rejects malformed input") {
     CHECK_THROWS(Json::parse("[1,]"));
     CHECK_THROWS(Json::parse("{\"a\":1} x"));
     CHECK_THROWS(Json::parse(std::string(1000, '[')));
+}
+
+TEST("json: numbers read and write the same under a decimal-comma locale") {
+    const char* names[] = {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "German_Germany.1252"};
+    const char* set = nullptr;
+    for (const char* n : names)
+        if ((set = std::setlocale(LC_ALL, n)) != nullptr) break;
+    std::locale old = std::locale::global(std::locale::classic());
+    try {
+        if (set) std::locale::global(std::locale(set));
+    } catch (...) {
+    }
+    const Json j = Json::parse("{\"bpm\": 92.5, \"gain\": -3.25e-1, \"pan\": 0.1}");
+    const bool parsed = j.getNumber("bpm", 0) == 92.5 && j.getNumber("gain", 0) == -0.325 && j.getNumber("pan", 0) == 0.1;
+    const std::string out = j.dump();
+    std::locale::global(old);
+    std::setlocale(LC_ALL, "C");
+    if (!set) std::printf("  (no decimal-comma locale installed here; checked in the C locale only)\n");
+    CHECK(parsed);
+    CHECK(out.find("92.5") != std::string::npos);
+    CHECK(out.find("92,5") == std::string::npos);
+    CHECK(out.find("0.1") != std::string::npos);
 }
