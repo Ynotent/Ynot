@@ -14,6 +14,7 @@
 #include "CollabSession.h"
 #include "CollabPanel.h"
 #include "HelpPanel.h"
+#include "TutorialPanel.h"
 #include "CreatorPanels.h"
 #include "MixAssistantPanel.h"
 #include "MainComponent.h"
@@ -970,6 +971,19 @@ static int runSmokeTest(const juce::File& dir) {
         session.save();
     }
 
+    {   // Low Latency Mode: smallest buffer, effects that add delay skipped live, and back again.
+        session.edit([](ynot::Project& p) { ynot::addInsert(p, p.tracks[0].id, ynot::makeBuiltin(ynot::kBuiltinTune, "Ynot Tune")); });
+        const int before = session.bufferSize();
+        const auto err = session.setLowLatency(true);
+        const bool on = err.isEmpty() && session.lowLatency() && session.bufferSize() <= 64 && session.bufferSize() < before && session.lowLatencyBypassed() == 1;
+        std::cout << "  info low latency: buffer " << before << " -> " << session.bufferSize() << ", skipped "
+                  << session.lowLatencyBypassed() << (err.isEmpty() ? "" : ", error: " + err.toStdString()) << std::endl;
+        session.setLowLatency(false);
+        expect(on && !session.lowLatency() && session.bufferSize() == before && session.lowLatencyBypassed() == 0,
+               "Low Latency Mode: smallest buffer and delay-adding effects skipped; turning it off restores both");
+        session.undo();
+    }
+
     {   // Sharing: the song (with its recordings) as one .ynotsong file that opens anywhere.
         session.save();
         const auto original = session.packageDir();
@@ -1297,6 +1311,17 @@ public:
                 if (which == "clearance") aiPanel_ = std::make_unique<ClearancePanel>(*session_, panelTheme);
                 if (which == "packs") aiPanel_ = std::make_unique<SoundPacksPanel>(*session_, panelTheme);
                 if (which == "guide") aiPanel_.reset(HelpPanel::makeGuideForTesting(panelTheme));
+                if (which == "tutorial") {
+                    auto t = std::make_unique<TutorialPanel>(panelTheme, std::vector<TutorialPanel::Step>{
+                        {"Welcome", "x", {}, {}},
+                        {"3. Make a beat",
+                         "The step sequencer: each row is a drum sound, each column a 16th note. Click squares to turn "
+                         "hits on, drag to paint, Shift-click for accents. Press Space to hear it loop.",
+                         "Add a drum track", [] {}},
+                        {"End", "y", {}, {}}});
+                    t->goTo(1);
+                    aiPanel_ = std::move(t);
+                }
                 if (which == "collab")
                     if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) {
                         mc->collab().host("Me", 47913, false);

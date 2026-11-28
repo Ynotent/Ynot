@@ -115,6 +115,10 @@ struct EngineOptions {
     std::map<std::string, std::vector<int>> monitorInputs;
     // Instrument tracks played live (armed for MIDI).
     std::set<std::string> liveMidiTracks;
+    // Low Latency Mode (live playing and recording): effects that add delay (look-ahead
+    // limiters, pitch correction, latent plugins) are skipped, so what you play is heard with
+    // only the audio interface's own latency. Never used for exports.
+    bool lowLatency = false;
 };
 
 class Engine {
@@ -150,6 +154,7 @@ public:
     // Count-in: click sounds for frames before `frame` even with the metronome off.
     void setForcedClickUntil(int64_t frame) { clickUntil_.store(frame); }
     const std::vector<EngineIssue>& issues() const { return issues_; }
+    int lowLatencyBypassed() const { return lowLatencyBypassed_; }  // effects skipped by Low Latency Mode
 
     // Mixer (safe to call from another thread while audio runs; no rebuild needed).
     int numTracks() const { return static_cast<int>(tracks_.size()); }
@@ -169,6 +174,7 @@ private:
     TempoMap tempo_;
     std::vector<std::pair<double, std::unique_ptr<detail::SincTable>>> sincTables_;
     std::vector<std::unique_ptr<PluginProcessor>> masterFx_;  // mastering chain
+    int lowLatencyBypassed_ = 0;
     int64_t pos_ = 0;
     std::vector<float> scratchL_, scratchR_;
     std::atomic<bool> metronome_{false};

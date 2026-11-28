@@ -157,9 +157,19 @@ private:
         const double g = v.env * v.level * tail;
         const double frac = v.pos - static_cast<double>(i0);
         const int ch = s.channels;
-        const size_t a = static_cast<size_t>(i0 * ch), b = static_cast<size_t>((i0 + 1) * ch);
-        const double sl = s.samples[a] + (s.samples[b] - s.samples[a]) * frac;
-        const double sr = ch > 1 ? s.samples[a + 1] + (s.samples[b + 1] - s.samples[a + 1]) * frac : sl;
+        // 4-point cubic (Hermite) interpolation: much cleaner than straight lines when a sample
+        // is pitched up or down, and cheap enough for 32 voices.
+        auto at = [&](int64_t idx, int c) {
+            idx = std::clamp<int64_t>(idx, 0, s.frames() - 1);
+            return static_cast<double>(s.samples[static_cast<size_t>(idx * ch + std::min(c, ch - 1))]);
+        };
+        auto hermite = [&](int c) {
+            const double y0 = at(i0 - 1, c), y1 = at(i0, c), y2 = at(i0 + 1, c), y3 = at(i0 + 2, c);
+            const double c1 = 0.5 * (y2 - y0), c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3, c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+            return ((c3 * frac + c2) * frac + c1) * frac + y1;
+        };
+        const double sl = hermite(0);
+        const double sr = ch > 1 ? hermite(1) : sl;
         l += static_cast<float>(sl * g);
         r += static_cast<float>(sr * g);
         v.pos += v.rate * (v.bends ? bend_ : 1.0);

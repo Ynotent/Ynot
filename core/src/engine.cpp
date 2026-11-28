@@ -10,6 +10,7 @@
 #include "ynot/edit.hpp"
 #include "ynot/effects.hpp"
 #include "sinc_internal.hpp"
+#include "denormals_internal.hpp"
 #include "ynot/pitch_correct.hpp"
 #include "ynot/project_format.hpp"
 
@@ -55,8 +56,37 @@ public:
                                     : v.env - 1.0 / std::max(1.0, release_ * sr_);
                 v.env = a;
                 if (v.env <= 0) { v.active = false; continue; }
-                double osc = wave_ < 0.5 ? std::sin(2 * kPi * v.phase) : 2.0 * v.phase - 1.0;
-                v.phase += v.inc * pitchScale;
+                // Saw with PolyBLEP: the jump at the end of each cycle is smoothed by a band-limited
+                // correction, so high notes don't alias into harsh, out-of-tune tones.
+                const double dt = v.inc * pitchScale;
+                double osc;
+                if (wave_ < 0.5) {
+                    osc = std::sin(2 * kPi * v.phase);
+                } else if (dt > 1.0 / 64) {
+                    // High notes (few harmonics fit below Nyquist): build the saw from exactly
+                    // those harmonics, so nothing aliases. sin(k*x) by recurrence: cheap.
+                    const int harmonics = std::max(1, static_cast<int>(0.45 / dt));
+                    const double x = 2 * kPi * v.phase, c2 = 2 * std::cos(x);
+                    double s1 = std::sin(x), s0 = 0, sum = 0;
+                    for (int k = 1; k <= harmonics; ++k) {
+                        sum += s1 / k;
+                        const double next = c2 * s1 - s0;
+                        s0 = s1;
+                        s1 = next;
+                    }
+                    osc = -sum * (2.0 / kPi);  // same shape and level as the rising saw below
+                } else {
+                    osc = 2.0 * v.phase - 1.0;
+                    const double t = v.phase;
+                    if (t < dt) {
+                        const double x = t / dt;
+                        osc -= x + x - x * x - 1.0;
+                    } else if (t > 1.0 - dt) {
+                        const double x = (t - 1.0) / dt;
+                        osc -= x * x + x + x + 1.0;
+                    }
+                }
+                v.phase += dt;
                 if (v.phase >= 1.0) v.phase -= 1.0;
                 s += osc * v.env * v.vel;
             }
@@ -249,6 +279,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                      const EngineOptions& opts) {
     opts_ = opts;
     tracks_.clear();
+    lowLatencyBypassed_ = 0;
     issues_.clear();
     tempo_ = TempoMap(project);
     masterGain_.store(opts.isolateTrackPreFader.empty() ? static_cast<float>(dbToGain(project.masterGainDb)) : 1.f);
@@ -286,7 +317,10 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             ts->panLane = t.lane("track.pan");
             for (auto& p : t.inserts) {
                 if (p.bypassed) continue;
-                if (auto proc = host.load(p, sr, opts.maxBlock)) ts->inserts.push_back(std::move(proc));
+                if (auto proc = host.load(p, sr, opts.maxBlock)) {
+                    if (opts.lowLatency && proc->latencySamples() > 0) ++lowLatencyBypassed_;
+                    else ts->inserts.push_back(std::move(proc));
+                }
                 else issues_.push_back({t.id, "Effect '" + p.name + "' is unavailable on this device and is bypassed."});
             }
             tracks_.push_back(std::move(ts));
@@ -405,6 +439,10 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                                              ") is unavailable on this device and is bypassed."});
                 continue;
             }
+            if (opts.lowLatency && proc->latencySamples() > 0) {  // Low Latency Mode: skip what adds delay
+                ++lowLatencyBypassed_;
+                continue;
+            }
             for (auto& lane : t.automation) {
                 std::string prefix = "plugin:" + p.id + ":";
                 if (lane.target.rfind(prefix, 0) == 0)
@@ -428,8 +466,11 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
     if (!isolate)
         for (const auto& pl : project.masterInserts) {
             if (pl.bypassed) continue;
-            if (auto proc = host.load(pl, sr, opts.maxBlock)) masterFx_.push_back(std::move(proc));
-            else issues_.push_back({"", "Master effect '" + pl.name + "' is unavailable on this device and is bypassed."});
+            if (auto proc = host.load(pl, sr, opts.maxBlock)) {
+                if (opts.lowLatency && proc->latencySamples() > 0) ++lowLatencyBypassed_;
+                else masterFx_.push_back(std::move(proc));
+            } else
+                issues_.push_back({"", "Master effect '" + pl.name + "' is unavailable on this device and is bypassed."});
         }
     int64_t masterLatency = 0;
     for (auto& fx : masterFx_) masterLatency += fx->latencySamples();
@@ -531,6 +572,7 @@ void Engine::jumpTo(int64_t frame) {
 
 void Engine::process(float* left, float* right, int frames, const float* const* inputs, int numInputs,
                      bool transportRunning, const MidiEvent* liveMidi, int numLiveMidi) {
+    const detail::ScopedFlushDenormals noDenormals;
     frames = std::min(frames, opts_.maxBlock);
     const bool loop = transportRunning && loopOn_.load(std::memory_order_relaxed);
     const int64_t ls = loopStart_.load(std::memory_order_relaxed), le = loopEnd_.load(std::memory_order_relaxed);

@@ -5,6 +5,7 @@
 #include "MixAssistantPanel.h"
 #include "CollabPanel.h"
 #include "HelpPanel.h"
+#include "TutorialPanel.h"
 
 #include "AudioImporter.h"
 #include "AudioIOPanel.h"
@@ -58,8 +59,15 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
              &startButton_, &playButton_, &recordButton_, &clickButton_, &countInButton_, &monitorButton_, &keysButton_,
                     &undoButton_, &redoButton_, &newButton_, &openButton_, &saveButton_, &audioButton_, &scanButton_,
                     &moreButton_, &quantizeButton_, &punchButton_, &timeSigButton_, &tempoButton_, &rateButton_, &addTrackButton_, &loopButton_,
-                    &mixerButton_, &exportButton_, &stepsButton_, &samplerButton_, &aiButton_, &liveButton_})
+                    &mixerButton_, &exportButton_, &stepsButton_, &samplerButton_, &aiButton_, &liveButton_, &lowLatButton_})
         addAndMakeVisible(*b);
+    lowLatButton_.setColour(juce::TextButton::buttonOnColourId, theme_.secondary.darker(0.3f));
+    lowLatButton_.onClick = [this] {
+        const auto err = session_.setLowLatency(!session_.lowLatency());
+        if (err.isNotEmpty())
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Low Latency", err);
+        refresh();
+    };
     collab_ = std::make_unique<CollabSession>(session_);
     collab_->onStatusChanged = [this] { refresh(); };
     liveButton_.setTooltip("Work on this song live with other people, here or anywhere");
@@ -137,7 +145,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
                     &undoButton_, &redoButton_, &newButton_, &openButton_, &saveButton_, &audioButton_, &scanButton_,
                     &moreButton_, &prepareButton_, &compatSummary_, &quantizeButton_, &punchButton_, &timeSigButton_,
                     &tempoButton_, &rateButton_, &addTrackButton_, &loopButton_, &mixerButton_, &exportButton_, &stepsButton_,
-                    &samplerButton_, &aiButton_, &liveButton_})
+                    &samplerButton_, &aiButton_, &liveButton_, &lowLatButton_})
         b->setMouseClickGrabsKeyboardFocus(false);
     // Musical typing: A W S E D F T G Y H U J K = one octave from middle C. Cmd shortcuts, Space
     // (play/stop) and Return (to start) still work while the keyboard has focus.
@@ -235,7 +243,9 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     // First launch on this computer: the getting-started guide, once.
     if (!juce::JUCEApplicationBase::getCommandLineParameters().contains("--screenshot"))
         juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] {
-            if (safe) HelpPanel::showWelcomeIfFirstRun(safe->theme_);
+            if (!safe) return;
+            HelpPanel::onFirstRun = [safe] { if (safe) safe->showTutorial(); };
+            HelpPanel::showWelcomeIfFirstRun(safe->theme_);
         });
     // Controller transport buttons (MMC from an Akai MPK and similar, or learned CC buttons).
     session_.onTransportCommand = [this](TransportCommand c) { handleTransport(c); };
@@ -284,6 +294,7 @@ void MainComponent::layoutDesktop() {
     place(row1, counter_, 280);
     row1.removeFromLeft(6);
     for (auto* b : {&loopButton_, &clickButton_, &countInButton_, &punchButton_, &monitorButton_}) place(row1, *b, 82);
+    place(row1, lowLatButton_, 104);
     place(row1, saveButton_, 96, true);
     compatSummary_.setVisible(!compatPanelVisible_);
     if (!compatPanelVisible_ && row1.getWidth() > 160) place(row1, compatSummary_, std::min(300, row1.getWidth()), true);
@@ -575,6 +586,16 @@ void MainComponent::refresh() {
     mixerButton_.setToggleState(mixer_.isVisible(), juce::dontSendNotification);
     stepsButton_.setToggleState(steps_.isVisible(), juce::dontSendNotification);
     samplerButton_.setToggleState(sampler_.isVisible(), juce::dontSendNotification);
+    lowLatButton_.setToggleState(session_.lowLatency(), juce::dontSendNotification);
+    {
+        juce::String tip = "Low Latency Mode: the smallest buffer your interface offers, and effects that add delay "
+                           "are skipped while you play and record (exports are unaffected).\nRound trip now: " +
+                           juce::String(session_.monitoringLatencyMs(), 1) + " ms (buffer " +
+                           juce::String(session_.bufferSize()) + ")";
+        if (session_.lowLatency() && session_.lowLatencyBypassed() > 0)
+            tip << "\nSkipping " << session_.lowLatencyBypassed() << " effect(s) that add delay.";
+        lowLatButton_.setTooltip(tip);
+    }
     if (collab_) {
         liveButton_.setToggleState(collab_->active(), juce::dontSendNotification);
         liveButton_.setButtonText(collab_->active() ? "Live (" + juce::String(collab_->participants().size()) + ")"
@@ -860,6 +881,11 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                 session_.setMetronome(!session_.metronome());
                 clickButton_.setToggleState(session_.metronome(), juce::dontSendNotification);
             });
+            add("Low Latency Mode (" + juce::String(session_.monitoringLatencyMs(), 1) + " ms round trip)", {}, true,
+                session_.lowLatency(), [this] {
+                    session_.setLowLatency(!session_.lowLatency());
+                    refresh();
+                });
             add("Count-in (1 bar)", {}, true, session_.countInBars() > 0, [this] {
                 session_.setCountInBars(session_.countInBars() > 0 ? 0 : 1);
                 countInButton_.setToggleState(session_.countInBars() > 0, juce::dontSendNotification);
@@ -897,6 +923,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             break;
         }
         case 6:  // Help
+            add("Tutorial: Your First Song", {}, true, false, [this] { showTutorial(); });
             add("Getting Started", {}, true, false, [this] { HelpPanel::showGettingStarted(theme_); });
             add("Keyboard Shortcuts", {}, true, false, [this] { HelpPanel::showShortcuts(theme_); });
             m.addSeparator();
@@ -935,6 +962,84 @@ void MainComponent::openFile(const juce::File& f) {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Can't open project", e.what());
     }
     refresh();
+}
+
+void MainComponent::showTutorial() {
+    juce::Component::SafePointer<MainComponent> safe(this);
+    auto run = [safe](std::function<void(MainComponent&)> f) {
+        return [safe, f] {
+            if (safe) f(*safe);
+        };
+    };
+#if JUCE_MAC
+    const juce::String cmd = "Cmd";
+#else
+    const juce::String cmd = "Ctrl";
+#endif
+    std::vector<TutorialPanel::Step> steps = {
+        {"Welcome to Ynot",
+         "In ten short steps you'll make a song: connect your gear, make a beat, play and record, mix it with the "
+         "AI assistant, and export or share it.\n\nEach step has a button that does it for you. Keep this window "
+         "open next to Ynot and try each thing yourself.",
+         "Start a new song", run([](MainComponent& m) { m.newSong(); })},
+        {"1. Connect your audio interface",
+         "Choose your interface (or the built-in speakers and mic), the inputs you record from and the outputs "
+         "you listen on. The window shows your round-trip latency.\n\nNo interface yet? The computer's own "
+         "audio works fine to start.",
+         "Open Audio settings", run([](MainComponent& m) { m.showAudioSettings(); })},
+        {"2. Low latency for playing and recording",
+         "Low Latency Mode (top bar) uses the smallest buffer your interface allows and skips effects that add "
+         "delay while you play, so what you hear follows your hands. Turn it off when you mix big songs.",
+         "Turn on Low Latency Mode", run([](MainComponent& m) {
+             m.session_.setLowLatency(true);
+             m.refresh();
+         })},
+        {"3. Make a beat",
+         "The step sequencer: each row is a drum sound, each column a 16th note. Click squares to turn hits on, "
+         "drag to paint, Shift-click for accents. Press Space to hear it loop.",
+         "Add a drum track", run([](MainComponent& m) {
+             const int64_t bar = m.session_.project().barTicks();
+             std::string id;
+             m.session_.edit([&](ynot::Project& p) { id = ynot::addDrumTrack(p, 0, 1); });
+             if (const auto* t = m.session_.project().findTrack(id); t && !t->midiClips.empty()) m.openPattern(id, t->midiClips[0].id);
+             juce::ignoreUnused(bar);
+         })},
+        {"4. Play an instrument",
+         "Plug in a MIDI keyboard (like an MPK25), or use the on-screen keys: A W S E D F T G Y H U J K on your "
+         "computer keyboard play an octave. Press R on the instrument track to arm it so it plays what you play.",
+         "Show the keyboard", run([](MainComponent& m) { m.showKeyboard(true); })},
+        {"5. Record",
+         "Arm a track (R), then press Record. Turn on Count-in for a bar of clicks first. With Loop on, every "
+         "pass is kept as a take: right-click the clip > Takes to pick the best. Space stops.",
+         {}, {}},
+        {"6. Add samples and sounds",
+         "Ynot Sound Packs has royalty-free drum hits, breaks and loops. Add one to the Sampler: it's chopped "
+         "onto pads you can play from your controller. Or right-click any recording > Send to Sampler.",
+         "Open Sound Packs", run([](MainComponent& m) {
+             SoundPacksPanel::show(m.session_, m.theme_, [safe = juce::Component::SafePointer<MainComponent>(&m)](const std::string& id) {
+                 if (safe) safe->openSampler(id);
+             });
+         })},
+        {"7. Mix",
+         "The mixer: volume faders, pan knobs, mute (M), solo (S) and meters. The button under each name sends "
+         "the track to a reverb or delay, or into a group. Add effects from a track's name menu.",
+         "Open the mixer", run([](MainComponent& m) { m.toggleMixer(); })},
+        {"8. Let the AI mix and master",
+         "The Mix Assistant listens to every track and suggests levels, panning, EQ, compression and reverb, "
+         "each with the reason. Tick what you like and apply (Undo takes it all back). Then Master it makes the "
+         "song as loud as streaming services expect, without clipping.",
+         "Open the Mix Assistant", run([](MainComponent& m) { MixAssistantPanel::show(m.session_, m.theme_); })},
+        {"9. Export",
+         "Save the song as WAV, MP3, M4A, FLAC and more, for streaming, SoundCloud or your phone. Normalize "
+         "makes the loudest peak sit just under the top.",
+         "Open Export", run([](MainComponent& m) { ExportPanel::show(m.session_, m.theme_); })},
+        {"10. Share and collaborate",
+         "Send the whole song as one file (File > Send Song as a File), or work on it live with someone, here or "
+         "in another city: click Collaborate.\n\nThat's it! Help > Keyboard Shortcuts lists every shortcut; " +
+             cmd + "+Z undoes almost anything.",
+         "Open Collaborate", run([](MainComponent& m) { CollabPanel::show(m.session_, *m.collab_, m.theme_); })},
+    };
+    TutorialPanel::show(theme_, std::move(steps));
 }
 
 void MainComponent::shareSongFile() {

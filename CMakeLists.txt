@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.22)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 endif()
-project(Ynot VERSION 0.21.0 LANGUAGES C CXX)
+project(Ynot VERSION 0.22.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -107,6 +107,7 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_resample.cpp
         core/tests/test_dynamics.cpp
         core/tests/test_mixassist.cpp
+        core/tests/test_quality.cpp
         core/tests/test_inspire.cpp
         core/tests/test_packs.cpp
         core/tests/test_tempo.cpp

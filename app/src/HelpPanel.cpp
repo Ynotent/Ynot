@@ -211,6 +211,8 @@ juce::File welcomeFlag() {
 
 }  // namespace
 
+std::function<void()> HelpPanel::onFirstRun;
+
 void HelpPanel::showGettingStarted(const Theme& theme) { launch(new Scroller(theme, guideText()), "Getting Started with Ynot", theme); }
 
 void HelpPanel::showShortcuts(const Theme& theme) { launch(new Scroller(theme, shortcutsText()), "Keyboard Shortcuts", theme); }
@@ -230,7 +232,8 @@ void HelpPanel::showWelcomeIfFirstRun(const Theme& theme) {
     if (welcomeFlag().existsAsFile()) return;
     welcomeFlag().getParentDirectory().createDirectory();
     welcomeFlag().replaceWithText("1");
-    showGettingStarted(theme);
+    if (onFirstRun) onFirstRun();
+    else showGettingStarted(theme);
 }
 
 juce::Component* HelpPanel::makeGuideForTesting(const Theme& theme) { return new Scroller(theme, guideText()); }

@@ -3,6 +3,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
+
 #include "Theme.h"
 
 namespace ynotapp {
@@ -14,6 +16,7 @@ struct HelpPanel {
     // First launch on this computer: the guide opens once.
     static void showWelcomeIfFirstRun(const Theme& theme);
     static juce::Component* makeGuideForTesting(const Theme& theme);
+    static std::function<void()> onFirstRun;  // the main window shows its tutorial
 };
 
 }  // namespace ynotapp

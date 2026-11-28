@@ -27,8 +27,11 @@ Session::Session(JucePluginHost& host) : host_(host) {
     midiControls_->onLearned = [this] { if (onChange) onChange(); };
     if (midiControls_->clockOut()) midiClock_.setEnabled(true);
     device_.onDeviceChanged = [this] { deviceChanged(); };
-    if (auto json = juce::JSON::parse(ioSettingsFile()); json.isObject())
-        mainOutputPair_ = std::max(0, static_cast<int>(json.getProperty("mainOutputPair", 0)));  // on-screen keyboard -> same path as hardware MIDI
+    if (auto json = juce::JSON::parse(ioSettingsFile()); json.isObject()) {
+        mainOutputPair_ = std::max(0, static_cast<int>(json.getProperty("mainOutputPair", 0)));
+        lowLatency_ = static_cast<bool>(json.getProperty("lowLatency", false));
+        bufferBeforeLowLatency_ = static_cast<int>(json.getProperty("bufferBeforeLowLatency", 0));
+    }  // on-screen keyboard -> same path as hardware MIDI
 }
 
 Session::~Session() {
@@ -461,6 +464,7 @@ void Session::rebuild() {
     ynot::EngineOptions opts;
     opts.sampleRate = sampleRate_;
     opts.maxBlock = blockSize_;
+    opts.lowLatency = lowLatency_;
     if (monitoring_.load())
         for (const auto* t : project_.orderedTracks())
             if (t->armed && t->kind == ynot::TrackKind::Audio) opts.monitorInputs[t->id] = inputFor(t->id);
@@ -672,13 +676,49 @@ int Session::numOutputPairs() const {
     return std::max(1, (device_.outputChannelNames().size() + 1) / 2);
 }
 
-void Session::setMainOutputPair(int pair) {
-    mainOutputPair_ = std::clamp(pair, 0, std::max(0, numOutputPairs() - 1));
+void Session::saveIoSettings() const {
     auto* obj = new juce::DynamicObject();
     obj->setProperty("mainOutputPair", mainOutputPair_.load());
+    obj->setProperty("lowLatency", lowLatency_);
+    obj->setProperty("bufferBeforeLowLatency", bufferBeforeLowLatency_);
     ioSettingsFile().getParentDirectory().createDirectory();
     ioSettingsFile().replaceWithText(juce::JSON::toString(juce::var(obj)));
+}
+
+void Session::setMainOutputPair(int pair) {
+    mainOutputPair_ = std::clamp(pair, 0, std::max(0, numOutputPairs() - 1));
+    saveIoSettings();
     if (onChange) onChange();
+}
+
+juce::String Session::setLowLatency(bool on) {
+    if (on == lowLatency_) return {};
+    if (recording_) return "Stop recording first.";
+    juce::String err;
+    if (on) {
+        bufferBeforeLowLatency_ = blockSize_;
+        auto sizes = availableBufferSizes();
+        std::sort(sizes.begin(), sizes.end());
+        int smallest = blockSize_;
+        for (int sz : sizes)
+            if (sz >= 32) {  // smaller than 32 is unreliable on most interfaces
+                smallest = sz;
+                break;
+            }
+        if (smallest != blockSize_) err = setBufferSize(smallest);
+    } else if (bufferBeforeLowLatency_ > 0 && bufferBeforeLowLatency_ != blockSize_) {
+        err = setBufferSize(bufferBeforeLowLatency_);
+    }
+    lowLatency_ = on;
+    saveIoSettings();
+    rebuild();
+    if (onChange) onChange();
+    return err;
+}
+
+int Session::lowLatencyBypassed() const {
+    const auto* e = active_.load();
+    return e ? e->lowLatencyBypassed() : 0;
 }
 
 std::string Session::outputPairName(int pair) const {

@@ -123,7 +123,7 @@ TEST("dynamics: a master limiter's look-ahead is compensated: the song stays in 
     p.masterInserts.push_back(lim);
     const auto limited = renderProject(p, media, host, kSr, 0.5);
     CHECK_EQ(firstSound(limited), firstSound(plain));
-    CHECK_EQ(firstSound(plain), int64_t(48000));  // beat 3 at 120 BPM
+    CHECK(std::llabs(firstSound(plain) - 48000) <= 1);  // beat 3 at 120 BPM (a saw starts at zero)
     saveProjectPackage(p, dir);
     CHECK(projectToJson(loadProjectPackage(dir)) == projectToJson(p));
 }

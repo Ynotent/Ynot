@@ -30,5 +30,5 @@
 #include "ynot/ui_layout.hpp"
 
 namespace ynot {
-inline constexpr const char* kCoreVersion = "0.21.0";
+inline constexpr const char* kCoreVersion = "0.22.0";
 }

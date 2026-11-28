@@ -19,6 +19,7 @@ set(YNOT_APP_SOURCES
     src/CollabSession.cpp
     src/CollabPanel.cpp
     src/HelpPanel.cpp
+    src/TutorialPanel.cpp
     src/MidiClock.cpp
     src/MainComponent.cpp
     src/ArrangeView.cpp

@@ -33,7 +33,7 @@ struct AudioDeviceInfo {
 
 struct AudioStreamConfig {
     double sampleRate = 48000;
-    int bufferSize = 256;
+    int bufferSize = 128;  // ~2.7 ms at 48 kHz: responsive; the user can go up if their computer struggles
     std::vector<int> inputChannels;   // physical inputs to open (for recording)
     int outputChannels = 2;
 };

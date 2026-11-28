@@ -286,9 +286,17 @@ Done so far (built and tested on the Linux dev host only):
   remote changes wait while recording. Shared folders: another device's saved version reloads,
   or the user chooses Keep both / Use theirs / Keep mine; late-syncing recordings picked up.
   CI runs a two-session live test directly and through the relay.
-- **Help:** Help menu with Getting Started (also shown once on first launch), Keyboard
-  Shortcuts and About.
-- Verified for all of the above: core unit tests (137) and app smoke tests on Linux, plus
+- **Help:** Help menu with Tutorial: Your First Song (step by step, with "Do it for me" on each
+  step; opens on first launch), Getting Started, Keyboard Shortcuts and About; docs/USER_GUIDE.md
+  and docs/SHORTCUTS.md.
+- **Quality and latency:** Low Latency Mode (smallest buffer, delay-adding effects skipped live,
+  exports unaffected; round-trip latency shown); 128-sample default buffer; denormals flushed in
+  the engine (no CPU spikes at small buffers); Ynot Synth saw is band-limited (additive for high
+  notes, PolyBLEP below: off-harmonic energy -85 dB at C7); sampler uses cubic interpolation.
+- **Older Audio Units:** Intel-only AU v2 plug-ins load out of process on Apple silicon (JUCE
+  patch); the Mac app is universal and can also be opened using Rosetta. 32-bit/PowerPC
+  plug-ins can't run on any current Mac.
+- Verified for all of the above: core unit tests (140) and app smoke tests on Linux, plus
   UI checks on a virtual display. Not yet verified by ear or on real interfaces: the drum
   sounds, Ynot Tune on real vocals, a real MPK25, the sampler and AI on real recordings, M4A/MP3 encoding on real Macs/PCs, multi-channel
   interfaces, and buffer/rate changes on hardware.

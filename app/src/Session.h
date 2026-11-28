@@ -193,6 +193,12 @@ public:
     void setMainOutputPair(int pair);
     std::string outputPairName(int pair) const;
 
+    // Low Latency Mode (for playing and recording): the smallest buffer the interface offers,
+    // and effects that add delay are skipped live (exports are unaffected). Device-local.
+    juce::String setLowLatency(bool on);  // error, or empty
+    bool lowLatency() const { return lowLatency_; }
+    int lowLatencyBypassed() const;  // effects skipped right now
+
     // Buffer size (latency vs. CPU safety). Device-local, remembered with the device.
     int bufferSize() const { return blockSize_; }
     std::vector<int> availableBufferSizes() const;
@@ -433,6 +439,9 @@ private:
     std::atomic<float> inputPeaks_[kMaxMeteredInputs] = {};
     std::atomic<int> mainOutputPair_{0};
     juce::File ioSettingsFile() const;
+    void saveIoSettings() const;
+    bool lowLatency_ = false;
+    int bufferBeforeLowLatency_ = 0;
     int stretchJobs_ = 0;
     ynot::StretchMode defaultStretchMode_ = ynot::StretchMode::Poly;
 };
