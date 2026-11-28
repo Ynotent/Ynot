@@ -13,6 +13,7 @@
 #include "AiPanel.h"
 #include "CollabSession.h"
 #include "CollabPanel.h"
+#include "HelpPanel.h"
 #include "CreatorPanels.h"
 #include "MixAssistantPanel.h"
 #include "MainComponent.h"
@@ -1295,6 +1296,7 @@ public:
                 const auto which = args[args.indexOf("--panel") + 1];
                 if (which == "clearance") aiPanel_ = std::make_unique<ClearancePanel>(*session_, panelTheme);
                 if (which == "packs") aiPanel_ = std::make_unique<SoundPacksPanel>(*session_, panelTheme);
+                if (which == "guide") aiPanel_.reset(HelpPanel::makeGuideForTesting(panelTheme));
                 if (which == "collab")
                     if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) {
                         mc->collab().host("Me", 47913, false);

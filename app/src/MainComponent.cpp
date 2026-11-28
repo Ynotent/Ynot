@@ -4,6 +4,7 @@
 #include "CreatorPanels.h"
 #include "MixAssistantPanel.h"
 #include "CollabPanel.h"
+#include "HelpPanel.h"
 
 #include "AudioImporter.h"
 #include "AudioIOPanel.h"
@@ -231,6 +232,11 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
             }));
     };
     if (session_.hasRecoverableAutosave()) offerRecovery();
+    // First launch on this computer: the getting-started guide, once.
+    if (!juce::JUCEApplicationBase::getCommandLineParameters().contains("--screenshot"))
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] {
+            if (safe) HelpPanel::showWelcomeIfFirstRun(safe->theme_);
+        });
     // Controller transport buttons (MMC from an Akai MPK and similar, or learned CC buttons).
     session_.onTransportCommand = [this](TransportCommand c) { handleTransport(c); };
     setSize(1280, 800);
@@ -760,7 +766,7 @@ void MainComponent::openRecent(const juce::File& dir) {
     }
 }
 
-juce::StringArray MainComponent::getMenuBarNames() { return {"File", "Edit", "Track", "Transport", "AI", "View"}; }
+juce::StringArray MainComponent::getMenuBarNames() { return {"File", "Edit", "Track", "Transport", "AI", "View", "Help"}; }
 
 juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
     juce::PopupMenu m;
@@ -890,6 +896,12 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             });
             break;
         }
+        case 6:  // Help
+            add("Getting Started", {}, true, false, [this] { HelpPanel::showGettingStarted(theme_); });
+            add("Keyboard Shortcuts", {}, true, false, [this] { HelpPanel::showShortcuts(theme_); });
+            m.addSeparator();
+            add("About Ynot", {}, true, false, [this] { HelpPanel::showAbout(theme_); });
+            break;
         default: break;
     }
     return m;

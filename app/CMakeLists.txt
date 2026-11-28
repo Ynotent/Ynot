@@ -18,6 +18,7 @@ set(YNOT_APP_SOURCES
     src/MixAssistantPanel.cpp
     src/CollabSession.cpp
     src/CollabPanel.cpp
+    src/HelpPanel.cpp
     src/MidiClock.cpp
     src/MainComponent.cpp
     src/ArrangeView.cpp
