@@ -1,5 +1,6 @@
 #include "MixerView.h"
 
+#include "PluginSelector.h"
 #include "RoutingMenu.h"
 
 #include <cmath>
@@ -104,6 +105,58 @@ public:
 
 private:
     bool popup_ = false;
+};
+
+// ------------------------------------------------------------------ insert slot
+
+// One plugin slot on a channel strip. Click: open the plugin. Option/Alt-click: bypass.
+// Right-click (or the arrow at the right): bypass, replace, move, remove. The empty slot at
+// the end of the list opens the plugin selector.
+class InsertSlot : public juce::Component, public juce::SettableTooltipClient {
+public:
+    InsertSlot(const Theme& theme) : theme_(theme) { setMouseClickGrabsKeyboardFocus(false); }
+    juce::String text;
+    bool empty = true, bypassed = false, instrument = false;
+    std::function<void()> onOpen, onMenu, onBypass, onAdd;
+
+    void paint(juce::Graphics& g) override {
+        auto r = getLocalBounds().toFloat().reduced(1.f, 1.f);
+        g.setColour(empty ? theme_.background : instrument ? theme_.secondary.withAlpha(0.35f)
+                                                           : theme_.primary.withAlpha(bypassed ? 0.12f : 0.35f));
+        g.fillRoundedRectangle(r, 3.f);
+        g.setColour(theme_.border);
+        g.drawRoundedRectangle(r, 3.f, 1.f);
+        g.setFont(juce::FontOptions(theme_.bodySize - 3.f));
+        g.setColour(empty ? theme_.textMuted : bypassed ? theme_.textMuted : theme_.text);
+        auto t = r.reduced(4.f, 0.f);
+        if (!empty) {  // the menu arrow
+            auto arrow = t.removeFromRight(9.f);
+            juce::Path p;
+            p.addTriangle(arrow.getX(), arrow.getCentreY() - 2.f, arrow.getRight(), arrow.getCentreY() - 2.f,
+                          arrow.getCentreX(), arrow.getCentreY() + 3.f);
+            g.fillPath(p);
+        }
+        g.drawText(empty ? juce::String("+") : text, t, empty ? juce::Justification::centred : juce::Justification::centredLeft, true);
+        if (bypassed && !empty) {
+            g.setColour(theme_.textMuted);
+            g.drawLine(t.getX(), t.getCentreY(), t.getRight(), t.getCentreY(), 1.f);
+        }
+    }
+    void mouseUp(const juce::MouseEvent& e) override {
+        if (!getLocalBounds().contains(e.getPosition())) return;
+        if (empty) {
+            if (onAdd) onAdd();
+        } else if (e.mods.isPopupMenu() || e.x > getWidth() - 16) {
+            if (onMenu) onMenu();
+        } else if (e.mods.isAltDown()) {
+            if (onBypass) onBypass();
+        } else if (onOpen) {
+            onOpen();
+        }
+    }
+
+private:
+    const Theme& theme_;
 };
 
 class MixerView::Strip : public juce::Component {
@@ -288,7 +341,161 @@ public:
 
     const std::string& trackId() const { return id_; }
 
+    // The plugin chain shown in the slots: instrument (instrument tracks), then the inserts.
+    struct SlotInfo {
+        std::string pluginId;
+        juce::String name;
+        bool bypassed, instrument;
+    };
+    std::vector<SlotInfo> chain() const {
+        std::vector<SlotInfo> v;
+        if (id_.empty()) {
+            for (const auto& fx : session_.project().masterInserts) v.push_back({fx.id, fx.name, fx.bypassed, false});
+        } else if (const auto* t = session_.project().findTrack(id_)) {
+            if (t->kind == ynot::TrackKind::Instrument)
+                v.push_back({t->instrument ? t->instrument->id : "", t->instrument ? juce::String(t->instrument->name) : "",
+                             t->instrument && t->instrument->bypassed, true});
+            for (const auto& fx : t->inserts) v.push_back({fx.id, fx.name, fx.bypassed, false});
+        }
+        return v;
+    }
+
+    void editChain(const std::function<void(std::vector<ynot::PluginInstance>&)>& fn) {
+        session_.edit([&](ynot::Project& p) {
+            if (id_.empty()) fn(p.masterInserts);
+            else if (auto* t = p.findTrack(id_)) fn(t->inserts);
+        });
+    }
+
+    void showSelector(juce::Component& where, bool instrument, int replaceIndex) {
+        PluginSelectorOptions o;
+        o.instruments = instrument;
+        o.offerNone = replaceIndex >= 0 || (instrument && !chain().empty() && !chain()[0].pluginId.empty());
+        juce::Component::SafePointer<Strip> safe(this);
+        o.onNone = [safe, instrument, replaceIndex] {
+            if (!safe) return;
+            if (instrument) {
+                safe->session_.edit([&](ynot::Project& p) {
+                    if (auto* t = p.findTrack(safe->id_)) t->instrument.reset();
+                });
+            } else {
+                safe->editChain([&](auto& fx) {
+                    if (replaceIndex < static_cast<int>(fx.size())) fx.erase(fx.begin() + replaceIndex);
+                });
+            }
+        };
+        auto menu = pluginSelectorMenu(session_.pluginHost(), o, [safe, instrument, replaceIndex](const ynot::PluginInstance& pl) {
+            if (!safe) return;
+            if (instrument) {
+                safe->session_.edit([&](ynot::Project& p) { ynot::setInstrument(p, safe->id_, pl); });
+                return;
+            }
+            safe->editChain([&](auto& fx) {
+                if (replaceIndex >= 0 && replaceIndex < static_cast<int>(fx.size())) fx[static_cast<size_t>(replaceIndex)] = pl;
+                else fx.push_back(pl);
+            });
+        });
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&where));
+    }
+
+    void rebuildSlots() {
+        const auto c = chain();
+        juce::String sig;
+        for (const auto& x : c) sig << x.pluginId << x.name << (x.bypassed ? "1" : "0") << ";";
+        if (sig == slotSignature_ && !slots_.empty()) return;
+        slotSignature_ = sig;
+        slots_.clear();
+        juce::Component::SafePointer<Strip> safe(this);
+        int insertIndex = 0;
+        for (const auto& x : c) {
+            auto slot = std::make_unique<InsertSlot>(theme_);
+            slot->instrument = x.instrument;
+            slot->empty = x.pluginId.empty();
+            slot->text = x.name;
+            slot->bypassed = x.bypassed;
+            auto* raw = slot.get();
+            const int idx = x.instrument ? -1 : insertIndex++;
+            const std::string pid = x.pluginId;
+            const bool inst = x.instrument;
+            slot->onAdd = [safe, raw, inst] { if (safe) safe->showSelector(*raw, inst, -1); };
+            slot->onOpen = [safe, raw, pid, inst, idx] {
+                if (!safe) return;
+                if (!safe->session_.pluginHost().openEditor(pid)) safe->slotMenu(*raw, pid, inst, idx);
+            };
+            slot->onBypass = [safe, pid] {
+                if (!safe) return;
+                safe->session_.edit([&](ynot::Project& p) {
+                    for (auto* list : {&p.masterInserts})
+                        for (auto& fx : *list)
+                            if (fx.id == pid) fx.bypassed = !fx.bypassed;
+                    for (auto& t : p.tracks) {
+                        if (t.instrument && t.instrument->id == pid) t.instrument->bypassed = !t.instrument->bypassed;
+                        for (auto& fx : t.inserts)
+                            if (fx.id == pid) fx.bypassed = !fx.bypassed;
+                    }
+                });
+            };
+            slot->onMenu = [safe, raw, pid, inst, idx] { if (safe) safe->slotMenu(*raw, pid, inst, idx); };
+            addAndMakeVisible(*slot);
+            slots_.push_back(std::move(slot));
+        }
+        // The empty slot at the end adds an effect.
+        auto add = std::make_unique<InsertSlot>(theme_);
+        auto* raw = add.get();
+        add->onAdd = [safe, raw] { if (safe) safe->showSelector(*raw, false, -1); };
+        add->setTooltip("Add an effect");
+        addAndMakeVisible(*add);
+        slots_.push_back(std::move(add));
+        resized();
+    }
+
+    void slotMenu(juce::Component& where, const std::string& pid, bool instrument, int index) {
+        juce::PopupMenu m;
+        juce::Component::SafePointer<Strip> safe(this);
+        const auto c = chain();
+        bool bypassed = false;
+        for (const auto& x : c)
+            if (x.pluginId == pid) bypassed = x.bypassed;
+        m.addItem("Open", [safe, pid] { if (safe) safe->session_.pluginHost().openEditor(pid); });
+        m.addItem("Bypass", true, bypassed, [safe, pid] {
+            if (!safe) return;
+            safe->session_.edit([&](ynot::Project& p) {
+                for (auto& fx : p.masterInserts)
+                    if (fx.id == pid) fx.bypassed = !fx.bypassed;
+                for (auto& t : p.tracks) {
+                    if (t.instrument && t.instrument->id == pid) t.instrument->bypassed = !t.instrument->bypassed;
+                    for (auto& fx : t.inserts)
+                        if (fx.id == pid) fx.bypassed = !fx.bypassed;
+                }
+            });
+        });
+        m.addItem(instrument ? "Change instrument..." : "Replace...",
+                  [safe, w = juce::Component::SafePointer<juce::Component>(&where), instrument, index] {
+                      if (safe) safe->showSelector(w ? *w.getComponent() : *safe.getComponent(), instrument,
+                                                   instrument ? -1 : index);
+                  });
+        if (!instrument) {
+            const int n = static_cast<int>(c.size()) - (c.empty() || !c[0].instrument ? 0 : 1);
+            m.addItem("Move up", index > 0, false, [safe, index] {
+                if (safe) safe->editChain([&](auto& fx) { std::swap(fx[static_cast<size_t>(index)], fx[static_cast<size_t>(index - 1)]); });
+            });
+            m.addItem("Move down", index + 1 < n, false, [safe, index] {
+                if (safe) safe->editChain([&](auto& fx) { std::swap(fx[static_cast<size_t>(index)], fx[static_cast<size_t>(index + 1)]); });
+            });
+        }
+        m.addSeparator();
+        m.addItem("Remove", [safe, pid, instrument] {
+            if (!safe) return;
+            if (instrument) safe->session_.edit([&](ynot::Project& p) { if (auto* t = p.findTrack(safe->id_)) t->instrument.reset(); });
+            else safe->editChain([&](auto& fx) {
+                fx.erase(std::remove_if(fx.begin(), fx.end(), [&](const ynot::PluginInstance& x) { return x.id == pid; }), fx.end());
+            });
+        });
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&where));
+    }
+
     void update() {
+        rebuildSlots();
         updating_ = true;
         if (id_.empty()) {
             name_.setText("Master", juce::dontSendNotification);
@@ -344,6 +551,19 @@ public:
         auto r = getLocalBounds().reduced(6);
         r.removeFromTop(4);
         name_.setBounds(r.removeFromTop(20));
+        // Plugin slots: as many as fit while leaving the fader usable; the rest are reached
+        // from the track menu.
+        const int slotH = 18;
+        const int room = std::max(2, (getHeight() - 250) / slotH);  // keeps ~80 px of fader travel
+        const int shown = std::min(static_cast<int>(slots_.size()), room);
+        for (int i = 0; i < static_cast<int>(slots_.size()); ++i) {
+            // Always keep the empty "add" slot visible.
+            const bool isAdd = i == static_cast<int>(slots_.size()) - 1;
+            const bool visible = i < shown - 1 || isAdd;
+            slots_[static_cast<size_t>(i)]->setVisible(visible);
+            if (visible) slots_[static_cast<size_t>(i)]->setBounds(r.removeFromTop(slotH));
+        }
+        r.removeFromTop(4);
         if (id_.empty()) {
             route_.setBounds(r.removeFromTop(22).reduced(2, 0));
             r.removeFromTop(2);
@@ -385,6 +605,8 @@ private:
     juce::Colour color_;
     juce::String autoLabel_;
     bool updating_ = false, gesture_ = false, panGesture_ = false;
+    std::vector<std::unique_ptr<InsertSlot>> slots_;
+    juce::String slotSignature_;
 };
 
 // ------------------------------------------------------------------ view

@@ -261,6 +261,14 @@ private:
 };
 }  // namespace
 
+std::vector<std::pair<std::string, std::string>> JucePluginHost::pluginParameters(const std::string& instanceId) {
+    std::lock_guard<std::mutex> lock(liveMutex_);
+    for (auto& [key, e] : live_)
+        if (e.instanceId == instanceId)
+            if (auto a = e.adapter.lock()) return a->parameterList();
+    return {};
+}
+
 bool JucePluginHost::openEditor(const std::string& instanceId) {
     std::shared_ptr<JuceProcessorAdapter> adapter;
     SandboxedProcessor* sandbox = nullptr;

@@ -69,6 +69,8 @@ public:
     bool hasProject() const { return loaded_; }
     const ynot::Project& project() const { return project_; }
     juce::File packageDir() const { return dir_; }
+    ynot::MediaProvider* mediaProvider() { return media_.get(); }  // the song's recordings
+    JucePluginHost& pluginHost() { return host_; }
 
     // Edits (message thread). Each one rebuilds the engine.
     void edit(const std::function<void(ynot::Project&)>& fn, bool undoStep = true);

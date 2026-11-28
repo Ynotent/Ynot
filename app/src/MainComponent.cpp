@@ -158,6 +158,11 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     keyboard_.setLowestVisibleKey(48);
     keysButton_.setClickingTogglesState(true);
     keysButton_.onClick = [this] { showKeyboard(keysButton_.getToggleState()); };
+    arrange_.onMessage = [this](const juce::String& text) {
+        note_ = text;
+        noteUntil_ = juce::Time::getMillisecondCounter() + 4000;
+        timerCallback();
+    };
     for (auto* c : std::initializer_list<juce::Component*>{&status_, &arrange_, &compatTitle_, &target_,
                                                            &prepareButton_, &compatSummary_, &compat_})
         addAndMakeVisible(*c);
@@ -505,6 +510,37 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     if (key == juce::KeyPress('n', cmd, 0)) return newSong(), true;
     if (key == juce::KeyPress('o', cmd, 0)) return openProject(), true;
     if (key == juce::KeyPress('i', cmd, 0)) return importAudio({}), true;
+    // Logic-style key commands.
+    if (key == juce::KeyPress('b', cmd, 0)) return ExportPanel::show(session_, theme_), true;  // bounce
+    if (key == juce::KeyPress('k', cmd, 0)) {  // musical typing
+        showKeyboard(!keyboard_.isVisible());
+        return true;
+    }
+    const auto alt = juce::ModifierKeys::altModifier;
+    if (session_.hasProject() && (key == juce::KeyPress('a', cmd | alt, 0) || key == juce::KeyPress('s', cmd | alt, 0))) {
+        const auto kind = key.getKeyCode() == 'A' || key.getKeyCode() == 'a' ? ynot::TrackKind::Audio : ynot::TrackKind::Instrument;
+        std::string id;
+        session_.edit([&](ynot::Project& p) { id = ynot::addTrack(p, kind); });
+        arrange_.focusTrack(id);
+        return true;
+    }
+    if (!key.getModifiers().isCommandDown() && !key.getModifiers().isCtrlDown() && !key.getModifiers().isAltDown()) {
+        const auto ch = key.getTextCharacter();
+        if (ch == 'r' || ch == '*') return session_.hasProject() ? (toggleRecording(), true) : false;
+        if (ch == 'c' || ch == 'C' || ch == '/') {
+            session_.setLoopEnabled(!session_.loopEnabled());
+            refresh();
+            return true;
+        }
+        if (ch == 'k' || ch == 'K') {
+            session_.setMetronome(!session_.metronome());
+            clickButton_.setToggleState(session_.metronome(), juce::dontSendNotification);
+            return true;
+        }
+        if (ch == ',') return handleTransport(TransportCommand::Rewind), true;
+        if (ch == '.') return handleTransport(TransportCommand::FastForward), true;
+        if (ch == 'e') return togglePianoRoll(), true;  // the editor for the selected region
+    }
     if (!keyboard_.isVisible() && !key.getModifiers().isAnyModifierKeyDown() &&
         (key.getTextCharacter() == 'i' || key.getTextCharacter() == 'I')) {
         inspectorVisible_ = !inspectorVisible_;
@@ -559,7 +595,7 @@ void MainComponent::timerCallback() {
     juce::String armedInstrument;
     for (auto& t : session_.project().tracks)
         if (t.armed && t.kind == ynot::TrackKind::Instrument && armedInstrument.isEmpty()) armedInstrument = t.name;
-    if (keyboard_.isVisible() && armedInstrument.isEmpty()) s << "   Arm an instrument track (R) to play";
+    if (keyboard_.isVisible() && armedInstrument.isEmpty()) s << "   Arm an instrument track (its R button) to play";
     else if (armedInstrument.isNotEmpty() && !session_.isRecording())
         s << "   " << armedInstrument << " armed: playing live. Press Record to capture.";
     if (keyboard_.isVisible() && armedInstrument.isNotEmpty())
@@ -575,6 +611,7 @@ void MainComponent::timerCallback() {
     } else {
         status_.setColour(juce::Label::textColourId, theme_.text);
     }
+    if (note_.isNotEmpty() && juce::Time::getMillisecondCounter() < noteUntil_) s = note_ + "   " + s;
     status_.setText(s, juce::dontSendNotification);
     playButton_.setButtonText(session_.isPlaying() ? "Stop" : "Play");
 }
@@ -809,9 +846,10 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
         m.addItem(std::move(item));
     };
 #if JUCE_MAC
-    const juce::String cmd = juce::CharPointer_UTF8("\xe2\x8c\x98"), shift = juce::CharPointer_UTF8("\xe2\x87\xa7");
+    const juce::String cmd = juce::CharPointer_UTF8("\xe2\x8c\x98"), shift = juce::CharPointer_UTF8("\xe2\x87\xa7"),
+                       alt = juce::CharPointer_UTF8("\xe2\x8c\xa5"), ctrl = juce::CharPointer_UTF8("\xe2\x8c\x83");
 #else
-    const juce::String cmd = "Ctrl+", shift = "Shift+";
+    const juce::String cmd = "Ctrl+", shift = "Shift+", alt = "Alt+", ctrl = "Ctrl+Shift+";
 #endif
     switch (index) {
         case 0: {  // File
@@ -864,7 +902,33 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Delete", "Delete", sel, false, [this] { arrange_.deleteSelected(); });
             m.addSeparator();
             add("Select All", cmd + "A", hasSong, false, [this] { arrange_.selectAll(); });
-            add("Split at Playhead", "S", sel, false, [this] { arrange_.splitSelectedAtPlayhead(); });
+            m.addSeparator();
+            add("Split Regions at Playhead", cmd + "T", sel, false, [this] { arrange_.splitSelectedAtPlayhead(); });
+            add("Join Regions", cmd + "J", arrange_.selectionCount() >= 2, false, [this] { arrange_.joinSelection(); });
+            add("Repeat Regions", cmd + "R", sel, false, [this] { arrange_.duplicateSelection(); });
+            add("Mute / Unmute Regions", ctrl + "M", sel, false, [this] { arrange_.toggleRegionMute(); });
+            add("Nudge Left", alt + juce::String(juce::CharPointer_UTF8("\xe2\x86\x90")), sel, false, [this] { arrange_.nudgeSelection(-1); });
+            add("Nudge Right", alt + juce::String(juce::CharPointer_UTF8("\xe2\x86\x92")), sel, false, [this] { arrange_.nudgeSelection(1); });
+            add("Quantize Regions (1/16)", "Q", sel, false, [this] { arrange_.quantizeSelection(); });
+            m.addSeparator();
+            add("Fades...", {}, sel, false, [this] { arrange_.fadeDialog(); });
+            add("Reverse Audio", {}, sel, false, [this] { arrange_.reverseSelection(); });
+            add("Normalize Audio (region gain)", {}, sel, false, [this] { arrange_.normalizeSelection(); });
+            m.addSeparator();
+            {
+                juce::PopupMenu tools;
+                for (int i = 0; i <= static_cast<int>(ArrangeView::Tool::Fade); ++i) {
+                    const auto t = static_cast<ArrangeView::Tool>(i);
+                    juce::PopupMenu::Item item(ArrangeView::toolName(t));
+                    item.shortcutKeyDescription = juce::String(i + 1);
+                    item.isTicked = arrange_.tool() == t;
+                    item.action = [this, t] { arrange_.setTool(t); };
+                    tools.addItem(std::move(item));
+                }
+                m.addSubMenu("Tool (T)", tools);
+            }
+            add("Zoom to Selection / Whole Song", "Z", hasSong, false, [this] { arrange_.zoomToSelection(); });
+            add("Set Cycle to Selection", "U", sel, false, [this] { arrange_.setLocatorsBySelection(); refresh(); });
             break;
         }
         case 2: {  // Track
@@ -880,11 +944,13 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
         }
         case 3: {  // Transport
             add(session_.isPlaying() ? "Stop" : "Play", "Space", hasSong, false, [this] { togglePlay(); });
-            add(session_.isRecording() ? "Stop Recording" : "Record", {}, hasSong, false, [this] { toggleRecording(); });
+            add(session_.isRecording() ? "Stop Recording" : "Record", "R", hasSong, false, [this] { toggleRecording(); });
             add("Go to Start", "Return", hasSong, false, [this] { session_.seekToTick(0); arrange_.repaint(); });
             m.addSeparator();
-            add("Loop", "L", hasSong, session_.loopEnabled(), [this] { session_.setLoopEnabled(!session_.loopEnabled()); refresh(); });
-            add("Click", {}, true, session_.metronome(), [this] {
+            add("Cycle (Loop)", "C", hasSong, session_.loopEnabled(), [this] { session_.setLoopEnabled(!session_.loopEnabled()); refresh(); });
+            add("Rewind One Bar", ",", hasSong, false, [this] { handleTransport(TransportCommand::Rewind); });
+            add("Forward One Bar", ".", hasSong, false, [this] { handleTransport(TransportCommand::FastForward); });
+            add("Metronome Click", "K", true, session_.metronome(), [this] {
                 session_.setMetronome(!session_.metronome());
                 clickButton_.setToggleState(session_.metronome(), juce::dontSendNotification);
             });
@@ -1017,7 +1083,7 @@ void MainComponent::showTutorial() {
          "computer keyboard play an octave. Press R on the instrument track to arm it so it plays what you play.",
          "Show the keyboard", run([](MainComponent& m) { m.showKeyboard(true); })},
         {"5. Record",
-         "Arm a track (R), then press Record. Turn on Count-in for a bar of clicks first. With Loop on, every "
+         "Arm a track (its R button), then press Record (or the R key). Turn on Count-in for a bar of clicks first. With Loop on, every "
          "pass is kept as a take: right-click the clip > Takes to pick the best. Space stops.",
          {}, {}},
         {"6. Add samples and sounds",

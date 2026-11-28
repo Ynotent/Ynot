@@ -251,6 +251,7 @@ struct Engine::TrackState {
         double srcOffset, ratio, gain;
         const AudioBuffer* buf;
         const detail::SincTable* sinc = nullptr;  // set when the clip needs resampling
+        int64_t fadeIn = 0, fadeOut = 0;           // fade lengths in output frames
     };
     std::vector<ClipSrc> clips;
     std::unique_ptr<PluginProcessor> instrument;
@@ -356,7 +357,11 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             continue;
         }
 
+        auto regionMuted = [&t](const std::string& id) {
+            return std::find(t.mutedClips.begin(), t.mutedClips.end(), id) != t.mutedClips.end();
+        };
         for (auto& c : t.audioClips) {
+            if (regionMuted(c.id)) continue;
             auto* m = project.findMedia(c.mediaId);
             const AudioBuffer* b = m ? media.get(*m) : nullptr;
             if (!b) {
@@ -372,8 +377,13 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             const double ratio = b->sampleRate / sr;
             const double srcOffset =
                 static_cast<double>(c.sourceOffsetFrames) + (static_cast<double>(startFrame) - exactStart) * ratio;
-            ts->clips.push_back({startFrame, tickToFrame(c.startTick + c.lengthTick), srcOffset, ratio,
-                                 dbToGain(c.gainDb), b});
+            const int64_t endFrame = tickToFrame(c.startTick + c.lengthTick);
+            TrackState::ClipSrc src{startFrame, endFrame, srcOffset, ratio, dbToGain(c.gainDb), b};
+            // Fades never overlap: together they are at most the clip's length.
+            const int64_t len = std::max<int64_t>(0, endFrame - startFrame);
+            src.fadeIn = std::min<int64_t>(len, std::llround(c.fadeInMs * 0.001 * sr));
+            src.fadeOut = std::min<int64_t>(len - src.fadeIn, std::llround(c.fadeOutMs * 0.001 * sr));
+            ts->clips.push_back(src);
         }
 
         if (t.instrument && !t.instrument->bypassed) {
@@ -394,6 +404,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                                              "Freeze it on a device that has the plugin."});
         }
         for (auto& c : t.midiClips) {
+            if (regionMuted(c.id)) continue;
             int64_t clipEnd = c.startTick + c.lengthTick;
             for (auto& n : c.notes) {
                 if (n.tick < 0) continue;  // hidden by a start trim (kept, not deleted)
@@ -652,14 +663,26 @@ void Engine::processSegment(float* left, float* right, int frames, const float* 
             const int64_t n = b.frames();
             int from = static_cast<int>(std::max<int64_t>(0, c.startFrame - srcStart));
             int to = static_cast<int>(std::min<int64_t>(frames, c.endFrame - srcStart));
-            const auto g = static_cast<float>(c.gain);
+            const auto g0 = static_cast<float>(c.gain);
             const int rc = std::min(1, b.channels - 1);
+            // Linear fades at the clip's edges; outside them the gain is constant.
+            const bool fades = c.fadeIn > 0 || c.fadeOut > 0;
+            auto gainAt = [&](int i) {
+                if (!fades) return g0;
+                const int64_t pos = srcStart + i - c.startFrame, len = c.endFrame - c.startFrame;
+                double f = 1.0;
+                if (c.fadeIn > 0 && pos < c.fadeIn) f = static_cast<double>(pos) / static_cast<double>(c.fadeIn);
+                if (c.fadeOut > 0 && pos >= len - c.fadeOut)
+                    f = std::min(f, static_cast<double>(len - pos) / static_cast<double>(c.fadeOut));
+                return g0 * static_cast<float>(std::clamp(f, 0.0, 1.0));
+            };
             if (!c.sinc) {  // same rate, on whole samples: a straight copy
                 const auto off = static_cast<int64_t>(std::llround(c.srcOffset)) - c.startFrame + srcStart;
                 for (int i = from; i < to; ++i) {
                     const int64_t idx = off + i;
                     if (idx < 0) continue;
                     if (idx >= n) break;
+                    const float g = gainAt(i);
                     l[i] += b.samples[static_cast<size_t>(idx * b.channels)] * g;
                     r[i] += b.samples[static_cast<size_t>(idx * b.channels + rc)] * g;
                 }
@@ -669,6 +692,7 @@ void Engine::processSegment(float* left, float* right, int frames, const float* 
                 const double src = c.srcOffset + static_cast<double>(srcStart + i - c.startFrame) * c.ratio;
                 if (src < 0) continue;
                 if (src >= static_cast<double>(n - 1)) break;
+                const float g = gainAt(i);
                 l[i] += c.sinc->at(b.samples.data(), n, b.channels, 0, src) * g;
                 r[i] += c.sinc->at(b.samples.data(), n, b.channels, rc, src) * g;
             }

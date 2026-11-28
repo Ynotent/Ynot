@@ -17,7 +17,7 @@ const std::vector<std::string> kProjectKeys = {
     "sampleRateHint", "tracks", "media", "credits", "masterInserts"};
 const std::vector<std::string> kTrackKeys = {
     "id", "name", "kind", "order", "gainDb", "pan", "mute", "solo", "armed", "color",
-    "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen", "sends", "output"};
+    "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen", "sends", "output", "mutedClips"};
 
 bool known(const std::vector<std::string>& keys, const std::string& k) {
     for (auto& x : keys)
@@ -134,6 +134,11 @@ Json trackToJson(const Track& t) {
         j["sends"] = sends;
     }
     if (!t.outputBusId.empty()) j["output"] = t.outputBusId;
+    if (!t.mutedClips.empty()) {
+        Json mutedJ = Json::array();
+        for (const auto& id : t.mutedClips) mutedJ.push(id);
+        j["mutedClips"] = mutedJ;
+    }
     j["order"] = t.order;
     j["gainDb"] = t.gainDb;
     j["pan"] = t.pan;
@@ -154,6 +159,8 @@ Json trackToJson(const Track& t) {
         cj["lengthTick"] = c.lengthTick;
         cj["sourceOffsetFrames"] = c.sourceOffsetFrames;
         cj["gainDb"] = c.gainDb;
+        if (c.fadeInMs > 0) cj["fadeInMs"] = c.fadeInMs;
+        if (c.fadeOutMs > 0) cj["fadeOutMs"] = c.fadeOutMs;
         if (!c.takeOffsets.empty()) {
             Json tk = Json::object(), offs = Json::array();
             for (auto o : c.takeOffsets) offs.push(o);
@@ -247,6 +254,9 @@ Track trackFromJson(const Json& j) {
             if (!s.busId.empty()) t.sends.push_back(s);
         }
     t.outputBusId = j.getString("output", "");
+    if (auto* mutedJ = j.find("mutedClips"); mutedJ && mutedJ->isArray())
+        for (const auto& id : mutedJ->asArray())
+            if (id.isString()) t.mutedClips.push_back(id.asString());
     t.order = j.getNumber("order", 0);
     t.gainDb = j.getNumber("gainDb", 0);
     t.pan = j.getNumber("pan", 0);
@@ -266,6 +276,8 @@ Track trackFromJson(const Json& j) {
             c.lengthTick = cj.getInt("lengthTick", 0);
             c.sourceOffsetFrames = cj.getInt("sourceOffsetFrames", 0);
             c.gainDb = cj.getNumber("gainDb", 0);
+            c.fadeInMs = std::max(0.0, cj.getNumber("fadeInMs", 0));
+            c.fadeOutMs = std::max(0.0, cj.getNumber("fadeOutMs", 0));
             if (auto* tk = cj.find("takes"); tk && tk->isObject()) {
                 if (auto* offs = tk->find("offsets"); offs && offs->isArray())
                     for (auto& o : offs->asArray()) c.takeOffsets.push_back(o.asInt());

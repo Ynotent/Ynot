@@ -68,6 +68,37 @@ public:
     bool cutSelection();
     bool paste();  // at the playhead
     bool duplicateSelection();
+    // Logic-style region commands (act on the selection). Each returns false if nothing to do.
+    bool joinSelection();          // Cmd+J / Glue tool
+    bool toggleRegionMute();       // Ctrl+M / Mute tool
+    bool nudgeSelection(int dir);  // Option+Left/Right, by the grid
+    bool quantizeSelection();      // Q
+    bool reverseSelection();
+    bool normalizeSelection();
+    bool setFadesOnSelection(double inMs, double outMs);
+    void fadeDialog();
+    void zoomToSelection();        // Z (whole song when nothing is selected)
+    bool setLocatorsBySelection(); // U: cycle range = selection
+    void selectAdjacentTrack(int dir);   // Up/Down
+    void selectAdjacentRegion(int dir);  // Left/Right on the focused track
+    // Tools (T opens the tool menu, Esc goes back to the Pointer).
+    enum class Tool { Pointer, Pencil, Eraser, Scissors, Glue, Mute, Fade };
+    static const char* toolName(Tool t);
+    Tool tool() const { return tool_; }
+    void setTool(Tool t);
+    void showToolMenu(juce::Component* target = nullptr);
+    std::function<void()> onToolChanged;
+    // Automation (A): each track's lane shows one parameter's curve over its regions.
+    // Click to add a point, drag to move, Option/Alt-click to delete, right-click to choose
+    // the parameter (Volume, Pan, or a plugin's).
+    void setAutomationVisible(bool on);
+    bool automationVisible() const { return showAutomation_; }
+    std::string automationTarget(const std::string& trackId) const;
+    void setAutomationTarget(const std::string& trackId, const std::string& target);
+    juce::String automationTargetName(const std::string& trackId, const std::string& target) const;
+    void showAutomationMenu(const std::string& trackId);
+    std::function<void(const juce::String&)> onMessage;  // short status note for the user
+
     // While the on-screen keyboard is open, letter keys play notes instead of editing.
     void setMusicalTyping(bool on) { musicalTyping_ = on; }
 
@@ -112,6 +143,9 @@ private:
     std::vector<ClipKey> selection_; // every selected clip, including the primary
     std::vector<ynot::ClipboardItem> clipboard_;
     bool musicalTyping_ = false;
+    Tool tool_ = Tool::Pointer;
+    bool showAutomation_ = false;
+    std::map<std::string, std::string> autoTarget_;
     std::string focusTrack_;
 
     std::unique_ptr<Ruler> ruler_;

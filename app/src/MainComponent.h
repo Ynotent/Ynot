@@ -79,6 +79,7 @@ public:
             if (safe && safe->isShowing() && !safe->hasKeyboardFocus(true)) safe->grabKeyboardFocus();
         });
     }
+    ArrangeView& arrange() { return arrange_; }  // for the key-command self test
     void showKeyboard(bool show) {
         keysButton_.setToggleState(show, juce::dontSendNotification);
         keyboard_.setVisible(show);
@@ -162,6 +163,8 @@ private:
     juce::TextButton newButton_{"New Demo"}, openButton_{"Open"}, saveButton_{"Save"};
     juce::TextButton audioButton_{"Audio"}, scanButton_{"Scan Plugins"}, moreButton_{"More"};
     juce::Label status_;
+    juce::String note_;          // a short message from an edit command, shown for a few seconds
+    juce::uint32 noteUntil_ = 0;
     ArrangeView arrange_;
     CounterDisplay counter_;
     InspectorView inspector_;

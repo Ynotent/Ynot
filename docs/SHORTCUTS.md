@@ -1,13 +1,20 @@
 # Ynot keyboard shortcuts
 
-On Windows use **Ctrl** where this says **Cmd**. In the app: Help > Keyboard Shortcuts.
+Ynot uses the key commands of the big studio apps (the same keys as Logic Pro), so if you
+already know those, you know Ynot. On Windows and Linux use **Ctrl** where this says **Cmd**
+and **Alt** where it says **Option**; region mute is **Ctrl+Shift+M** there. In the app:
+Help > Keyboard Shortcuts.
 
 ## Transport
 | Keys | Does |
 |---|---|
 | Space | Play / stop |
 | Return | Go to the start |
-| L | Loop on / off |
+| R | Record (again to stop) |
+| C (or L) | Cycle (loop) on / off |
+| U | Set the cycle to the selected regions |
+| K | Metronome click |
+| , and . | Back / forward one bar |
 
 ## Song
 | Keys | Does |
@@ -16,44 +23,103 @@ On Windows use **Ctrl** where this says **Cmd**. In the app: Help > Keyboard Sho
 | Cmd+O | Open (a song folder or a .ynotsong file) |
 | Cmd+S | Save |
 | Shift+Cmd+S | Save As |
-| Cmd+E | Export |
+| Cmd+B or Cmd+E | Bounce / export |
 | Cmd+I | Import audio |
+| Option+Cmd+A | New audio track |
+| Option+Cmd+S | New instrument track |
 
-## Editing
+## Tracks
 | Keys | Does |
 |---|---|
-| Cmd+Z | Undo |
-| Shift+Cmd+Z (or Cmd+Y) | Redo |
-| Cmd+A | Select all clips |
+| Up / Down | Select the track above / below |
+| M | Mute the selected track |
+| S | Solo the selected track |
+
+## Regions
+| Keys | Does |
+|---|---|
+| Left / Right | Select the previous / next region on the selected track |
+| Cmd+Z / Shift+Cmd+Z | Undo / redo |
+| Cmd+A | Select all |
 | Cmd+C / Cmd+X / Cmd+V | Copy / cut / paste at the playhead |
-| Cmd+D | Duplicate |
-| Delete / Backspace | Delete the selected clips |
-| S | Split at the playhead |
-| Esc | Clear the selection |
-| Shift-click or Cmd-click | Add a clip to the selection |
-| Drag on empty space | Select clips with a box |
+| Cmd+R (or Cmd+D) | Repeat: a copy right after the selection |
+| Cmd+T | Split at the playhead |
+| Cmd+J | Join the selected regions (MIDI merges; audio is mixed into one new region) |
+| Ctrl+M | Mute / unmute the selected regions |
+| Option+Left / Right | Nudge by the grid |
+| Q | Quantize the selected MIDI regions to 1/16 |
+| Delete / Backspace | Delete |
+| Esc | Back to the Pointer tool, then clear the selection |
+| Shift-click or Cmd-click | Add a region to the selection |
+| Drag on empty space | Select with a box |
 
-## Panels
+Edit menu also has: Fades..., Reverse Audio, Normalize Audio (sets region gain so the peak is 0 dBFS).
+
+## Tools (T)
+| Keys | Tool | Click does |
+|---|---|---|
+| 1 | Pointer | Select, move, trim |
+| 2 | Pencil | Empty instrument lane: a new 1-bar MIDI region |
+| 3 | Eraser | Delete the region (the whole selection if it's selected) |
+| 4 | Scissors | Split where you click (Option: cut the rest into equal parts) |
+| 5 | Glue | Join with the selected regions |
+| 6 | Mute | Mute / unmute the region |
+| 7 | Fade | Drag in from an audio region's left or right half to set its fade |
+
+## Views
 | Keys | Does |
 |---|---|
+| Z | Zoom to the selection (or the whole song) |
+| Cmd+Left / Right, Cmd+- / Cmd+= | Zoom out / in |
+| A | Automation lanes |
 | X | Mixer |
+| P or E | Piano Roll for the selected MIDI region |
 | B | Step sequencer (drums) |
-| P | Sampler |
-| I | Inspector (track details) |
+| Shift+P | Sampler |
+| I | Inspector |
+| Cmd+K | Musical typing (on-screen keyboard) |
 
-## Playing notes from the computer keyboard (Keys showing)
+## Piano Roll
+| Keys | Does |
+|---|---|
+| Up / Down | Move notes a semitone (Shift: an octave) |
+| Left / Right | Move notes by the grid |
+| Q | Quantize the selected notes |
+| Cmd+A / C / X / V / D | Select all / copy / cut / paste / duplicate notes |
+| Option-drag | Copy notes |
+| Cmd+wheel | Zoom |
+
+## Automation (A)
+| Action | Does |
+|---|---|
+| Click a lane | Add a point (snaps to the grid) |
+| Drag a point | Move it (hold Shift to place it off the grid) |
+| Option-click a point | Delete it |
+| Right-click a lane | Choose Volume, Pan or a plugin setting; delete all points |
+
+## Mixer insert slots
+| Action | Does |
+|---|---|
+| Click a slot | Open the plugin's window |
+| Option-click a slot | Bypass it |
+| Right-click (or the arrow) | Bypass, replace, move up/down, remove |
+| Click the empty slot | Plugin selector: built-ins and installed plugins by category, by maker (Audio Units, VST3), and Recent |
+
+## Musical typing (Keys showing)
 | Keys | Does |
 |---|---|
 | A W S E D F T G Y H U J K | C to C, one octave from middle C (white and black keys) |
 
-## Timeline and clips (mouse)
+## Timeline and regions (mouse)
 | Action | Does |
 |---|---|
 | Click the ruler | Move the playhead |
-| Alt-drag the ruler (Option on Mac) | Draw the loop |
+| Option-drag the ruler | Draw the cycle |
 | Shift-drag the ruler | Draw the punch-in range |
-| Drag a clip | Move it |
-| Drag a clip's edge | Trim it |
-| Alt-drag a clip's right edge | Time-stretch it |
+| Drag a region | Move it |
+| Drag a region's edge | Trim it |
+| Option-drag an audio region's right edge | Time-stretch it |
+| Double-click a MIDI region | Open it in the Piano Roll (drum patterns: step sequencer) |
+| Double-click an empty instrument lane | New MIDI region |
 | Right-click (long-press on touch) | Menu: takes, stretch, AI tools, send to sampler... |
 | Right-click a mixer fader or knob | MIDI Learn (control it from a hardware knob) |

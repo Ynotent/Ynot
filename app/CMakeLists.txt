@@ -21,6 +21,7 @@ set(YNOT_APP_SOURCES
     src/HelpPanel.cpp
     src/TutorialPanel.cpp
     src/PianoRollView.cpp
+    src/PluginSelector.cpp
     src/MidiClock.cpp
     src/MainComponent.cpp
     src/ArrangeView.cpp

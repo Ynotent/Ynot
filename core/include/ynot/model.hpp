@@ -64,6 +64,7 @@ struct AudioClip {
     // takeOffsets[activeTake] plus any trim, so switching takes keeps trims and splits.
     std::vector<int64_t> takeOffsets;
     int activeTake = 0;
+    double fadeInMs = 0, fadeOutMs = 0;  // fades at the clip's edges (0 = none)
 };
 
 struct MidiNote {
@@ -170,6 +171,7 @@ struct Track {
     std::optional<FreezeInfo> freeze;
     bool frozen = false;  // user intent: play the freeze render instead of live processing
     std::vector<Send> sends;
+    std::vector<std::string> mutedClips;  // ids of this track's muted regions (audio or MIDI)
     std::string outputBusId;  // empty = master; otherwise a bus (groups). Buses always go to master.
     Json extras = Json::object();  // unknown/forward-compatible fields, preserved on save
 

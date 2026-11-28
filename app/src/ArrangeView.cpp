@@ -1,5 +1,7 @@
 #include "ArrangeView.h"
 
+#include "PluginSelector.h"
+
 #include <cmath>
 
 #include "AiPanel.h"
@@ -12,6 +14,7 @@
 #include "ynot/stretch.hpp"
 #include "ynot/sampler.hpp"
 #include "ynot/effects.hpp"
+#include "ynot/regions.hpp"
 
 namespace ynotapp {
 
@@ -440,6 +443,7 @@ public:
                     g.drawRoundedRectangle(rr.reduced(0.5f), 4.f, 1.5f);
                 }
             }
+            if (owner_.showAutomation_) drawAutomation(g, *row.track, lane);
             g.restoreState();
         }
         // Drag ghost (every selected clip when several move together).
@@ -458,7 +462,8 @@ public:
                                                        .reduced(1.f),
                                                    4.f, 2.f);
                         }
-        } else if (drag_.mode != DragMode::None && drag_.mode != DragMode::Pinch && drag_.mode != DragMode::Marquee) {
+        } else if (drag_.mode != DragMode::None && drag_.mode != DragMode::Pinch && drag_.mode != DragMode::Marquee &&
+                   drag_.mode != DragMode::Fade) {
             if (auto g2 = ghostRect()) {
                 g.setColour(th.text.withAlpha(0.9f));
                 g.drawRoundedRectangle(g2->toFloat().reduced(1.f), 4.f, 2.f);
@@ -497,6 +502,8 @@ public:
         drag_ = {};
         drag_.start = drag_.current = e.position;
         const bool addKey = (e.mods.isShiftDown() || e.mods.isCommandDown()) && !e.mods.isPopupMenu();
+        if (owner_.showAutomation_ && automationMouseDown(e)) return;
+        if (!e.mods.isPopupMenu() && owner_.tool_ != Tool::Pointer && useTool(e, hit)) return;
         if (!hit) {
             // Empty space: a click moves the playhead; a drag draws a selection box.
             if (e.mods.isPopupMenu() || e.source.isTouch()) {
@@ -543,6 +550,10 @@ public:
             return;
         }
         if (e.getDistanceFromDragStart() > 8) stopTimer();  // not a long-press
+        if (autoDrag_.index >= 0) {
+            automationDrag(e);
+            return;
+        }
         if (drag_.mode == DragMode::None) return;
         drag_.current = e.position;
         drag_.moved = drag_.moved || e.getDistanceFromDragStart() > 3;
@@ -553,6 +564,11 @@ public:
     void mouseUp(const juce::MouseEvent& e) override {
         touches_.erase(e.source.getIndex());
         stopTimer();
+        if (autoDrag_.index >= 0) {
+            autoDrag_ = {};
+            repaint();
+            return;
+        }
         if (drag_.mode == DragMode::Pinch) {
             if (touches_.empty()) drag_ = {};
             return;
@@ -563,6 +579,8 @@ public:
                 if (laneAt(drag_.start))
                     owner_.session_.seekToTick(ynot::snapTick(owner_.xToTick(drag_.start.x), owner_.gridTicks()));
             }
+        } else if (drag_.mode == DragMode::Fade) {
+            commitFadeDrag();
         } else if (drag_.mode == DragMode::Stretch && drag_.moved) commitStretchDrag();
         else if (drag_.mode != DragMode::None && drag_.moved) commitDrag();
         drag_ = {};
@@ -636,6 +654,7 @@ public:
     }
 
     void mouseMove(const juce::MouseEvent& e) override {
+        if (owner_.tool_ != Tool::Pointer && owner_.tool_ != Tool::Pencil) return;  // the tool's own cursor
         auto hit = clipAt(e.position);
         setMouseCursor(!hit ? juce::MouseCursor::NormalCursor
                        : hit->zone == DragMode::Move ? juce::MouseCursor::DraggingHandCursor
@@ -643,7 +662,7 @@ public:
     }
 
 private:
-    enum class DragMode { None, Move, TrimStart, TrimEnd, Stretch, Pinch, Marquee };
+    enum class DragMode { None, Move, TrimStart, TrimEnd, Stretch, Pinch, Marquee, Fade };
     struct Hit {
         std::string trackId, clipId;
         DragMode zone;
@@ -660,6 +679,220 @@ private:
         double pinchStartDist = 0, pinchStartPpb = 0, pinchStartScroll = 0, pinchAnchorX = 0;
     };
 
+    using Tool = ArrangeView::Tool;
+
+    // ---------------------------------------------------------------- automation
+
+    struct AutoDrag {
+        std::string trackId, target;
+        int index = -1;
+        juce::Rectangle<int> lane;
+    } autoDrag_;
+
+    static juce::Rectangle<float> autoArea(juce::Rectangle<int> lane) { return lane.toFloat().reduced(0.f, 5.f); }
+
+    double currentValue(const ynot::Track& t, const std::string& target) const {
+        if (target == "track.gainDb") return t.gainDb;
+        if (target == "track.pan") return t.pan;
+        return 0.5;
+    }
+    float valueToY(const std::string& target, double v, juce::Rectangle<int> lane) const {
+        const auto [lo, hi] = ynot::automationRange(target);
+        const auto a = autoArea(lane);
+        return a.getBottom() - static_cast<float>((v - lo) / (hi - lo)) * a.getHeight();
+    }
+    double yToValue(const std::string& target, float y, juce::Rectangle<int> lane) const {
+        const auto [lo, hi] = ynot::automationRange(target);
+        const auto a = autoArea(lane);
+        return lo + (hi - lo) * std::clamp(static_cast<double>((a.getBottom() - y) / a.getHeight()), 0.0, 1.0);
+    }
+
+    void drawAutomation(juce::Graphics& g, const ynot::Track& t, juce::Rectangle<int> lane) {
+        auto& th = owner_.theme_;
+        const auto target = owner_.automationTarget(t.id);
+        g.setColour(th.background.withAlpha(0.45f));
+        g.fillRect(lane);
+        const auto* l = t.lane(target);
+        const auto line = th.accent;
+        g.setColour(line.withAlpha(l ? 1.f : 0.5f));
+        if (!l || l->points.empty()) {
+            const float y = valueToY(target, currentValue(t, target), lane);
+            const float dashes[] = {5.f, 4.f};
+            g.drawDashedLine(juce::Line<float>(static_cast<float>(lane.getX()), y, static_cast<float>(lane.getRight()), y),
+                             dashes, 2, 1.5f);
+        } else {
+            juce::Path p;
+            const auto& pts = l->points;
+            p.startNewSubPath(static_cast<float>(lane.getX()), valueToY(target, pts.front().value, lane));
+            for (const auto& pt : pts) p.lineTo(static_cast<float>(owner_.tickToX(pt.tick)), valueToY(target, pt.value, lane));
+            p.lineTo(static_cast<float>(lane.getRight()), valueToY(target, pts.back().value, lane));
+            g.strokePath(p, juce::PathStrokeType(2.f));
+            for (size_t i = 0; i < pts.size(); ++i) {
+                const float x = static_cast<float>(owner_.tickToX(pts[i].tick)), y = valueToY(target, pts[i].value, lane);
+                const bool active = autoDrag_.trackId == t.id && autoDrag_.index == static_cast<int>(i);
+                g.setColour(active ? th.text : line);
+                g.fillEllipse(x - 4.f, y - 4.f, 8.f, 8.f);
+                if (active) {  // the value being set
+                    g.setFont(juce::FontOptions(th.bodySize - 2.f));
+                    g.drawText(valueText(target, pts[i].value), juce::Rectangle<float>(x + 6.f, y - 16.f, 80.f, 14.f),
+                               juce::Justification::centredLeft);
+                }
+            }
+        }
+        g.setColour(th.text.withAlpha(0.9f));
+        g.setFont(juce::FontOptions(th.bodySize - 2.f, juce::Font::bold));
+        g.drawText(owner_.automationTargetName(t.id, target) + "  (right-click to change)",
+                   lane.reduced(6, 2).removeFromTop(14), juce::Justification::topRight, true);
+    }
+
+    static juce::String valueText(const std::string& target, double v) {
+        if (target == "track.gainDb") return juce::String(v, 1) + " dB";
+        if (target == "track.pan")
+            return std::abs(v) < 0.005 ? juce::String("C")
+                                       : juce::String(std::lround(std::abs(v) * 100)) + (v < 0 ? " L" : " R");
+        return juce::String(std::lround(v * 100)) + "%";
+    }
+
+    // Returns true when the click was an automation edit.
+    bool automationMouseDown(const juce::MouseEvent& e) {
+        auto row = laneAt(e.position);
+        if (!row) return false;
+        auto& o = owner_;
+        const std::string tid = row->track->id, target = o.automationTarget(tid);
+        if (e.mods.isPopupMenu()) {
+            o.showAutomationMenu(tid);
+            return true;
+        }
+        // Near an existing point?
+        int hitIndex = -1;
+        if (const auto* l = row->track->lane(target))
+            for (size_t i = 0; i < l->points.size(); ++i) {
+                const float x = static_cast<float>(o.tickToX(l->points[i].tick));
+                const float y = valueToY(target, l->points[i].value, row->lane);
+                if (e.position.getDistanceFrom({x, y}) <= 7.f) hitIndex = static_cast<int>(i);
+            }
+        if (hitIndex >= 0 && (e.mods.isAltDown() || o.tool_ == Tool::Eraser)) {
+            o.session_.edit([&](ynot::Project& p) { ynot::removeAutomationPoint(p, tid, target, hitIndex); });
+            return true;
+        }
+        if (o.tool_ == Tool::Eraser) return true;
+        o.session_.recordUndoStep();
+        if (hitIndex < 0) {
+            const int64_t tick = ynot::snapTick(std::max<int64_t>(0, o.xToTick(e.x)), e.mods.isShiftDown() ? 0 : o.gridTicks());
+            const double v = yToValue(target, e.position.y, row->lane);
+            o.session_.edit([&](ynot::Project& p) { hitIndex = ynot::addAutomationPoint(p, tid, target, tick, v); }, false);
+        }
+        autoDrag_ = {tid, target, hitIndex, row->lane};
+        o.grabKeyboardFocus();
+        repaint();
+        return true;
+    }
+
+    void automationDrag(const juce::MouseEvent& e) {
+        auto& o = owner_;
+        const int64_t tick = ynot::snapTick(std::max<int64_t>(0, o.xToTick(e.x)), e.mods.isShiftDown() ? 0 : o.gridTicks());
+        const double v = yToValue(autoDrag_.target, e.position.y, autoDrag_.lane);
+        const auto d = autoDrag_;
+        o.session_.edit([&](ynot::Project& p) { ynot::moveAutomationPoint(p, d.trackId, d.target, d.index, tick, v); }, false);
+        repaint();
+    }
+
+    // Click with a tool other than the Pointer. Returns true when the tool used the click.
+    bool useTool(const juce::MouseEvent& e, const std::optional<Hit>& hit) {
+        auto& o = owner_;
+        const int64_t tick = std::max<int64_t>(0, o.xToTick(e.x));
+        const int64_t snapped = ynot::snapTick(tick, o.gridTicks());
+        switch (o.tool_) {
+            case Tool::Pointer: return false;
+            case Tool::Pencil: {
+                if (hit) return false;  // on a region the pencil moves and trims like the pointer
+                auto row = laneAt(e.position);
+                if (!row || row->track->kind != ynot::TrackKind::Instrument) return true;
+                const int64_t bar = o.session_.project().barTicks();
+                const int64_t at = std::max<int64_t>(0, tick / bar * bar);
+                const std::string tid = row->track->id, cid = ynot::newId();
+                o.session_.edit([&](ynot::Project& p) {
+                    if (auto* t = p.findTrack(tid)) t->midiClips.push_back({cid, at, bar, {}, std::nullopt, {}});
+                });
+                o.selectOnly({tid, cid});
+                o.repaint();
+                return true;
+            }
+            case Tool::Eraser: {
+                if (!hit) return true;
+                const ynot::ClipRef r{hit->trackId, hit->clipId};
+                // Erasing a selected region erases the whole selection, as in Logic.
+                const auto refs = o.isSelected(r.trackId, r.clipId) ? o.selectionRefs() : std::vector<ynot::ClipRef>{r};
+                o.clearSelection();
+                o.session_.edit([&](ynot::Project& p) { ynot::deleteClips(p, refs); });
+                return true;
+            }
+            case Tool::Scissors: {
+                if (!hit) return true;
+                const std::string tid = hit->trackId, cid = hit->clipId;
+                if (e.mods.isAltDown()) {  // Option: cut the rest of the region into equal parts
+                    const int64_t part = snapped - hit->startTick;
+                    if (part <= 0) return true;
+                    o.session_.edit([&](ynot::Project& p) {
+                        std::string cur = cid;
+                        for (int64_t at = snapped; at < hit->startTick + hit->lengthTick; at += part) {
+                            auto next = ynot::splitClip(p, tid, cur, at);
+                            if (!next) break;
+                            cur = *next;
+                        }
+                    });
+                } else {
+                    o.session_.edit([&](ynot::Project& p) { ynot::splitClip(p, tid, cid, snapped); });
+                }
+                return true;
+            }
+            case Tool::Glue: {
+                if (!hit) return true;
+                if (!o.isSelected(hit->trackId, hit->clipId)) o.toggleSelected({hit->trackId, hit->clipId});
+                if (o.selection_.size() >= 2) o.joinSelection();
+                else if (o.onMessage) o.onMessage("Glue: click another region on this track to join them.");
+                o.repaint();
+                return true;
+            }
+            case Tool::Mute: {
+                if (!hit) return true;
+                if (!o.isSelected(hit->trackId, hit->clipId)) o.selectOnly({hit->trackId, hit->clipId});
+                o.toggleRegionMute();
+                return true;
+            }
+            case Tool::Fade: {
+                if (!hit || !hit->audio) return true;
+                o.selectOnly({hit->trackId, hit->clipId});
+                drag_.clip = *hit;
+                drag_.mode = DragMode::Fade;
+                // Start in the left half = fade in; right half = fade out.
+                drag_.additive = e.x < o.tickToX(hit->startTick + hit->lengthTick / 2);
+                o.repaint();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void commitFadeDrag() {
+        auto& o = owner_;
+        const auto& h = drag_.clip;
+        const bool fadeIn = drag_.additive;
+        const int64_t edge = fadeIn ? h.startTick : h.startTick + h.lengthTick;
+        const int64_t at = std::clamp<int64_t>(o.xToTick(drag_.current.x), h.startTick, h.startTick + h.lengthTick);
+        const ynot::TempoMap tm(o.session_.project());
+        const double ms = std::abs(tm.tickToSeconds(static_cast<double>(at)) - tm.tickToSeconds(static_cast<double>(edge))) * 1000.0;
+        const std::string tid = h.trackId, cid = h.clipId;
+        o.session_.edit([&](ynot::Project& p) {
+            for (const auto& c : p.findTrack(tid)->audioClips)
+                if (c.id == cid) {
+                    ynot::setClipFades(p, tid, cid, fadeIn ? (drag_.moved ? ms : 0) : c.fadeInMs,
+                                       fadeIn ? c.fadeOutMs : (drag_.moved ? ms : 0));
+                    break;
+                }
+        });
+    }
+
     void drawClip(juce::Graphics& g, const ynot::Track& t, const std::string& clipId, int64_t start, int64_t len,
                   juce::Rectangle<int> lane, juce::Colour color, const ynot::AudioClip* audio,
                   const ynot::MidiClip* midi) {
@@ -670,7 +903,9 @@ private:
         juce::Rectangle<float> r(x0, static_cast<float>(lane.getY() + 3), std::max(2.f, x1 - x0),
                                  static_cast<float>(lane.getHeight() - 6));
         const bool selected = owner_.isSelected(t.id, clipId);
-        const bool dragging = drag_.mode != DragMode::None && drag_.moved && drag_.clip.clipId == clipId;
+        const bool dragging = drag_.mode != DragMode::None && drag_.mode != DragMode::Fade && drag_.moved &&
+                              drag_.clip.clipId == clipId;
+        if (ynot::isRegionMuted(t, clipId)) color = th.textMuted.withAlpha(0.8f);  // muted regions are grey
         g.setColour(color.withAlpha(dragging ? 0.25f : 0.35f));
         g.fillRoundedRectangle(r, 4.f);
         g.setColour(selected ? th.text : color);
@@ -705,6 +940,40 @@ private:
             } else {
                 g.setFont(juce::FontOptions(th.bodySize - 1.f));
                 g.drawText("Audio not on this device yet", inner, juce::Justification::centredLeft, true);
+            }
+            // Fades: a shaded wedge at each edge (live while dragging with the Fade tool).
+            {
+                const ynot::TempoMap tm(owner_.session_.project());
+                const double s0 = tm.tickToSeconds(static_cast<double>(start));
+                double fin = audio->fadeInMs, fout = audio->fadeOutMs;
+                if (drag_.mode == DragMode::Fade && drag_.clip.clipId == clipId && drag_.moved) {
+                    const int64_t at = std::clamp<int64_t>(owner_.xToTick(drag_.current.x), start, start + len);
+                    const double atS = tm.tickToSeconds(static_cast<double>(at));
+                    if (drag_.additive) fin = (atS - s0) * 1000.0;
+                    else fout = (tm.tickToSeconds(static_cast<double>(start + len)) - atS) * 1000.0;
+                }
+                auto xAtMs = [&](double ms) {
+                    return static_cast<float>(owner_.tickToX(static_cast<int64_t>(tm.secondsToTick(s0 + ms / 1000.0))));
+                };
+                g.setColour(th.background.withAlpha(0.55f));
+                if (fin > 0) {
+                    juce::Path p;
+                    p.startNewSubPath(r.getX(), r.getY());
+                    p.lineTo(xAtMs(fin), r.getY());
+                    p.lineTo(r.getX(), r.getBottom());
+                    p.closeSubPath();
+                    g.fillPath(p);
+                }
+                if (fout > 0) {
+                    const double lenMs = (tm.tickToSeconds(static_cast<double>(start + len)) - s0) * 1000.0;
+                    juce::Path p;
+                    p.startNewSubPath(r.getRight(), r.getY());
+                    p.lineTo(xAtMs(lenMs - fout), r.getY());
+                    p.lineTo(r.getRight(), r.getBottom());
+                    p.closeSubPath();
+                    g.fillPath(p);
+                }
+                g.setColour(color.brighter(0.4f));
             }
             if (const auto mode = ynot::clipStretchMode(*audio)) {  // e.g. "150% Poly"
                 const auto label = juce::String(static_cast<int>(std::lround(ynot::clipStretchRatio(*audio) * 100))) +
@@ -787,6 +1056,7 @@ private:
             case DragMode::Stretch: e = s + stretchedLength(); break;
             case DragMode::None:
             case DragMode::Pinch:
+            case DragMode::Fade:
             case DragMode::Marquee: return std::nullopt;
         }
         for (auto& r : rows())
@@ -845,7 +1115,8 @@ private:
                 case DragMode::Stretch:
                 case DragMode::None:
                 case DragMode::Pinch:
-                case DragMode::Marquee: break;
+                case DragMode::Marquee:
+                case DragMode::Fade: break;
             }
         });
         if (drag_.mode == DragMode::Move) owner_.selected_.trackId = target;
@@ -1143,33 +1414,6 @@ bool ArrangeView::splitSelectedAtPlayhead() {
     return ok;
 }
 
-namespace {
-// Installed plugins as a menu, grouped by manufacturer.
-juce::PopupMenu pluginBrowserMenu(const std::vector<juce::PluginDescription>& plugins,
-                                  std::function<void(const juce::PluginDescription&)> onPick) {
-    juce::PopupMenu m;
-    if (plugins.empty()) {
-        m.addItem("No plugins found yet: use Plugins > Scan for plugins", false, false, [] {});
-        return m;
-    }
-    juce::String maker;
-    juce::PopupMenu group;
-    auto flush = [&] {
-        if (maker.isNotEmpty()) m.addSubMenu(maker, group);
-        group = juce::PopupMenu();
-    };
-    for (const auto& d : plugins) {
-        const auto mk = d.manufacturerName.isEmpty() ? juce::String("Other") : d.manufacturerName;
-        if (mk != maker) {
-            flush();
-            maker = mk;
-        }
-        group.addItem(d.name + "  (" + d.pluginFormatName + ")", [onPick, d] { onPick(d); });
-    }
-    flush();
-    return m;
-}
-}  // namespace
 
 void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* target) {
     const auto* t = session_.project().findTrack(trackId);
@@ -1217,23 +1461,12 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
             m.addItem("Open Ynot Sampler...", [this, tid = track.id] { if (onOpenSampler) onOpenSampler(tid); });
         if (track.instrument)
             m.addSubMenu("Instrument: " + juce::String(track.instrument->name), pluginItems(*track.instrument, true));
-        juce::PopupMenu choose;
-        choose.addItem("Ynot Synth (built-in)", [&session, tid = track.id] {
-            session.edit([&](ynot::Project& p) { ynot::setInstrument(p, tid, ynot::makeBuiltin(ynot::kBuiltinSynth, "Ynot Synth")); });
+        PluginSelectorOptions io;
+        io.instruments = true;
+        auto choose = pluginSelectorMenu(host, io, [this, &session, tid = track.id](const ynot::PluginInstance& pl) {
+            session.edit([&](ynot::Project& p) { ynot::setInstrument(p, tid, pl); });
+            if (pl.uid == ynot::kBuiltinSampler && onOpenSampler) onOpenSampler(tid);
         });
-        choose.addItem("Ynot Drums (built-in drum kit)", [&session, tid = track.id] {
-            session.edit([&](ynot::Project& p) { ynot::setInstrument(p, tid, ynot::makeBuiltin(ynot::kBuiltinDrums, "Ynot Drums")); });
-        });
-        choose.addItem("Ynot Sampler (built-in: chop a sample onto pads)", [this, &session, tid = track.id] {
-            session.edit([&](ynot::Project& p) { ynot::setInstrument(p, tid, ynot::makeBuiltin(ynot::kBuiltinSampler, "Ynot Sampler")); });
-            if (onOpenSampler) onOpenSampler(tid);
-        });
-        choose.addSeparator();
-        auto installed = pluginBrowserMenu(host.availablePlugins(true), [&session, &host, tid = track.id](const juce::PluginDescription& d) {
-            if (auto inst = host.makeInstance(d))
-                session.edit([&](ynot::Project& p) { ynot::setInstrument(p, tid, *inst); });
-        });
-        choose.addSubMenu("Installed instruments", installed);
         m.addSubMenu(track.instrument ? "Change instrument" : "Choose instrument", choose);
         m.addSeparator();
     }
@@ -1247,40 +1480,10 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
         m.addItem("Import audio here (at the playhead)...", [this, tid = track.id] {
             if (onImportRequest) onImportRequest(tid);
         });
-    juce::PopupMenu addFx;
-    addFx.addItem("Gain (built-in)", [&session, tid = track.id] {
-        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinGain, "Gain")); });
+    auto addFx = pluginSelectorMenu(host, {}, [this, &session, tid = track.id](const ynot::PluginInstance& pl) {
+        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, pl); });
+        if (pl.uid == ynot::kBuiltinTune) TunePanel::show(session_, theme_, tid, pl.id);
     });
-    addFx.addItem("Ynot EQ (built-in)", [&session, tid = track.id] {
-        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinEq, "Ynot EQ")); });
-    });
-    addFx.addItem("Ynot Compressor (built-in)", [&session, tid = track.id] {
-        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinCompressor, "Ynot Compressor")); });
-    });
-    addFx.addItem("Ynot Reverb (built-in)", [&session, tid = track.id] {
-        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinReverb, "Ynot Reverb")); });
-    });
-    addFx.addItem("Ynot Delay (built-in)", [&session, tid = track.id] {
-        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinDelay, "Ynot Delay")); });
-    });
-    addFx.addItem("Lowpass filter (built-in)", [&session, tid = track.id] {
-        session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, ynot::makeBuiltin(ynot::kBuiltinFilter, "Lowpass")); });
-    });
-    addFx.addItem("Ynot Tune: pitch correction (built-in)", [this, &session, tid = track.id] {
-        std::string pid;
-        session.edit([&](ynot::Project& p) {
-            auto fx = ynot::makeBuiltin(ynot::kBuiltinTune, "Ynot Tune");
-            pid = fx.id;
-            ynot::addInsert(p, tid, fx);
-        });
-        if (!pid.empty()) TunePanel::show(session_, theme_, tid, pid);
-    });
-    addFx.addSeparator();
-    addFx.addSubMenu("Installed effects",
-                     pluginBrowserMenu(host.availablePlugins(false), [&session, &host, tid = track.id](const juce::PluginDescription& d) {
-                         if (auto inst = host.makeInstance(d))
-                             session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, *inst); });
-                     }));
     m.addSubMenu("Add effect", addFx);
     if (track.kind != ynot::TrackKind::Bus) addRoutingItems(m, session, track);
     m.addSeparator();
@@ -1477,21 +1680,379 @@ bool ArrangeView::duplicateSelection() {
     return !copies.empty();
 }
 
+// ------------------------------------------------------------ automation
+
+void ArrangeView::setAutomationVisible(bool on) {
+    showAutomation_ = on;
+    if (onMessage)
+        onMessage(on ? "Automation: click a lane to add points, drag to move, Option-click to delete, "
+                       "right-click to pick Volume, Pan or a plugin setting. A hides it."
+                     : "Automation hidden");
+    repaint();
+}
+
+std::string ArrangeView::automationTarget(const std::string& trackId) const {
+    auto it = autoTarget_.find(trackId);
+    if (it != autoTarget_.end()) return it->second;
+    // Show what the track already automates, else its volume.
+    if (const auto* t = session_.project().findTrack(trackId); t && !t->automation.empty())
+        return t->automation.front().target;
+    return "track.gainDb";
+}
+
+void ArrangeView::setAutomationTarget(const std::string& trackId, const std::string& target) {
+    autoTarget_[trackId] = target;
+    repaint();
+}
+
+juce::String ArrangeView::automationTargetName(const std::string& trackId, const std::string& target) const {
+    if (target == "track.gainDb") return "Volume";
+    if (target == "track.pan") return "Pan";
+    if (target.rfind("plugin:", 0) == 0) {
+        const auto rest = target.substr(7);
+        const auto colon = rest.find(':');
+        const auto pid = rest.substr(0, colon), param = colon == std::string::npos ? "" : rest.substr(colon + 1);
+        if (const auto* t = session_.project().findTrack(trackId)) {
+            auto named = [&](const ynot::PluginInstance& pl) { return juce::String(pl.name) + ": " + juce::String(param); };
+            if (t->instrument && t->instrument->id == pid) return named(*t->instrument);
+            for (const auto& fx : t->inserts)
+                if (fx.id == pid) return named(fx);
+        }
+    }
+    return juce::String(target);
+}
+
+namespace {
+// Settings of the built-in effects that take a 0..1 value.
+std::vector<std::pair<std::string, std::string>> builtinParams(const std::string& uid) {
+    if (uid == ynot::kBuiltinReverb) return {{"mix", "Mix"}, {"size", "Size"}, {"damping", "Damping"}, {"width", "Width"}};
+    if (uid == ynot::kBuiltinDelay) return {{"mix", "Mix"}, {"feedback", "Feedback"}, {"tone", "Tone"}};
+    return {};
+}
+}  // namespace
+
+void ArrangeView::showAutomationMenu(const std::string& trackId) {
+    const auto* t = session_.project().findTrack(trackId);
+    if (!t) return;
+    juce::PopupMenu m;
+    const auto current = automationTarget(trackId);
+    juce::Component::SafePointer<ArrangeView> safe(this);
+    auto item = [&](juce::PopupMenu& menu, const juce::String& label, const std::string& target) {
+        const bool has = t->lane(target) != nullptr;
+        menu.addItem(label + (has ? "  *" : ""), true, current == target, [safe, trackId, target] {
+            if (safe) safe->setAutomationTarget(trackId, target);
+        });
+    };
+    m.addSectionHeader("Show automation for " + juce::String(t->name));
+    item(m, "Volume", "track.gainDb");
+    item(m, "Pan", "track.pan");
+    std::vector<const ynot::PluginInstance*> plugins;
+    if (t->instrument) plugins.push_back(&*t->instrument);
+    for (const auto& fx : t->inserts) plugins.push_back(&fx);
+    for (const auto* pl : plugins) {
+        auto params = pl->format == ynot::PluginFormat::Builtin ? builtinParams(pl->uid)
+                                                                : host_.pluginParameters(pl->id);
+        if (params.empty()) continue;
+        juce::PopupMenu sub;
+        for (const auto& [id, name] : params) item(sub, name, "plugin:" + pl->id + ":" + id);
+        m.addSubMenu(pl->name, sub);
+    }
+    m.addSeparator();
+    m.addItem("Delete all " + automationTargetName(trackId, current) + " points", t->lane(current) != nullptr, false,
+              [safe, trackId, current] {
+                  if (safe) safe->session_.edit([&](ynot::Project& p) { ynot::clearAutomation(p, trackId, current); });
+              });
+    m.addItem("Hide automation (A)", [safe] { if (safe) safe->setAutomationVisible(false); });
+    m.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
+}
+
+// ------------------------------------------------------------ Logic-style region commands
+
+const char* ArrangeView::toolName(Tool t) {
+    switch (t) {
+        case Tool::Pointer: return "Pointer";
+        case Tool::Pencil: return "Pencil";
+        case Tool::Eraser: return "Eraser";
+        case Tool::Scissors: return "Scissors";
+        case Tool::Glue: return "Glue";
+        case Tool::Mute: return "Mute";
+        case Tool::Fade: return "Fade";
+    }
+    return "Pointer";
+}
+
+void ArrangeView::setTool(Tool t) {
+    if (tool_ == t) return;
+    tool_ = t;
+    lanes_->setMouseCursor(t == Tool::Pointer ? juce::MouseCursor::NormalCursor
+                           : t == Tool::Scissors || t == Tool::Pencil ? juce::MouseCursor::CrosshairCursor
+                                                                      : juce::MouseCursor::PointingHandCursor);
+    if (onToolChanged) onToolChanged();
+    if (onMessage) onMessage(juce::String(toolName(t)) + " tool" + (t == Tool::Pointer ? "" : " (Esc for the Pointer)"));
+    repaint();
+}
+
+void ArrangeView::showToolMenu(juce::Component* target) {
+    juce::PopupMenu m;
+    m.addSectionHeader("Tool");
+    const std::pair<Tool, const char*> tools[] = {
+        {Tool::Pointer, "Pointer: select, move, trim"},
+        {Tool::Pencil, "Pencil: click empty space for a new region"},
+        {Tool::Eraser, "Eraser: click a region to delete it"},
+        {Tool::Scissors, "Scissors: click to split (Option: split into equal parts)"},
+        {Tool::Glue, "Glue: click to join the selected regions"},
+        {Tool::Mute, "Mute: click to mute or unmute a region"},
+        {Tool::Fade, "Fade: drag in from a region's edge"},
+    };
+    const char keys[] = {'1', '2', '3', '4', '5', '6', '7'};
+    int i = 0;
+    for (const auto& [t, label] : tools) {
+        juce::PopupMenu::Item item(label);
+        item.setTicked(tool_ == t);
+        item.shortcutKeyDescription = juce::String::charToString(keys[i++]);
+        const Tool tt = t;
+        item.setAction([safe = juce::Component::SafePointer<ArrangeView>(this), tt] {
+            if (safe) safe->setTool(tt);
+        });
+        m.addItem(std::move(item));
+    }
+    auto opts = juce::PopupMenu::Options();
+    if (target) opts = opts.withTargetComponent(target);
+    else opts = opts.withMousePosition();
+    m.showMenuAsync(opts);
+}
+
+bool ArrangeView::joinSelection() {
+    if (selection_.size() < 2) {
+        if (onMessage) onMessage("Select two or more regions on a track to join them (Shift-click or drag a box).");
+        return false;
+    }
+    auto* media = session_.mediaProvider();
+    if (!media) return false;
+    const auto refs = selectionRefs();
+    std::vector<ynot::ClipRef> joined;
+    std::string err;
+    const std::string dir = session_.packageDir().getFullPathName().toStdString();
+    session_.edit([&](ynot::Project& p) { joined = ynot::joinClips(p, dir, *media, refs, &err); });
+    if (joined.empty()) {
+        if (onMessage) onMessage(err);
+        return false;
+    }
+    setSelection(joined);
+    return true;
+}
+
+bool ArrangeView::toggleRegionMute() {
+    if (selection_.empty()) return false;
+    const auto refs = selectionRefs();
+    session_.edit([&](ynot::Project& p) { ynot::toggleRegionsMuted(p, refs); });
+    return true;
+}
+
+bool ArrangeView::nudgeSelection(int dir) {
+    if (selection_.empty()) return false;
+    const auto refs = selectionRefs();
+    const int64_t d = (gridTicks() > 0 ? gridTicks() : ynot::kTicksPerQuarter / 4) * dir;
+    session_.edit([&](ynot::Project& p) { ynot::moveClips(p, refs, d); });
+    return true;
+}
+
+bool ArrangeView::quantizeSelection() {
+    bool any = false;
+    for (const auto& r : selectionRefs())
+        if (auto span = ynot::findClip(session_.project(), r.trackId, r.clipId); span && !span->audio)
+            any |= session_.quantizeClip(r.trackId, r.clipId, "straight-1-16");
+    if (!any && onMessage) onMessage("Select a MIDI region to quantize (Q snaps notes to 1/16).");
+    return any;
+}
+
+bool ArrangeView::reverseSelection() {
+    auto* media = session_.mediaProvider();
+    if (!media || selection_.empty()) return false;
+    const auto refs = selectionRefs();
+    const std::string dir = session_.packageDir().getFullPathName().toStdString();
+    std::string err;
+    bool any = false;
+    session_.edit([&](ynot::Project& p) {
+        for (const auto& r : refs) any |= ynot::reverseClip(p, dir, *media, r.trackId, r.clipId, &err);
+    });
+    if (!any && onMessage) onMessage(err.empty() ? juce::String("Reverse works on audio regions.") : juce::String(err));
+    return any;
+}
+
+bool ArrangeView::normalizeSelection() {
+    auto* media = session_.mediaProvider();
+    if (!media || selection_.empty()) return false;
+    const auto refs = selectionRefs();
+    bool any = false;
+    session_.edit([&](ynot::Project& p) {
+        for (const auto& r : refs) any |= ynot::normalizeClip(p, *media, r.trackId, r.clipId).has_value();
+    });
+    if (onMessage) onMessage(any ? "Normalized: region gain set so the loudest peak is 0 dBFS."
+                                 : "Normalize works on audio regions that aren't silent.");
+    return any;
+}
+
+bool ArrangeView::setFadesOnSelection(double inMs, double outMs) {
+    if (selection_.empty()) return false;
+    const auto refs = selectionRefs();
+    bool any = false;
+    session_.edit([&](ynot::Project& p) {
+        for (const auto& r : refs) any |= ynot::setClipFades(p, r.trackId, r.clipId, inMs, outMs);
+    });
+    return any;
+}
+
+void ArrangeView::fadeDialog() {
+    if (selection_.empty()) return;
+    double in = 0, out = 0;
+    for (const auto& t : session_.project().tracks)
+        for (const auto& c : t.audioClips)
+            if (c.id == selected_.clipId) in = c.fadeInMs, out = c.fadeOutMs;
+    auto* w = new juce::AlertWindow("Fades", "Fade lengths for the selected audio regions, in milliseconds.",
+                                    juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor("in", juce::String(in, 0), "Fade in (ms)");
+    w->addTextEditor("out", juce::String(out, 0), "Fade out (ms)");
+    w->addButton("Set", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    w->enterModalState(true, juce::ModalCallbackFunction::create(
+                                 [safe = juce::Component::SafePointer<ArrangeView>(this), w](int r) {
+                                     if (r == 1 && safe)
+                                         safe->setFadesOnSelection(
+                                             std::max(0.0, w->getTextEditorContents("in").getDoubleValue()),
+                                             std::max(0.0, w->getTextEditorContents("out").getDoubleValue()));
+                                 }),
+                       true);
+}
+
+void ArrangeView::zoomToSelection() {
+    int64_t from = 0, to = 0;
+    if (!selection_.empty()) {
+        from = INT64_MAX;
+        for (const auto& r : selectionRefs())
+            if (auto s = ynot::findClip(session_.project(), r.trackId, r.clipId)) {
+                from = std::min(from, s->startTick);
+                to = std::max(to, s->startTick + s->lengthTick);
+            }
+    } else {
+        to = std::max(session_.project().endTick(), session_.project().barTicks() * 4);
+    }
+    if (to <= from) return;
+    const double beats = static_cast<double>(to - from) / ynot::kTicksPerQuarter;
+    const double width = std::max(100, getWidth() - laneX0() - 40);
+    pixelsPerBeat_ = std::clamp(width / beats, kMinPixelsPerBeat, kMaxPixelsPerBeat);
+    scrollBeat_ = std::max(0.0, static_cast<double>(from) / ynot::kTicksPerQuarter - 20.0 / pixelsPerBeat_);
+    repaint();
+}
+
+bool ArrangeView::setLocatorsBySelection() {
+    if (selection_.empty()) return false;
+    int64_t from = INT64_MAX, to = 0;
+    for (const auto& r : selectionRefs())
+        if (auto s = ynot::findClip(session_.project(), r.trackId, r.clipId)) {
+            from = std::min(from, s->startTick);
+            to = std::max(to, s->startTick + s->lengthTick);
+        }
+    if (to <= from) return false;
+    session_.setLoopRange(from, to);
+    session_.setLoopEnabled(true);
+    repaint();
+    return true;
+}
+
+void ArrangeView::selectAdjacentTrack(int dir) {
+    const auto ordered = session_.project().orderedTracks();
+    if (ordered.empty()) return;
+    const auto cur = focusedTrackId();
+    int i = 0;
+    for (int k = 0; k < static_cast<int>(ordered.size()); ++k)
+        if (ordered[static_cast<size_t>(k)]->id == cur) i = k;
+    i = std::clamp(i + dir, 0, static_cast<int>(ordered.size()) - 1);
+    focusTrack(ordered[static_cast<size_t>(i)]->id);
+}
+
+void ArrangeView::selectAdjacentRegion(int dir) {
+    const auto* t = session_.project().findTrack(focusedTrackId());
+    if (!t) return;
+    std::vector<std::pair<int64_t, std::string>> regions;
+    for (const auto& c : t->audioClips) regions.emplace_back(c.startTick, c.id);
+    for (const auto& c : t->midiClips) regions.emplace_back(c.startTick, c.id);
+    if (regions.empty()) return;
+    std::sort(regions.begin(), regions.end());
+    int i = -1;
+    for (int k = 0; k < static_cast<int>(regions.size()); ++k)
+        if (selected_.trackId == t->id && regions[static_cast<size_t>(k)].second == selected_.clipId) i = k;
+    if (i < 0) {  // nothing selected here: start from the playhead
+        const int64_t at = session_.positionTick();
+        i = dir > 0 ? 0 : static_cast<int>(regions.size()) - 1;
+        for (int k = 0; k < static_cast<int>(regions.size()); ++k)
+            if (dir > 0 ? regions[static_cast<size_t>(k)].first >= at : regions[static_cast<size_t>(k)].first <= at) {
+                i = k;
+                if (dir > 0) break;
+            }
+    } else {
+        i = std::clamp(i + dir, 0, static_cast<int>(regions.size()) - 1);
+    }
+    selectOnly({t->id, regions[static_cast<size_t>(i)].second});
+    repaint();
+}
+
 bool ArrangeView::keyPressed(const juce::KeyPress& key) {
+    // Logic-style key commands for the arrangement (the transport keys live in the main window).
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) return deleteSelected();
     const auto cmd = juce::ModifierKeys::commandModifier;
+    const auto alt = juce::ModifierKeys::altModifier;
+    const auto mods = key.getModifiers();
     if (key == juce::KeyPress('a', cmd, 0)) return selectAll(), true;
     if (key == juce::KeyPress('c', cmd, 0)) return copySelection(), true;
     if (key == juce::KeyPress('x', cmd, 0)) return cutSelection(), true;
     if (key == juce::KeyPress('v', cmd, 0)) return paste(), true;
-    if (key == juce::KeyPress('d', cmd, 0)) return duplicateSelection(), true;
-    if (key == juce::KeyPress::escapeKey) return clearSelection(), true;
-    if (!musicalTyping_ && (key.getTextCharacter() == 's' || key.getTextCharacter() == 'S')) {
-        if (!key.getModifiers().isCommandDown()) return splitSelectedAtPlayhead();
+    if (key == juce::KeyPress('d', cmd, 0) || key == juce::KeyPress('r', cmd, 0)) return duplicateSelection(), true;  // repeat
+    if (key == juce::KeyPress('t', cmd, 0)) return splitSelectedAtPlayhead();
+    if (key == juce::KeyPress('j', cmd, 0)) return joinSelection();
+    // Ctrl+M mutes regions (on a Mac Cmd and Ctrl are different keys; elsewhere use Ctrl+Shift+M).
+    if (key.getKeyCode() == 'M' || key.getKeyCode() == 'm') {
+        if (mods.isCtrlDown() && (!mods.isCommandDown() || mods.isShiftDown())) return toggleRegionMute();
     }
-    if (key == juce::KeyPress('=', juce::ModifierKeys::commandModifier, 0)) { zoomAround(laneX0(), 1.25); return true; }
-    if (key == juce::KeyPress('-', juce::ModifierKeys::commandModifier, 0)) { zoomAround(laneX0(), 0.8); return true; }
-    return false;  // undo/redo/transport keys are handled by the main window
+    if (key == juce::KeyPress::escapeKey) {
+        if (tool_ != Tool::Pointer) return setTool(Tool::Pointer), true;
+        return clearSelection(), true;
+    }
+    if (key == juce::KeyPress(juce::KeyPress::leftKey, alt, 0)) return nudgeSelection(-1);
+    if (key == juce::KeyPress(juce::KeyPress::rightKey, alt, 0)) return nudgeSelection(1);
+    if (key == juce::KeyPress(juce::KeyPress::leftKey, cmd, 0)) { zoomAround(laneX0(), 0.8); return true; }
+    if (key == juce::KeyPress(juce::KeyPress::rightKey, cmd, 0)) { zoomAround(laneX0(), 1.25); return true; }
+    if (key == juce::KeyPress('=', cmd, 0)) { zoomAround(laneX0(), 1.25); return true; }
+    if (key == juce::KeyPress('-', cmd, 0)) { zoomAround(laneX0(), 0.8); return true; }
+    if (key == juce::KeyPress(juce::KeyPress::upKey, 0, 0)) return selectAdjacentTrack(-1), true;
+    if (key == juce::KeyPress(juce::KeyPress::downKey, 0, 0)) return selectAdjacentTrack(1), true;
+    if (key == juce::KeyPress(juce::KeyPress::leftKey, 0, 0)) return selectAdjacentRegion(-1), true;
+    if (key == juce::KeyPress(juce::KeyPress::rightKey, 0, 0)) return selectAdjacentRegion(1), true;
+    if (musicalTyping_ || mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
+    switch (juce::CharacterFunctions::toLowerCase(key.getTextCharacter())) {
+        case 'q': return quantizeSelection();
+        case 'z': return zoomToSelection(), true;
+        case 'u': return setLocatorsBySelection();
+        case 't': return showToolMenu(), true;
+        case 'a': return setAutomationVisible(!showAutomation_), true;
+        case 'm': {  // mute the selected track
+            if (const auto* t = session_.project().findTrack(focusedTrackId()))
+                return session_.setTrackMute(t->id, !t->mute), true;
+            return false;
+        }
+        case 's': {  // solo the selected track
+            if (const auto* t = session_.project().findTrack(focusedTrackId()))
+                return session_.setTrackSolo(t->id, !t->solo), true;
+            return false;
+        }
+        default: break;
+    }
+    // While a tool menu is a click away, number keys pick tools directly.
+    if (key.getTextCharacter() >= '1' && key.getTextCharacter() <= '7') {
+        setTool(static_cast<Tool>(key.getTextCharacter() - '1'));
+        return true;
+    }
+    return false;
 }
 
 }  // namespace ynotapp

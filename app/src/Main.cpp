@@ -1338,6 +1338,108 @@ public:
                         mc->openPianoRoll(t.id, t.midiClips[0].id);
                         break;
                     }
+        if (args.contains("--keys-test")) {  // presses Logic-style key commands and checks what they did
+            auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent());
+            int failures = 0;
+            auto expect = [&](bool ok, const char* what) {
+                std::cout << (ok ? "  ok   " : "  FAIL ") << what << std::endl;
+                failures += ok ? 0 : 1;
+            };
+            auto& s = *session_;
+            const auto cmd = juce::ModifierKeys::commandModifier, alt = juce::ModifierKeys::altModifier;
+            auto press = [&](int code, int mods = 0, juce::juce_wchar ch = 0) { mc->keyPressed(juce::KeyPress(code, mods, ch)); };
+            auto keys = [&]() -> const ynot::Track* {
+                for (const auto& t : s.project().tracks)
+                    if (t.name == "Keys") return &t;
+                return nullptr;
+            };
+            if (!mc || !s.hasProject() || !keys() || keys()->midiClips.empty()) {
+                std::cout << "keys test needs the demo song (--open)" << std::endl;
+                failures = 1;
+            } else {
+                auto& av = mc->arrange();
+                const std::string kid = keys()->id;
+                const auto first = keys()->midiClips[0];
+                av.focusTrack(kid);
+                s.seekToTick(0);
+                press(juce::KeyPress::rightKey);
+                expect(av.selectedClipId() == first.id, "Right arrow selects the first region on the selected track");
+                s.seekToTick(first.startTick + first.lengthTick / 2);
+                const size_t before = keys()->midiClips.size();
+                press('t', cmd);
+                expect(keys()->midiClips.size() == before + 1, "Cmd+T splits the region at the playhead");
+                press('a', cmd);
+                press('j', cmd);
+                expect(keys()->midiClips.size() == before, "Cmd+J joins the selected regions again");
+                av.focusTrack(kid);
+                s.seekToTick(0);
+                press(juce::KeyPress::rightKey);
+                const auto start = keys()->midiClips[0].startTick;
+                press(juce::KeyPress::rightKey, alt);
+                expect(keys()->midiClips[0].startTick == start + ynot::kTicksPerQuarter / 4 ||
+                           keys()->midiClips[0].startTick > start,
+                       "Option+Right nudges the region later");
+                press(juce::KeyPress::leftKey, alt);
+                expect(keys()->midiClips[0].startTick == start, "Option+Left nudges it back");
+#if JUCE_MAC
+                press('m', juce::ModifierKeys::ctrlModifier);
+#else
+                press('M', juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier);
+#endif
+                expect(ynot::isRegionMuted(*keys(), keys()->midiClips[0].id), "Ctrl+M mutes the region");
+                press('s', 0, 's');
+                expect(keys()->solo, "S solos the selected track");
+                press('s', 0, 's');
+                press('m', 0, 'm');
+                expect(keys()->mute, "M mutes the selected track");
+                press('m', 0, 'm');
+                const bool loop = s.loopEnabled();
+                press('c', 0, 'c');
+                expect(s.loopEnabled() != loop, "C toggles Cycle");
+                const bool click = s.metronome();
+                press('k', 0, 'k');
+                expect(s.metronome() != click, "K toggles the metronome");
+                s.seekToTick(0);
+                press('.', 0, '.');
+                expect(s.positionTick() == s.project().barTicks(), ". moves forward one bar");
+                press(',', 0, ',');
+                expect(s.positionTick() == 0, ", moves back one bar");
+                press('3', 0, '3');
+                expect(av.tool() == ArrangeView::Tool::Eraser, "3 picks the Eraser tool");
+                press(juce::KeyPress::escapeKey);
+                expect(av.tool() == ArrangeView::Tool::Pointer, "Esc goes back to the Pointer");
+                const size_t tracks = s.project().tracks.size();
+                press('a', cmd | alt);
+                press('s', cmd | alt);
+                expect(s.project().tracks.size() == tracks + 2, "Option+Cmd+A / Option+Cmd+S add audio and instrument tracks");
+                press(juce::KeyPress::upKey);
+                expect(av.focusedTrackId() != "", "Up arrow selects the track above");
+                press('a', 0, 'a');
+                expect(av.automationVisible(), "A shows automation");
+                press('a', 0, 'a');
+                expect(!av.automationVisible(), "A again hides it");
+            }
+            std::cout << (failures ? "KEYS TEST FAILED" : "keys test passed") << std::endl;
+            setApplicationReturnValue(failures ? 1 : 0);
+            quit();
+            return;
+        }
+        if (args.contains("--show-automation") && session_->hasProject())  // UI checks: a volume ride on track 1
+            if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) {
+                const auto tid = session_->project().orderedTracks().front()->id;
+                session_->edit([&](ynot::Project& p) {
+                    ynot::addAutomationPoint(p, tid, "track.gainDb", 0, -12);
+                    ynot::addAutomationPoint(p, tid, "track.gainDb", 960 * 2, 0);
+                    ynot::addAutomationPoint(p, tid, "track.gainDb", 960 * 6, -3);
+                    if (auto* t = p.findTrack(tid); t && !t->audioClips.empty()) {
+                        t->audioClips[0].fadeInMs = 300;
+                        t->audioClips[0].fadeOutMs = 600;
+                    }
+                    for (auto& t : p.tracks)
+                        if (t.name == "Strings" && !t.midiClips.empty()) t.mutedClips.push_back(t.midiClips[0].id);
+                });
+                mc->arrange().setAutomationVisible(true);
+            }
         if (args.contains("--show-mixer"))
             if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) mc->showPanel("mixer");
         if (args.contains("--show-chords") && session_->hasProject()) {  // UI checks: detected chords on the ruler

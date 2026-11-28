@@ -136,6 +136,8 @@ std::optional<std::string> splitClip(Project& p, const std::string& trackId, con
         right.sourceOffsetFrames = c->sourceOffsetFrames + framesSpanning(p, s, atTick - s, mediaRate(p, *c));
         c->lengthTick = atTick - s;
         std::string id = right.id;
+        if (std::find(t->mutedClips.begin(), t->mutedClips.end(), clipId) != t->mutedClips.end())
+            t->mutedClips.push_back(id);  // both halves of a muted region stay muted
         t->audioClips.push_back(right);
         std::sort(t->audioClips.begin(), t->audioClips.end(),
                   [](const AudioClip& a, const AudioClip& b) { return a.startTick < b.startTick; });
@@ -152,6 +154,8 @@ std::optional<std::string> splitClip(Project& p, const std::string& trackId, con
         for (auto& m : right.controls) m.tick -= atTick - s;
         c->lengthTick = atTick - s;
         std::string id = right.id;
+        if (std::find(t->mutedClips.begin(), t->mutedClips.end(), clipId) != t->mutedClips.end())
+            t->mutedClips.push_back(id);
         t->midiClips.push_back(right);
         std::sort(t->midiClips.begin(), t->midiClips.end(),
                   [](const MidiClip& a, const MidiClip& b) { return a.startTick < b.startTick; });

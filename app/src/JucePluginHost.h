@@ -43,6 +43,13 @@ public:
     // Plugins that look ahead (limiters, linear-phase EQs...) report it; the engine compensates.
     int latencySamples() const override { return proc_->getLatencySamples(); }
     juce::AudioProcessor& processor() { return *proc_; }
+    // (id, name) of each automatable parameter.
+    std::vector<std::pair<std::string, std::string>> parameterList() const {
+        std::vector<std::pair<std::string, std::string>> v;
+        for (const auto& [id, param] : params_)
+            if (param->isAutomatable()) v.emplace_back(id, param->getName(64).toStdString());
+        return v;
+    }
 
 private:
     std::unique_ptr<juce::AudioProcessor> proc_;
@@ -102,6 +109,9 @@ public:
     // Opens the plugin's own window (generic controls if it has none). Returns false for
     // builtins or plugins that aren't loaded.
     bool openEditor(const std::string& pluginInstanceId);
+    // Automatable parameters of a loaded third-party plugin (id, name); empty if it isn't loaded
+    // in this process (sandboxed plugins are automated by id but not listed).
+    std::vector<std::pair<std::string, std::string>> pluginParameters(const std::string& pluginInstanceId);
 
     // Message thread: plugins that crashed (or failed to load in a sandbox) since last call.
     std::vector<juce::String> takeCrashReports();

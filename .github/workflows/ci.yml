@@ -127,6 +127,9 @@ jobs:
           cmake --build build -j 4
           ctest --test-dir build --output-on-failure
           xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --smoke-test "$RUNNER_TEMP/smoke.ynot"
+          # Logic-style key commands, pressed in the real window.
+          build/ynot demo "$RUNNER_TEMP/keys.ynot"
+          xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --open "$RUNNER_TEMP/keys.ynot" --keys-test
           # Live collaboration between two Ynot sessions: direct, then through the relay.
           xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --collab-test "$RUNNER_TEMP/collab-direct"
           python3 tools/relay/ynot_relay.py --port 47920 & relay=$!
@@ -148,6 +151,8 @@ jobs:
           cmake --build build -j 3  # unbounded -j overloads the 3-core runner (timed out at 75 min)
           ctest --test-dir build --output-on-failure
           build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --smoke-test "$RUNNER_TEMP/smoke.ynot"
+          build/ynot demo "$RUNNER_TEMP/keys.ynot"
+          build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --open "$RUNNER_TEMP/keys.ynot" --keys-test
           build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --collab-test "$RUNNER_TEMP/collab-direct"
           # The download must open on older Macs, not only on the runner's macOS 15.
           minos=$(otool -l build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot | awk '/minos/ {print $2; exit}')
