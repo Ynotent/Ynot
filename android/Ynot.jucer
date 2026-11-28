@@ -75,10 +75,10 @@
     <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
   </MODULES>
   <EXPORTFORMATS>
-    <ANDROIDSTUDIO targetFolder="Builds/Android" androidMinimumSDK="26" androidTargetSDK="34" androidScreenOrientation="unspecified" microphonePermissionNeeded="1" androidInternetNeeded="1" androidBluetoothNeeded="1" androidEnableRemoteNotifications="0" androidExternalReadNeeded="1" androidExternalWriteNeeded="0" bigIcon="F00053" smallIcon="F00053" extraCompilerFlags="-fexceptions -frtti" headerPath="../../../../core/include">
+    <ANDROIDSTUDIO targetFolder="Builds/Android" androidMinimumSDK="26" androidTargetSDK="34" androidScreenOrientation="unspecified" microphonePermissionNeeded="1" androidInternetNeeded="1" androidBluetoothNeeded="1" androidEnableRemoteNotifications="0" androidExternalReadNeeded="1" androidExternalWriteNeeded="0" bigIcon="F00053" smallIcon="F00053" extraCompilerFlags="-fexceptions -frtti" headerPath="../../../core/include">
       <CONFIGURATIONS>
-        <CONFIGURATION isDebug="1" name="Debug" architectures="arm64-v8a x86_64" optimisation="1" headerPath="../../../../core/include" />
-        <CONFIGURATION isDebug="0" name="Release" architectures="arm64-v8a x86_64" optimisation="3" headerPath="../../../../core/include" />
+        <CONFIGURATION isDebug="1" name="Debug" architectures="arm64-v8a x86_64" optimisation="1" headerPath="../../../core/include" />
+        <CONFIGURATION isDebug="0" name="Release" architectures="arm64-v8a x86_64" optimisation="3" headerPath="../../../core/include" />
       </CONFIGURATIONS>
       <MODULEPATHS>
         <MODULEPATH id="juce_core" path="../../../../tmp/claude-0/-home-user-Ynot/0e2cd94d-84e0-56c6-8c0d-ec6d9c5f00d1/scratchpad/juce/modules" />

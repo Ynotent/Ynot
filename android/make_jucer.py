@@ -15,8 +15,8 @@ juce = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(root,
 version = sys.argv[2] if len(sys.argv) > 2 else "0.0.0"
 here = os.path.join(root, "android")
 rel = lambda p: os.path.relpath(p, here)
-# Header paths are used as written from the generated app folder (Builds/Android/app).
-appdir = os.path.join(here, "Builds", "Android", "app")
+# Header paths are written relative to Builds/Android (Projucer adds the app folder step).
+appdir = os.path.join(here, "Builds", "Android")  # Projucer prefixes "../" for the app module
 hdr = os.path.relpath(os.path.join(root, "core", "include"), appdir)
 
 # Desktop/Apple-only sources stay out.
