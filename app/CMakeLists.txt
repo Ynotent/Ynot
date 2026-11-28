@@ -16,6 +16,8 @@ set(YNOT_APP_SOURCES
     src/AiPanel.cpp
     src/CreatorPanels.cpp
     src/MixAssistantPanel.cpp
+    src/CollabSession.cpp
+    src/CollabPanel.cpp
     src/MidiClock.cpp
     src/MainComponent.cpp
     src/ArrangeView.cpp
@@ -39,7 +41,7 @@ juce_add_gui_app(YnotApp
     BACKGROUND_AUDIO_ENABLED TRUE
     IPHONE_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
-    DOCUMENT_EXTENSIONS ynot
+    DOCUMENT_EXTENSIONS ynot ynotsong
     # Original Ynot icon (design/icon): JUCE makes the .icns / .ico / iOS sizes from it.
     ICON_BIG "${CMAKE_SOURCE_DIR}/design/icon/ynot-icon-1024.png"
     ICON_SMALL "${CMAKE_SOURCE_DIR}/design/icon/ynot-icon-256.png")

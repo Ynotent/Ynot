@@ -283,6 +283,27 @@ public:
     std::string addPackSoundToSampler(const std::string& soundId);
     std::string addPackSoundAsClip(const std::string& soundId);  // new audio track, at the playhead
 
+    // ---- Songs in shared/synced folders (Dropbox, Google Drive, OneDrive, iCloud Drive):
+    // when someone else's saved version arrives, `onChangedOnDisk(hasLocalChanges)` is called
+    // (reload silently when there are no local changes). Recordings that finish syncing later
+    // are picked up automatically.
+    std::function<void(bool hasLocalChanges)> onChangedOnDisk;
+    void reloadFromDisk();          // take the version on disk (local unsaved changes are lost)
+    void checkDiskForTesting() { checkDisk(); }
+    void keepMineOverDisk();        // save ours over it
+    juce::String saveMineAsCopy();  // keep both: ours goes to "<name> (my version).ynot"
+
+    // ---- Sharing: the whole song (project and recordings) as one .ynotsong file to send.
+    juce::String exportSongFile(const juce::File& file);                 // error, or empty
+    juce::String importSongFile(const juce::File& file, juce::File& openedDir);  // unpacks and opens
+
+    // ---- Live collaboration (CollabSession drives these)
+    // Opens a song received from a collaborator: saved into `dir`, then opened.
+    void openShared(const juce::File& dir, const ynot::Project& p);
+    // Someone else's changes: replaces the song (keeps the playhead). Undo history is cleared,
+    // or undo would undo their work. Mixer-only changes don't rebuild the engine.
+    void applyRemoteProject(const ynot::Project& p, bool mixOnly);
+
     // Hardware controllers: MIDI Learn mappings, transport buttons (MMC) and MIDI clock out.
     MidiControlMap& midiControls() { return *midiControls_; }
     void setMidiClockOut(bool on);
@@ -345,6 +366,17 @@ private:
         explicit AutosaveTimer(Session& session) : s(session) {}
         void timerCallback() override { s.autosaveNow(); }
     } autosaveTimer_{*this};
+    struct DiskWatch : juce::Timer {
+        Session& s;
+        explicit DiskWatch(Session& session) : s(session) {}
+        void timerCallback() override { s.checkDisk(); }
+    } diskWatch_{*this};
+    void checkDisk();
+    void rememberDiskState();
+    juce::Time diskTime_;
+    juce::int64 diskSize_ = 0;
+    bool diskChangePending_ = false;
+    int lastMissing_ = -1;
     // Preview: the audio thread reads previewBuf_; buffers stay alive in previewKeep_ until a
     // later preview replaces them (never freed while the audio thread could be reading them).
     std::atomic<const ynot::AudioBuffer*> previewBuf_{nullptr};

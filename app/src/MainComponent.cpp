@@ -3,6 +3,7 @@
 #include "AiPanel.h"
 #include "CreatorPanels.h"
 #include "MixAssistantPanel.h"
+#include "CollabPanel.h"
 
 #include "AudioImporter.h"
 #include "AudioIOPanel.h"
@@ -56,8 +57,13 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
              &startButton_, &playButton_, &recordButton_, &clickButton_, &countInButton_, &monitorButton_, &keysButton_,
                     &undoButton_, &redoButton_, &newButton_, &openButton_, &saveButton_, &audioButton_, &scanButton_,
                     &moreButton_, &quantizeButton_, &punchButton_, &timeSigButton_, &tempoButton_, &rateButton_, &addTrackButton_, &loopButton_,
-                    &mixerButton_, &exportButton_, &stepsButton_, &samplerButton_, &aiButton_})
+                    &mixerButton_, &exportButton_, &stepsButton_, &samplerButton_, &aiButton_, &liveButton_})
         addAndMakeVisible(*b);
+    collab_ = std::make_unique<CollabSession>(session_);
+    collab_->onStatusChanged = [this] { refresh(); };
+    liveButton_.setTooltip("Work on this song live with other people, here or anywhere");
+    liveButton_.setColour(juce::TextButton::buttonOnColourId, theme_.secondary.darker(0.3f));
+    liveButton_.onClick = [this] { CollabPanel::show(session_, *collab_, theme_); };
     addChildComponent(steps_);
     addChildComponent(sampler_);
     samplerButton_.setTooltip("Ynot Sampler: chop a sample onto pads (P)");
@@ -130,7 +136,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
                     &undoButton_, &redoButton_, &newButton_, &openButton_, &saveButton_, &audioButton_, &scanButton_,
                     &moreButton_, &prepareButton_, &compatSummary_, &quantizeButton_, &punchButton_, &timeSigButton_,
                     &tempoButton_, &rateButton_, &addTrackButton_, &loopButton_, &mixerButton_, &exportButton_, &stepsButton_,
-                    &samplerButton_, &aiButton_})
+                    &samplerButton_, &aiButton_, &liveButton_})
         b->setMouseClickGrabsKeyboardFocus(false);
     // Musical typing: A W S E D F T G Y H U J K = one octave from middle C. Cmd shortcuts, Space
     // (play/stop) and Return (to start) still work while the keyboard has focus.
@@ -201,6 +207,29 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     session_.onChange = [this] { refresh(); };
     // Crash recovery: a song with unsaved changes from a session that didn't end normally.
     session_.onAutosaveFound = [this] { offerRecovery(); };
+    // Songs in a shared/synced folder: someone else saved a new version.
+    session_.onChangedOnDisk = [this](bool localChanges) {
+        if (!localChanges) {
+            refresh();
+            return;
+        }
+        juce::AlertWindow::showYesNoCancelBox(
+            juce::MessageBoxIconType::QuestionIcon, "This song changed on another device",
+            "Someone saved a new version of \"" + juce::String(session_.project().name) +
+                "\" (through your shared folder), and you have unsaved changes too.",
+            "Keep both", "Use theirs", "Keep mine", nullptr, juce::ModalCallbackFunction::create([this](int r) {
+                if (r == 1) {
+                    const auto err = session_.saveMineAsCopy();
+                    if (err.isNotEmpty())
+                        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Keep both", err);
+                } else if (r == 2) {
+                    session_.reloadFromDisk();
+                } else {
+                    session_.keepMineOverDisk();
+                }
+                refresh();
+            }));
+    };
     if (session_.hasRecoverableAutosave()) offerRecovery();
     // Controller transport buttons (MMC from an Akai MPK and similar, or learned CC buttons).
     session_.onTransportCommand = [this](TransportCommand c) { handleTransport(c); };
@@ -214,6 +243,10 @@ MainComponent::~MainComponent() {
     juce::MenuBarModel::setMacMainMenu(nullptr);
 #endif
     session_.onChange = nullptr;
+    if (collab_) {
+        collab_->onStatusChanged = nullptr;
+        collab_.reset();  // leaves a live session cleanly while everything still exists
+    }
     setLookAndFeel(nullptr);
 }
 
@@ -261,6 +294,7 @@ void MainComponent::layoutDesktop() {
     place(row2, undoButton_, 64);
     place(row2, redoButton_, 64);
     place(row2, keysButton_, 64, true);
+    place(row2, liveButton_, 110, true);
     place(row2, aiButton_, 50, true);
     place(row2, samplerButton_, 80, true);
     place(row2, stepsButton_, 70, true);
@@ -341,6 +375,7 @@ void MainComponent::resized() {
     toolbar.push_back(&stepsButton_);
     toolbar.push_back(&samplerButton_);
     toolbar.push_back(&aiButton_);
+    toolbar.push_back(&liveButton_);
     if (!compact()) {
         for (auto* b : {&countInButton_, &monitorButton_, &punchButton_, &quantizeButton_, &timeSigButton_,
                         &tempoButton_, &rateButton_, &addTrackButton_})
@@ -534,6 +569,13 @@ void MainComponent::refresh() {
     mixerButton_.setToggleState(mixer_.isVisible(), juce::dontSendNotification);
     stepsButton_.setToggleState(steps_.isVisible(), juce::dontSendNotification);
     samplerButton_.setToggleState(sampler_.isVisible(), juce::dontSendNotification);
+    if (collab_) {
+        liveButton_.setToggleState(collab_->active(), juce::dontSendNotification);
+        liveButton_.setButtonText(collab_->active() ? "Live (" + juce::String(collab_->participants().size()) + ")"
+                                                    : juce::String("Collaborate"));
+        liveButton_.setTooltip(collab_->active() ? collab_->statusText()
+                                                 : juce::String("Work on this song live with other people, here or anywhere"));
+    }
     mixer_.refresh();
     if (steps_.isVisible()) steps_.refresh();
     if (sampler_.isVisible()) sampler_.refresh();
@@ -759,6 +801,10 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                 add(open > 0 ? "Sample Clearance... (" + juce::String(open) + " not cleared)" : juce::String("Sample Clearance..."), {},
                     hasSong, false, [this] { ClearancePanel::show(session_, theme_); });
             }
+            m.addSeparator();
+            add("Collaborate Live...", {}, hasSong || true, collab_ && collab_->active(),
+                [this] { CollabPanel::show(session_, *collab_, theme_); });
+            add("Send Song as a File (.ynotsong)...", {}, hasSong, false, [this] { shareSongFile(); });
             add("Ynot Sound Packs...", {}, hasSong, false, [this] {
                 SoundPacksPanel::show(session_, theme_, [this](const std::string& id) { openSampler(id); });
             });
@@ -851,17 +897,56 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
 
 void MainComponent::openProject() {
     chooser_ = std::make_unique<juce::FileChooser>(
-        "Open a Ynot project folder", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory));
-    chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+        "Open a Ynot song (a .ynot folder, or a .ynotsong file someone sent you)",
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.ynotsong;*.ynot");
+    chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories |
+                              juce::FileBrowserComponent::canSelectFiles,
                           [this](const juce::FileChooser& fc) {
-                              auto dir = fc.getResult();
-                              if (dir == juce::File()) return;
-                              try {
-                                  session_.open(dir);
-                              } catch (const std::exception& e) {
-                                  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-                                                                         "Can't open project", e.what());
+                              const auto f = fc.getResult();
+                              if (f != juce::File()) openFile(f);
+                          });
+}
+
+void MainComponent::openFile(const juce::File& f) {
+    if (f.hasFileExtension("ynotsong")) {
+        juce::File dir;
+        const auto err = session_.importSongFile(f, dir);
+        if (err.isNotEmpty())
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Can't open the song", err);
+        refresh();
+        return;
+    }
+    auto dir = f.isDirectory() ? f : f.getParentDirectory();  // project.json inside a .ynot folder
+    try {
+        session_.open(dir);
+    } catch (const std::exception& e) {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Can't open project", e.what());
+    }
+    refresh();
+}
+
+void MainComponent::shareSongFile() {
+    if (!session_.hasProject()) return;
+    chooser_ = std::make_unique<juce::FileChooser>(
+        "Save the song as one file to send (AirDrop, email, messages, a USB stick...)",
+        juce::File::getSpecialLocation(juce::File::userDesktopDirectory).getChildFile(juce::String(session_.project().name) + ".ynotsong"),
+        "*.ynotsong");
+    chooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this](const juce::FileChooser& fc) {
+                              auto f = fc.getResult();
+                              if (f == juce::File()) return;
+                              if (!f.hasFileExtension("ynotsong")) f = f.withFileExtension("ynotsong");
+                              const auto err = session_.exportSongFile(f);
+                              if (err.isNotEmpty()) {
+                                  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Send Song", err);
+                                  return;
                               }
+                              f.revealToUser();  // so it can be dragged into AirDrop, email, messages...
+                              juce::AlertWindow::showMessageBoxAsync(
+                                  juce::MessageBoxIconType::InfoIcon, "Song ready to send",
+                                  "Saved " + f.getFileName() + " (" + juce::File::descriptionOfSizeInBytes(f.getSize()) +
+                                      ") with all its recordings. Send it any way you like; whoever has Ynot opens it "
+                                      "with File > Open.");
                           });
 }
 

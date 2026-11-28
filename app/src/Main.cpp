@@ -11,6 +11,8 @@
 #include <iostream>
 
 #include "AiPanel.h"
+#include "CollabSession.h"
+#include "CollabPanel.h"
 #include "CreatorPanels.h"
 #include "MixAssistantPanel.h"
 #include "MainComponent.h"
@@ -940,6 +942,57 @@ static int runSmokeTest(const juce::File& dir) {
         session.save();
     }
 
+    {   // Shared folders: another device's saved version is picked up; with local changes, the
+        // user is asked.
+        session.save();
+        const auto dirNow = session.packageDir().getFullPathName().toStdString();
+        auto other = ynot::loadProjectPackage(dirNow);
+        other.tracks[0].name = "Changed elsewhere";
+        juce::Thread::sleep(1100);  // file times have 1 s resolution on some file systems
+        ynot::saveProjectPackage(other, dirNow);
+        int calls = 0;
+        bool sawLocal = true;
+        session.onChangedOnDisk = [&](bool local) { ++calls; sawLocal = local; };
+        session.checkDiskForTesting();
+        const bool reloaded = session.project().tracks[0].name == "Changed elsewhere" && calls == 1 && !sawLocal;
+        session.edit([](ynot::Project& p) { p.tracks[0].name = "Mine"; });
+        other.tracks[0].name = "Theirs";
+        juce::Thread::sleep(1100);
+        ynot::saveProjectPackage(other, dirNow);
+        session.checkDiskForTesting();
+        const bool asked = calls == 2 && sawLocal && session.project().tracks[0].name == "Mine";
+        session.keepMineOverDisk();
+        session.onChangedOnDisk = nullptr;
+        expect(reloaded && asked && ynot::loadProjectPackage(dirNow).tracks[0].name == "Mine",
+               "a song saved by another device (shared folder) reloads; with local changes the user decides");
+        session.edit([](ynot::Project& p) { p.tracks[0].name = "Lead vocal"; });
+        session.save();
+    }
+
+    {   // Sharing: the song (with its recordings) as one .ynotsong file that opens anywhere.
+        session.save();
+        const auto original = session.packageDir();
+        const auto before = ynot::projectToJson(session.project()).dump();
+        const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ynot-smoke-share.ynotsong");
+        const auto err = session.exportSongFile(file);
+        juce::File opened;
+        const auto err2 = session.importSongFile(file, opened);
+        bool media = !session.project().media.empty();
+        for (const auto& m : session.project().media) media &= opened.getChildFile(m.fileName).existsAsFile();
+        expect(err.isEmpty() && err2.isEmpty() && opened != original && media &&
+                   ynot::projectToJson(session.project()).dump() == before,
+               "a song sent as a .ynotsong file opens with everything, recordings included");
+        // A damaged or hostile file is refused.
+        juce::File bad = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ynot-smoke-bad.ynotsong");
+        bad.replaceWithText("not a song");
+        juce::File none;
+        expect(session.importSongFile(bad, none).isNotEmpty(), "a file that isn't a song is refused");
+        bad.deleteFile();
+        file.deleteFile();
+        session.open(original);
+        opened.deleteRecursively();
+    }
+
     {   // Save As copies the song (with its recordings) and continues in the copy; edits mark it unsaved.
         session.edit([&](ynot::Project& p) { p.tracks[0].name = "Lead vocal"; });
         const bool markedEdited = session.isModified();
@@ -1034,6 +1087,109 @@ private:
     }
 };
 
+
+// Live collaboration check: two Ynot sessions in one process talk over a real TCP connection
+// (direct, or through a relay given as --relay host:port). Runs on the message loop.
+class CollabTest : private juce::Timer {
+public:
+    CollabTest(const juce::File& dir, juce::String relay) : dir_(dir), relay_(std::move(relay)) {
+        dir_.deleteRecursively();
+        a_ = std::make_unique<Session>(host_);
+        b_ = std::make_unique<Session>(host_);
+        a_->newDemo(dir_.getChildFile("alice.ynot"));
+        ca_ = std::make_unique<CollabSession>(*a_);
+        cb_ = std::make_unique<CollabSession>(*b_);
+        juce::String err;
+        if (relay_.isEmpty()) {
+            err = ca_->host("Alice", 47911, false);
+            if (err.isEmpty()) err = cb_->join("Bob", "127.0.0.1", 47911, dir_.getChildFile("bob"));
+        } else {
+            const auto h = relay_.upToFirstOccurrenceOf(":", false, false);
+            const int port = relay_.fromFirstOccurrenceOf(":", false, false).getIntValue();
+            const auto code = ca_->hostViaRelay("Alice", h, port, err);
+            if (err.isEmpty()) err = cb_->joinViaRelay("Bob", h, port, code, dir_.getChildFile("bob"));
+        }
+        expect(err.isEmpty(), "connected (" + juce::String(relay_.isEmpty() ? "direct" : "relay") + ")" +
+                                  (err.isEmpty() ? juce::String() : ": " + err));
+        startTimer(50);
+    }
+    int failures = 0;
+    std::function<void()> onDone;
+
+private:
+    void expect(bool ok, const juce::String& what) {
+        std::cout << (ok ? "  ok   " : "  FAIL ") << what << std::endl;
+        failures += ok ? 0 : 1;
+    }
+    bool same() const { return ynot::projectToJson(a_->project()).dump() == ynot::projectToJson(b_->project()).dump(); }
+    void timerCallback() override {
+        ++ticks_;
+        if (ticks_ > 400) {  // 20 s
+            expect(false, "timed out at step " + juce::String(step_));
+            finish();
+            return;
+        }
+        switch (step_) {
+            case 0:  // Bob receives the song and its recordings
+                if (cb_->joined() && b_->hasProject() && cb_->mediaReceived() >= static_cast<int>(a_->project().media.size())) {
+                    expect(same(), "the guest gets the host's song");
+                    bool files = true;
+                    for (const auto& m : b_->project().media) files &= b_->packageDir().getChildFile(m.fileName).existsAsFile();
+                    expect(files, "the guest gets every recording");
+                    expect(ca_->participants().size() == 2, "the host sees the guest: " + ca_->participants().joinIntoString(", "));
+                    // Both edit at the same time.
+                    a_->edit([](ynot::Project& p) { p.tracks[0].name = "Alice was here"; });
+                    b_->edit([](ynot::Project& p) { ynot::addTrack(p, ynot::TrackKind::Audio, "Bob's guitar"); });
+                    b_->setTrackGain(b_->project().tracks[1].id, -7);
+                    step_ = 1;
+                    ticks_ = 0;
+                }
+                break;
+            case 1:  // everyone ends up with both edits
+                if (ticks_ > 10 && same()) {
+                    bool bobTrack = false;
+                    for (const auto& t : a_->project().tracks) bobTrack |= t.name == "Bob's guitar";
+                    expect(bobTrack && a_->project().tracks[0].name == "Alice was here" &&
+                               std::abs(a_->project().tracks[1].gainDb + 7) < 1e-9,
+                           "simultaneous edits from both sides merge into the same song");
+                    // Bob adds a recording: the host receives the file.
+                    ynot::AudioBuffer take;
+                    take.channels = 1;
+                    for (int i = 0; i < 24000; ++i) take.samples.push_back(static_cast<float>(0.3 * std::sin(i * 0.05)));
+                    b_->edit([&](ynot::Project& p) {
+                        const auto t = ynot::addTrack(p, ynot::TrackKind::Audio, "Bob take");
+                        ynot::importAudioClip(p, b_->packageDir().getFullPathName().toStdString(), t, take, 0);
+                    });
+                    step_ = 2;
+                    ticks_ = 0;
+                }
+                break;
+            case 2:
+                if (ticks_ > 10 && same()) {
+                    bool files = true;
+                    for (const auto& m : a_->project().media) files &= a_->packageDir().getChildFile(m.fileName).existsAsFile();
+                    if (!files) break;
+                    expect(true, "a guest's new recording reaches the host");
+                    finish();
+                }
+                break;
+            default: break;
+        }
+    }
+    void finish() {
+        stopTimer();
+        ca_->leave();
+        cb_->leave();
+        if (onDone) onDone();
+    }
+    juce::File dir_;
+    juce::String relay_;
+    JucePluginHost host_;
+    std::unique_ptr<Session> a_, b_;
+    std::unique_ptr<CollabSession> ca_, cb_;
+    int step_ = 0, ticks_ = 0;
+};
+
 juce::File pluginCacheFile() {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
         .getChildFile("Ynot").getChildFile("plugins.xml");
@@ -1047,7 +1203,7 @@ public:
     bool moreThanOneInstanceAllowed() override {
         const auto args = getCommandLineParameters();
         return args.contains("--scan-one") || args.contains("--plugin-sandbox") || args.contains("--smoke-test") ||
-               args.contains("--screenshot");
+               args.contains("--screenshot") || args.contains("--collab-test");
     }
 
     void initialise(const juce::String& commandLine) override {
@@ -1069,6 +1225,17 @@ public:
 #endif
             setApplicationReturnValue(JucePluginHost::runScanChild(args));
             quit();
+            return;
+        }
+        if (args.contains("--collab-test")) {
+            const auto dir = juce::File(args[args.indexOf("--collab-test") + 1].unquoted());
+            const juce::String relay = args.contains("--relay") ? args[args.indexOf("--relay") + 1] : juce::String();
+            collabTest_ = std::make_unique<CollabTest>(dir, relay);
+            collabTest_->onDone = [this] {
+                std::cout << (collabTest_->failures ? "COLLAB TEST FAILED" : "collab test passed") << std::endl;
+                setApplicationReturnValue(collabTest_->failures ? 1 : 0);
+                quit();
+            };
             return;
         }
         if (args.contains("--smoke-test")) {
@@ -1094,6 +1261,9 @@ public:
             }
         }
         window_ = std::make_unique<MainWindow>(getApplicationName(), *session_, *host_);
+        for (const auto& a : args)  // launched by opening a song file
+            if (!a.startsWith("-") && (a.unquoted().endsWith(".ynotsong") || a.unquoted().endsWith(".ynot")))
+                if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) mc->openFile(juce::File(a.unquoted()));
         if (args.contains("--show-keys"))
             if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) mc->showKeyboard(true);
         if (args.contains("--with-reverb-return") && session_->hasProject())  // UI checks: a return with sends
@@ -1125,6 +1295,11 @@ public:
                 const auto which = args[args.indexOf("--panel") + 1];
                 if (which == "clearance") aiPanel_ = std::make_unique<ClearancePanel>(*session_, panelTheme);
                 if (which == "packs") aiPanel_ = std::make_unique<SoundPacksPanel>(*session_, panelTheme);
+                if (which == "collab")
+                    if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) {
+                        mc->collab().host("Me", 47913, false);
+                        aiPanel_ = std::make_unique<CollabPanel>(*session_, mc->collab(), panelTheme);
+                    }
                 if (which == "mixassist") {
                     auto panel = std::make_unique<MixAssistantPanel>(*session_, panelTheme);
                     ynot::PackageMediaProvider media(session_->packageDir().getFullPathName().toStdString());
@@ -1179,9 +1354,17 @@ public:
         shutdownSandboxChild();
         simulated_.reset();
         aiPanel_.reset();  // panels talk to the session: before it goes
+        collabTest_.reset();
         window_.reset();
         session_.reset();
         host_.reset();
+    }
+
+    // Double-clicking a song (or a .ynotsong someone sent) while Ynot is open.
+    void anotherInstanceStarted(const juce::String& commandLine) override {
+        const juce::File f(commandLine.unquoted().trim());
+        if (window_ && (f.hasFileExtension("ynotsong") || f.hasFileExtension("ynot") || f.getFileName() == "project.json"))
+            if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) mc->openFile(f);
     }
 
     void systemRequestedQuit() override {
@@ -1194,6 +1377,7 @@ private:
     std::unique_ptr<Session> session_;
     std::unique_ptr<MainWindow> window_;
     std::unique_ptr<juce::Component> aiPanel_;
+    std::unique_ptr<CollabTest> collabTest_;
     std::unique_ptr<SimulatedAudio> simulated_;
 };
 

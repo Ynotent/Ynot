@@ -86,6 +86,12 @@ jobs:
           cmake --build build -j 4
           ctest --test-dir build --output-on-failure
           xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --smoke-test "$RUNNER_TEMP/smoke.ynot"
+          # Live collaboration between two Ynot sessions: direct, then through the relay.
+          xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --collab-test "$RUNNER_TEMP/collab-direct"
+          python3 tools/relay/ynot_relay.py --port 47920 & relay=$!
+          sleep 1
+          xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --collab-test "$RUNNER_TEMP/collab-relay" --relay 127.0.0.1:47920
+          kill $relay
 
   app-macos:
     timeout-minutes: 90
@@ -100,6 +106,7 @@ jobs:
           cmake --build build -j 3  # unbounded -j overloads the 3-core runner (timed out at 75 min)
           ctest --test-dir build --output-on-failure
           build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --smoke-test "$RUNNER_TEMP/smoke.ynot"
+          build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --collab-test "$RUNNER_TEMP/collab-direct"
           # The download must open on older Macs, not only on the runner's macOS 15.
           minos=$(otool -l build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot | awk '/minos/ {print $2; exit}')
           plistmin=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' build/app/YnotApp_artefacts/Release/Ynot.app/Contents/Info.plist || echo none)

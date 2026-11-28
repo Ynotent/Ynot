@@ -21,6 +21,7 @@ Session::Session(JucePluginHost& host) : host_(host) {
         juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
             .getChildFile("Ynot").getChildFile("midi-controls.json"));
     autosaveTimer_.startTimer(60 * 1000);  // writes only when there are unsaved changes
+    diskWatch_.startTimer(2000);
     midiControls_->onControl = [this](const MidiMapping& m, int v) { applyMidiControl(m, v); };
     midiControls_->onTransport = [this](TransportCommand c) { if (onTransportCommand) onTransportCommand(c); };
     midiControls_->onLearned = [this] { if (onChange) onChange(); };
@@ -130,6 +131,7 @@ void Session::open(const juce::File& dir) {
     media_ = std::make_unique<ynot::PackageMediaProvider>(dir_.getFullPathName().toStdString());
     rebuild();
     applyProjectRate();
+    rememberDiskState();
     if (hasRecoverableAutosave() && onAutosaveFound) onAutosaveFound();
 }
 
@@ -139,6 +141,128 @@ void Session::save() {
     ynot::saveProjectPackage(project_, dir_.getFullPathName().toStdString());
     modified_ = false;
     autosaveFile().deleteFile();  // nothing unsaved any more
+    rememberDiskState();
+}
+
+void Session::rememberDiskState() {
+    const auto f = dir_.getChildFile("project.json");
+    diskTime_ = f.getLastModificationTime();
+    diskSize_ = f.getSize();
+    diskChangePending_ = false;
+}
+
+void Session::checkDisk() {
+    if (!loaded_ || recording_.load()) return;
+    const auto f = dir_.getChildFile("project.json");
+    if (f.existsAsFile() && !diskChangePending_ && (f.getLastModificationTime() != diskTime_ || f.getSize() != diskSize_)) {
+        // Another device saved this song (through a synced folder).
+        bool differs = true;
+        try {
+            differs = ynot::projectToJson(ynot::loadProjectPackage(dir_.getFullPathName().toStdString())).dump() !=
+                      ynot::projectToJson(project_).dump();
+        } catch (...) {
+            return;  // still being written by the sync app: look again next time
+        }
+        if (!differs) {
+            rememberDiskState();
+        } else if (!modified_) {
+            reloadFromDisk();
+        } else {
+            diskChangePending_ = true;
+            if (onChangedOnDisk) onChangedOnDisk(true);
+        }
+    }
+    // Recordings that were still syncing when the song opened.
+    for (const auto& i : issues_)
+        if (i.message.find("not available on this device yet") != std::string::npos) {
+            int missing = 0;
+            for (const auto& m : project_.media) missing += dir_.getChildFile(m.fileName).existsAsFile() ? 0 : 1;
+            if (lastMissing_ >= 0 && missing < lastMissing_) rebuild();  // something new arrived
+            lastMissing_ = missing;
+            break;
+        }
+}
+
+void Session::reloadFromDisk() {
+    const auto pos = position_.load();
+    project_ = ynot::loadProjectPackage(dir_.getFullPathName().toStdString());
+    history_.clear();
+    modified_ = false;
+    rememberDiskState();
+    position_ = pos;
+    rebuild();
+    if (onChangedOnDisk) onChangedOnDisk(false);
+    if (onChange) onChange();
+}
+
+void Session::keepMineOverDisk() {
+    save();
+}
+
+juce::String Session::saveMineAsCopy() {
+    const auto copy = dir_.getParentDirectory().getNonexistentChildFile(dir_.getFileNameWithoutExtension() + " (my version)", ".ynot");
+    const auto mine = project_;
+    if (!dir_.copyDirectoryTo(copy)) return "Couldn't make the copy.";
+    ynot::saveProjectPackage(mine, copy.getFullPathName().toStdString());
+    reloadFromDisk();  // this song becomes the other person's version
+    return {};
+}
+
+juce::String Session::exportSongFile(const juce::File& file) {
+    if (!loaded_) return "Open a song first.";
+    save();
+    juce::ZipFile::Builder zip;
+    for (const auto& f : dir_.findChildFiles(juce::File::findFiles, true)) {
+        const auto rel = f.getRelativePathFrom(dir_).replaceCharacter('\\', '/');
+        if (rel.endsWith(".tmp") || rel == "project.autosave.json") continue;
+        zip.addFile(f, 6, rel);
+    }
+    file.deleteFile();
+    juce::FileOutputStream out(file);
+    if (!out.openedOk()) return "Couldn't write " + file.getFullPathName();
+    double progress = 0;
+    if (!zip.writeToStream(out, &progress)) return "Couldn't write the song file.";
+    return {};
+}
+
+juce::String Session::importSongFile(const juce::File& file, juce::File& openedDir) {
+    juce::ZipFile zip(file);
+    if (zip.getNumEntries() == 0 || zip.getIndexOfFileName("project.json") < 0)
+        return "\"" + file.getFileName() + "\" isn't a Ynot song file.";
+    // Only plain files inside the song folder (nothing like ../ or absolute paths).
+    for (int i = 0; i < zip.getNumEntries(); ++i) {
+        const auto name = zip.getEntry(i)->filename;
+        if (name.contains("..") || name.startsWithChar('/') || name.startsWithChar('\\') || name.contains(":"))
+            return "This song file looks damaged and wasn't opened.";
+    }
+    const auto dir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+                         .getChildFile("Ynot").getNonexistentChildFile(file.getFileNameWithoutExtension(), ".ynot");
+    dir.createDirectory();
+    const auto r = zip.uncompressTo(dir, false);
+    if (r.failed()) return "Couldn't unpack the song: " + r.getErrorMessage();
+    try {
+        open(dir);
+    } catch (const std::exception& e) {
+        return juce::String("Couldn't open the song: ") + e.what();
+    }
+    openedDir = dir;
+    return {};
+}
+
+void Session::openShared(const juce::File& dir, const ynot::Project& p) {
+    dir.createDirectory();
+    ynot::saveProjectPackage(p, dir.getFullPathName().toStdString());
+    open(dir);
+}
+
+void Session::applyRemoteProject(const ynot::Project& p, bool mixOnly) {
+    if (!loaded_) return;
+    project_ = p;
+    history_.clear();
+    modified_ = true;
+    if (mixOnly) pushMixToEngine();
+    else rebuild();
+    if (onChange) onChange();
 }
 
 void Session::autosaveNow() {

@@ -11,6 +11,7 @@
 #include "MixerView.h"
 #include "StepSequencerView.h"
 #include "SamplerView.h"
+#include "CollabSession.h"
 #include "Session.h"
 #include "Theme.h"
 #include "ynot/ui_layout.hpp"
@@ -99,6 +100,11 @@ private:
     void showAudioSettings();
     void toggleRecording();
     void togglePlay();
+    void shareSongFile();
+public:
+    void openFile(const juce::File& f);  // a .ynot song folder or a .ynotsong file
+    CollabSession& collab() { return *collab_; }
+private:
     void offerRecovery();
     void handleTransport(TransportCommand c);
     void addMidiControllerItems(juce::PopupMenu& m);
@@ -143,7 +149,7 @@ private:
         recordButton_{IconButton::Icon::Record};
     juce::TextButton clickButton_{"Click"};
     juce::TextButton countInButton_{"Count-in"}, monitorButton_{"Monitor"};
-    juce::TextButton quantizeButton_{"Quantize"}, punchButton_{"Punch"}, timeSigButton_{"4/4"}, rateButton_{"48 kHz"}, tempoButton_{"120 BPM"}, loopButton_{"Loop"}, mixerButton_{"Mixer"}, exportButton_{"Export"}, stepsButton_{"Steps"}, samplerButton_{"Sampler"}, aiButton_{"AI"};
+    juce::TextButton quantizeButton_{"Quantize"}, punchButton_{"Punch"}, timeSigButton_{"4/4"}, rateButton_{"48 kHz"}, tempoButton_{"120 BPM"}, loopButton_{"Loop"}, mixerButton_{"Mixer"}, exportButton_{"Export"}, stepsButton_{"Steps"}, samplerButton_{"Sampler"}, aiButton_{"AI"}, liveButton_{"Collaborate"};
     juce::TextButton addTrackButton_{"+ Track"};
     juce::TextButton undoButton_{"Undo"}, redoButton_{"Redo"}, keysButton_{"Keys"};
     // File/device actions: toolbar on larger screens, "More" menu on phones.
@@ -160,6 +166,7 @@ private:
     MixerView mixer_;
     StepSequencerView steps_;
     SamplerView sampler_;
+    std::unique_ptr<CollabSession> collab_;
     // On-screen keyboard: plays armed instrument tracks exactly like a MIDI controller.
     // While it's open, the computer keyboard plays notes too ("musical typing").
     class TypingKeyboard : public juce::MidiKeyboardComponent {

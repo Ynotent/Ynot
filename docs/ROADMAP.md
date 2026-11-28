@@ -278,7 +278,15 @@ Done so far (built and tested on the Linux dev host only):
 - **New built-ins:** Ynot EQ (HP/LP, shelves, two peaks), Ynot Compressor, Ynot Limiter
   (look-ahead, 4x sinc true-peak detection, delay-compensated); master effects chain;
   BS.1770 loudness meter (integrated, short-term, LRA, true peak).
-- Verified for all of the above: core unit tests (136) and app smoke tests on Linux, plus
+- **Sharing and collaboration (docs/COLLABORATION.md):** .ynotsong song files (everything in
+  one file; unpacking refuses unsafe paths); live sessions between Ynot apps: direct (same
+  network with discovery, or anywhere over Tailscale), or through the new relay
+  (tools/relay/ynot_relay.py, room codes); edits become operations (Replica::commitDocument)
+  so simultaneous edits converge; recordings transfer as hash-checked files; presence list;
+  remote changes wait while recording. Shared folders: another device's saved version reloads,
+  or the user chooses Keep both / Use theirs / Keep mine; late-syncing recordings picked up.
+  CI runs a two-session live test directly and through the relay.
+- Verified for all of the above: core unit tests (137) and app smoke tests on Linux, plus
   UI checks on a virtual display. Not yet verified by ear or on real interfaces: the drum
   sounds, Ynot Tune on real vocals, a real MPK25, the sampler and AI on real recordings, M4A/MP3 encoding on real Macs/PCs, multi-channel
   interfaces, and buffer/rate changes on hardware.
@@ -383,6 +391,8 @@ Still to do:
   - Handoff tests with all three other platforms.
 
 ### M6: Real-time collaboration
+- Done: live sessions (direct/Tailscale or relay with room codes), presence, remote changes held
+  while recording. Not yet: hosted relay with TLS and accounts, permissions, soft-locks.
 - Relay fan-out, presence, soft-locks during recording, permissions.
 - **Gate:** a live session with four collaborators, one on each platform, for 30 minutes under
   packet loss and reconnects. All replicas end byte-identical.
