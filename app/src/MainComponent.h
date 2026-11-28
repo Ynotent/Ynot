@@ -104,6 +104,9 @@ private:
     void toggleRecording();
     void togglePlay();
     void shareSongFile();
+    void shareSongFileNow();
+    void confirmSunoSharing(const juce::String& action, std::function<void()> proceed);
+    void openCollaborate();
 public:
     void showTutorial();
 private:

@@ -33,6 +33,7 @@ SunoSettings SunoSettings::load() {
 void SunoSettings::save() const {
     settingsDir().createDirectory();
     settingsFile().replaceWithText("folder=" + folder.getFullPathName() + "\npaid=" + (paidPlan ? "1" : "0") + "\n");
+    ynot::makeOwnerOnly(settingsFile().getFullPathName().toStdString());
 }
 
 juce::File SunoSettings::defaultFolder() {
@@ -55,6 +56,7 @@ void markSunoFilesKnown(const std::vector<ynot::LibraryFile>& files) {
     for (const auto& k : known) lines.add(k);
     settingsDir().createDirectory();
     knownFile().replaceWithText(lines.joinIntoString("\n"));
+    ynot::makeOwnerOnly(knownFile().getFullPathName().toStdString());  // it lists your song names
 }
 
 int unzipNewArchives(const juce::File& folder) {
@@ -193,6 +195,13 @@ void SunoFolderPanel::chooseFolder() {
     chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                           [this, alive](const juce::FileChooser& fc) {
                               if (alive.expired() || !fc.getResult().isDirectory()) return;
+                              const auto home = juce::File::getSpecialLocation(juce::File::userHomeDirectory);
+                              if (fc.getResult() == home || !fc.getResult().isAChildOf(home)) {
+                                  status_.setText("Choose a folder inside your home folder (for example Music/Suno Downloads), "
+                                                  "so it can be kept private to your account.",
+                                                  juce::dontSendNotification);
+                                  return;
+                              }
                               settings_.folder = fc.getResult();
                               settings_.save();
                               rescan();
@@ -205,8 +214,11 @@ void SunoFolderPanel::rescan() {
         settings_.folder.createDirectory();
         settings_.save();
     }
-    folderLabel_.setText("Suno folder: " + settings_.folder.getFullPathName(), juce::dontSendNotification);
+    folderLabel_.setText("Suno folder: " + settings_.folder.getFullPathName() + "  (private to your account)",
+                         juce::dontSendNotification);
     unzipNewArchives(settings_.folder);
+    // Other accounts on this computer can't open the folder or what's downloaded into it.
+    ynot::makeOwnerOnly(settings_.folder.getFullPathName().toStdString());
     const auto known = sunoKnownFiles();
     const auto selectedPath = selected() ? selected()->path : std::string();
     files_ = ynot::scanLibraryFolder(settings_.folder.getFullPathName().toStdString());

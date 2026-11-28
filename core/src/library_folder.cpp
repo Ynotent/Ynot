@@ -130,4 +130,41 @@ SampleCredit aiServiceCredit(const std::string& service, const std::string& medi
     return c;
 }
 
+int aiServiceMediaCount(const Project& p, const std::string& service) {
+    int n = 0;
+    const auto tag = service + " (AI-generated)";
+    for (const auto& c : p.credits)
+        if (c.artist == tag && p.findMedia(c.mediaId)) ++n;
+    return n;
+}
+
+bool makeOwnerOnly(const std::string& path) {
+#ifdef _WIN32
+    (void)path;
+    return true;
+#else
+    std::error_code ec;
+    if (!fs::exists(path, ec)) return false;
+    const auto dirPerms = fs::perms::owner_all;
+    const auto filePerms = fs::perms::owner_read | fs::perms::owner_write;
+    bool ok = true;
+    auto apply = [&](const fs::path& p, bool dir) {
+        fs::permissions(p, dir ? dirPerms : filePerms, fs::perm_options::replace, ec);
+        ok = ok && !ec;
+    };
+    if (!fs::is_directory(path, ec)) {
+        apply(path, false);
+        return ok;
+    }
+    apply(path, true);
+    fs::recursive_directory_iterator it(path, fs::directory_options::skip_permission_denied, ec), end;
+    for (; !ec && it != end; it.increment(ec)) {
+        if (it->is_symlink(ec)) continue;  // never follow links out of the folder
+        if (it->is_directory(ec)) apply(it->path(), true);
+        else if (it->is_regular_file(ec)) apply(it->path(), false);
+    }
+    return ok;
+#endif
+}
+
 }  // namespace ynot

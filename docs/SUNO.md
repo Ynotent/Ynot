@@ -18,6 +18,10 @@ your account at risk). Instead Ynot watches the folder your Suno downloads go in
   *Add to Sampler* (chop it onto pads).
 
 ## Rights (Sample Clearance)
+Your Suno folder stays private: Ynot never uploads it, and it locks the folder to your computer
+account (other accounts on the Mac can't open it). Sharing a song or collaborating live sends that
+song's audio to the people you share with, so Ynot asks first when a song contains Suno files.
+
 Every Suno import is logged in **File > Sample Clearance**:
 - **Paid plan:** marked *Cleared*. Paid Suno plans allow releasing songs commercially. Recent
   terms tie this to songs made while you were subscribed and downloaded from Suno, so keep

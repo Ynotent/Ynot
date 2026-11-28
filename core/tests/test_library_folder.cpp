@@ -69,3 +69,20 @@ TEST("library folder: AI-service credits start not cleared, with a note to check
     CHECK(!needsClearance(paid.status));
     CHECK(paid.notes.find("proof") != std::string::npos);
 }
+
+TEST("library folder: the Suno folder is locked to this account; Suno audio in a song is counted") {
+    const fs::path dir = th::tempDir("private");
+    writeFile(dir / "stems" / "a.wav", 10);
+    CHECK(makeOwnerOnly(dir.string()));
+#ifndef _WIN32
+    using P = fs::perms;
+    CHECK((fs::status(dir).permissions() & (P::group_all | P::others_all)) == P::none);
+    CHECK((fs::status(dir / "stems" / "a.wav").permissions() & (P::group_all | P::others_all)) == P::none);
+    CHECK((fs::status(dir / "stems" / "a.wav").permissions() & P::owner_read) != P::none);
+#endif
+    Project p;
+    p.media.push_back({"m1", "", "a.wav", 48000, 2, 10, "import"});
+    p.media.push_back({"m2", "", "b.wav", 48000, 2, 10, "import"});
+    setCredit(p, aiServiceCredit("Suno", "m1", "a.wav", true));
+    CHECK_EQ(aiServiceMediaCount(p, "Suno"), 1);
+}

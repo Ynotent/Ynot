@@ -74,7 +74,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     collab_->onStatusChanged = [this] { refresh(); };
     liveButton_.setTooltip("Work on this song live with other people, here or anywhere");
     liveButton_.setColour(juce::TextButton::buttonOnColourId, theme_.secondary.darker(0.3f));
-    liveButton_.onClick = [this] { CollabPanel::show(session_, *collab_, theme_); };
+    liveButton_.onClick = [this] { openCollaborate(); };
     addChildComponent(steps_);
     addChildComponent(sampler_);
     addChildComponent(pianoRoll_);
@@ -890,7 +890,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             }
             m.addSeparator();
             add("Collaborate Live...", {}, hasSong || true, collab_ && collab_->active(),
-                [this] { CollabPanel::show(session_, *collab_, theme_); });
+                [this] { openCollaborate(); });
             add("Send Song as a File (.ynotsong)...", {}, hasSong, false, [this] { shareSongFile(); });
             add("Suno Folder (your Suno downloads)...", {}, true, false, [this] {
                 SunoFolderPanel::show(session_, theme_, [this](const std::string& id) { openSampler(id); });
@@ -1129,12 +1129,37 @@ void MainComponent::showTutorial() {
          "Send the whole song as one file (File > Send Song as a File), or work on it live with someone, here or "
          "in another city: click Collaborate.\n\nThat's it! Help > Keyboard Shortcuts lists every shortcut; " +
              cmd + "+Z undoes almost anything.",
-         "Open Collaborate", run([](MainComponent& m) { CollabPanel::show(m.session_, *m.collab_, m.theme_); })},
+         "Open Collaborate", run([](MainComponent& m) { m.openCollaborate(); })},
     };
     TutorialPanel::show(theme_, std::move(steps));
 }
 
+void MainComponent::confirmSunoSharing(const juce::String& action, std::function<void()> proceed) {
+    const int n = session_.hasProject() ? ynot::aiServiceMediaCount(session_.project(), "Suno") : 0;
+    if (n == 0 || (collab_ && collab_->active())) {  // nothing from Suno, or already agreed for this session
+        proceed();
+        return;
+    }
+    juce::AlertWindow::showOkCancelBox(
+        juce::MessageBoxIconType::QuestionIcon, "This song has your Suno audio",
+        "This song uses " + juce::String(n) + " file(s) from your Suno folder. " + action +
+            " sends the song's audio, Suno files included, to the people you share with.\n\n"
+            "Ynot never uploads your Suno folder on its own: it stays on this computer, private to your account. "
+            "To share without them, delete or mute those tracks first, or work on a copy (File > Save As).",
+        "Continue", "Cancel", nullptr,
+        juce::ModalCallbackFunction::create([proceed](int r) { if (r == 1) proceed(); }));
+}
+
+void MainComponent::openCollaborate() {
+    confirmSunoSharing("Collaborating live", [this] { CollabPanel::show(session_, *collab_, theme_); });
+}
+
 void MainComponent::shareSongFile() {
+    if (!session_.hasProject()) return;
+    confirmSunoSharing("Sending the song as a file", [this] { shareSongFileNow(); });
+}
+
+void MainComponent::shareSongFileNow() {
     if (!session_.hasProject()) return;
     chooser_ = std::make_unique<juce::FileChooser>(
         "Save the song as one file to send (AirDrop, email, messages, a USB stick...)",

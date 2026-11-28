@@ -51,4 +51,12 @@ private:
 SampleCredit aiServiceCredit(const std::string& service, const std::string& mediaId, const std::string& fileName,
                              bool paidPlan = false);
 
+// How many of the song's recordings came from an AI service (credits from aiServiceCredit),
+// so sharing and live collaboration can warn before sending them to anyone.
+int aiServiceMediaCount(const Project& p, const std::string& service);
+
+// Locks a folder (and everything in it) to this computer account: owner-only access on
+// macOS/Linux (rwx------ folders, rw------- files). Windows user folders are already private.
+bool makeOwnerOnly(const std::string& path);
+
 }  // namespace ynot
