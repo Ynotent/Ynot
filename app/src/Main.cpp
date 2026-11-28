@@ -1331,6 +1331,13 @@ public:
                 for (auto& t : p.tracks)
                     if (t.kind != ynot::TrackKind::Bus && t.id != rev) ynot::setSend(p, t.id, rev, -12);
             });
+        if (args.contains("--show-pianoroll") && session_->hasProject())  // UI checks
+            if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent()))
+                for (const auto& t : session_->project().tracks)
+                    if (t.name == "Keys" && !t.midiClips.empty()) {
+                        mc->openPianoRoll(t.id, t.midiClips[0].id);
+                        break;
+                    }
         if (args.contains("--show-mixer"))
             if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) mc->showPanel("mixer");
         if (args.contains("--show-chords") && session_->hasProject()) {  // UI checks: detected chords on the ruler

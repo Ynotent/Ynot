@@ -11,6 +11,7 @@
 #include "MixerView.h"
 #include "StepSequencerView.h"
 #include "SamplerView.h"
+#include "PianoRollView.h"
 #include "CollabSession.h"
 #include "Session.h"
 #include "Theme.h"
@@ -105,7 +106,8 @@ public:
     void showTutorial();
 private:
 public:
-    void openFile(const juce::File& f);  // a .ynot song folder or a .ynotsong file
+    void openFile(const juce::File& f);
+    void openPianoRoll(const std::string& trackId, const std::string& clipId);  // a .ynot song folder or a .ynotsong file
     CollabSession& collab() { return *collab_; }
 private:
     void offerRecovery();
@@ -131,6 +133,7 @@ public:
     void showPanel(const juce::String& which) { if (which == "sampler") toggleSampler(); if (which == "mixer") toggleMixer(); }
 private:
     void toggleSampler();
+    void togglePianoRoll();
     void openSampler(const std::string& trackId);
     void newSamplerTrack();
     void addAiItems(juce::PopupMenu& m);
@@ -169,6 +172,7 @@ private:
     MixerView mixer_;
     StepSequencerView steps_;
     SamplerView sampler_;
+    PianoRollView pianoRoll_;
     std::unique_ptr<CollabSession> collab_;
     // On-screen keyboard: plays armed instrument tracks exactly like a MIDI controller.
     // While it's open, the computer keyboard plays notes too ("musical typing").

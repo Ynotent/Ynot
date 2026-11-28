@@ -20,6 +20,7 @@ set(YNOT_APP_SOURCES
     src/CollabPanel.cpp
     src/HelpPanel.cpp
     src/TutorialPanel.cpp
+    src/PianoRollView.cpp
     src/MidiClock.cpp
     src/MainComponent.cpp
     src/ArrangeView.cpp

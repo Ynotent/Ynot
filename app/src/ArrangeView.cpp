@@ -570,17 +570,27 @@ public:
     }
 
     void mouseDoubleClick(const juce::MouseEvent& e) override {
+        // Like Logic: double-click a MIDI region to edit its notes (drum patterns open in the
+        // step sequencer); double-click empty space on an instrument track for a new region.
         if (auto hit = clipAt(e.position)) {
-            // Drum patterns open in the step sequencer; other clips split at the click.
-            if (!hit->audio && owner_.onOpenPattern)
-                if (const auto* t = owner_.session_.project().findTrack(hit->trackId))
-                    for (const auto& c : t->midiClips)
-                        if (c.id == hit->clipId && c.steps) {
-                            owner_.onOpenPattern(hit->trackId, hit->clipId);
-                            return;
-                        }
-            const int64_t at = ynot::snapTick(owner_.xToTick(e.x), owner_.gridTicks());
-            owner_.session_.edit([&](ynot::Project& p) { ynot::splitClip(p, hit->trackId, hit->clipId, at); });
+            if (hit->audio) return;
+            if (const auto* t = owner_.session_.project().findTrack(hit->trackId))
+                for (const auto& c : t->midiClips)
+                    if (c.id == hit->clipId) {
+                        if (c.steps && owner_.onOpenPattern) owner_.onOpenPattern(hit->trackId, hit->clipId);
+                        else if (owner_.onOpenPianoRoll) owner_.onOpenPianoRoll(hit->trackId, hit->clipId);
+                        return;
+                    }
+            return;
+        }
+        if (auto row = laneAt(e.position); row && row->track->kind == ynot::TrackKind::Instrument) {
+            const int64_t bar = owner_.session_.project().barTicks();
+            const int64_t at = std::max<int64_t>(0, owner_.xToTick(e.x) / bar * bar);
+            const std::string tid = row->track->id, cid = ynot::newId();
+            owner_.session_.edit([&](ynot::Project& p) {
+                if (auto* t = p.findTrack(tid)) t->midiClips.push_back({cid, at, bar, {}, std::nullopt, {}});
+            });
+            if (owner_.onOpenPianoRoll) owner_.onOpenPianoRoll(tid, cid);
         }
     }
 

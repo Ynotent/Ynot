@@ -50,6 +50,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
       mixer_(session, theme_),
       steps_(session, theme_),
       sampler_(session, theme_),
+      pianoRoll_(session, theme_),
       keyboard_(session.keyboardState(), juce::KeyboardComponentBase::horizontalKeyboard) {
     theme_.apply(lnf_);
     setLookAndFeel(&lnf_);
@@ -75,7 +76,9 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     liveButton_.onClick = [this] { CollabPanel::show(session_, *collab_, theme_); };
     addChildComponent(steps_);
     addChildComponent(sampler_);
-    samplerButton_.setTooltip("Ynot Sampler: chop a sample onto pads (P)");
+    addChildComponent(pianoRoll_);
+    arrange_.onOpenPianoRoll = [this](const std::string& t, const std::string& c) { openPianoRoll(t, c); };
+    samplerButton_.setTooltip("Ynot Sampler: chop a sample onto pads (Shift+P)");
     samplerButton_.onClick = [this] { toggleSampler(); };
     sampler_.onRequestNewSampler = [this] { newSamplerTrack(); };
     sampler_.onRequestPacks = [this] {
@@ -346,12 +349,13 @@ void MainComponent::layoutDesktop() {
         keyboard_.setBounds(r.removeFromBottom(90));
         r.removeFromBottom(8);
     }
-    juce::Component* panel = mixer_.isVisible()     ? static_cast<juce::Component*>(&mixer_)
-                             : steps_.isVisible()   ? static_cast<juce::Component*>(&steps_)
-                             : sampler_.isVisible() ? static_cast<juce::Component*>(&sampler_)
-                                                    : nullptr;
+    juce::Component* panel = mixer_.isVisible()       ? static_cast<juce::Component*>(&mixer_)
+                             : steps_.isVisible()     ? static_cast<juce::Component*>(&steps_)
+                             : sampler_.isVisible()   ? static_cast<juce::Component*>(&sampler_)
+                             : pianoRoll_.isVisible() ? static_cast<juce::Component*>(&pianoRoll_)
+                                                      : nullptr;
     if (panel) {
-        const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : 340;
+        const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : panel == &pianoRoll_ ? 420 : 340;
         panel->setBounds(r.removeFromBottom(std::min(want, r.getHeight() / 2)));
         r.removeFromBottom(8);
     }
@@ -454,13 +458,14 @@ void MainComponent::resized() {
     }
     // Bottom panel (mixer or step sequencer): docks under the arrangement when there's room,
     // otherwise (phones) takes over the view.
-    juce::Component* panel = mixer_.isVisible()     ? static_cast<juce::Component*>(&mixer_)
-                             : steps_.isVisible()   ? static_cast<juce::Component*>(&steps_)
-                             : sampler_.isVisible() ? static_cast<juce::Component*>(&sampler_)
-                                                    : nullptr;
+    juce::Component* panel = mixer_.isVisible()       ? static_cast<juce::Component*>(&mixer_)
+                             : steps_.isVisible()     ? static_cast<juce::Component*>(&steps_)
+                             : sampler_.isVisible()   ? static_cast<juce::Component*>(&sampler_)
+                             : pianoRoll_.isVisible() ? static_cast<juce::Component*>(&pianoRoll_)
+                                                      : nullptr;
     if (panel) {
         if (r.getHeight() >= 620 && !compact()) {
-            const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : 340;
+            const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : panel == &pianoRoll_ ? 420 : 340;
             panel->setBounds(r.removeFromBottom(std::min(want, r.getHeight() / 2)));
             r.removeFromBottom(8);
         } else {
@@ -510,7 +515,8 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         return toggleMixer(), true;
     if (!key.getModifiers().isAnyModifierKeyDown() && (key.getTextCharacter() == 'b' || key.getTextCharacter() == 'B'))
         return toggleSteps(), true;
-    if (!key.getModifiers().isAnyModifierKeyDown() && (key.getTextCharacter() == 'p' || key.getTextCharacter() == 'P'))
+    if (!key.getModifiers().isAnyModifierKeyDown() && key.getTextCharacter() == 'p') return togglePianoRoll(), true;
+    if (key.getModifiers().isShiftDown() && !key.getModifiers().isCommandDown() && key.getTextCharacter() == 'P')
         return toggleSampler(), true;
     if (!key.getModifiers().isAnyModifierKeyDown() && (key.getTextCharacter() == 'l' || key.getTextCharacter() == 'L')) {
         session_.setLoopEnabled(!session_.loopEnabled());
@@ -606,6 +612,7 @@ void MainComponent::refresh() {
     mixer_.refresh();
     if (steps_.isVisible()) steps_.refresh();
     if (sampler_.isVisible()) sampler_.refresh();
+    if (pianoRoll_.isVisible()) pianoRoll_.refresh();
     if (session_.hasProject())
         timeSigButton_.setButtonText(juce::String(session_.project().timeSigNumerator) + "/" +
                                      juce::String(session_.project().timeSigDenominator));
@@ -910,7 +917,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
         case 5: {  // View
             add("Mixer", "X", true, mixer_.isVisible(), [this] { toggleMixer(); });
             add("Step Sequencer", "B", true, steps_.isVisible(), [this] { toggleSteps(); });
-            add("Sampler", "P", true, sampler_.isVisible(), [this] { toggleSampler(); });
+            add("Piano Roll", "P", true, pianoRoll_.isVisible(), [this] { togglePianoRoll(); });
+            add("Sampler", "Shift+P", true, sampler_.isVisible(), [this] { toggleSampler(); });
             add("On-screen Keyboard", {}, true, keyboard_.isVisible(), [this] { showKeyboard(!keyboard_.isVisible()); });
             add("Inspector", "I", true, inspectorVisible_, [this] {
                 inspectorVisible_ = !inspectorVisible_;
@@ -1234,6 +1242,7 @@ void MainComponent::addTimeSignatureItems(juce::PopupMenu& m) {
 }
 
 void MainComponent::toggleMixer() {
+    pianoRoll_.setVisible(false);
     steps_.setVisible(false);
     sampler_.setVisible(false);
     mixer_.setVisible(!mixer_.isVisible());
@@ -1242,6 +1251,7 @@ void MainComponent::toggleMixer() {
 }
 
 void MainComponent::toggleSteps() {
+    pianoRoll_.setVisible(false);
     mixer_.setVisible(false);
     sampler_.setVisible(false);
     steps_.setVisible(!steps_.isVisible());
@@ -1250,7 +1260,35 @@ void MainComponent::toggleSteps() {
     refresh();
 }
 
+void MainComponent::togglePianoRoll() {
+    // The selected MIDI region, if any (like Logic's P).
+    const auto tid = arrange_.selectedTrackId(), cid = arrange_.selectedClipId();
+    if (!pianoRoll_.isVisible() && !cid.empty() && arrange_.selectedIsMidi()) {
+        openPianoRoll(tid, cid);
+        return;
+    }
+    mixer_.setVisible(false);
+    steps_.setVisible(false);
+    sampler_.setVisible(false);
+    pianoRoll_.setVisible(!pianoRoll_.isVisible());
+    if (!pianoRoll_.isVisible()) session_.setAuditionTrack({});
+    resized();
+    refresh();
+}
+
+void MainComponent::openPianoRoll(const std::string& trackId, const std::string& clipId) {
+    mixer_.setVisible(false);
+    steps_.setVisible(false);
+    sampler_.setVisible(false);
+    pianoRoll_.open(trackId, clipId);
+    pianoRoll_.setVisible(true);
+    resized();
+    refresh();
+    pianoRoll_.grabKeyboardFocus();
+}
+
 void MainComponent::toggleSampler() {
+    pianoRoll_.setVisible(false);
     mixer_.setVisible(false);
     steps_.setVisible(false);
     if (!sampler_.isVisible()) {
@@ -1264,6 +1302,7 @@ void MainComponent::toggleSampler() {
 }
 
 void MainComponent::openSampler(const std::string& trackId) {
+    pianoRoll_.setVisible(false);
     mixer_.setVisible(false);
     steps_.setVisible(false);
     sampler_.open(trackId);
@@ -1320,6 +1359,7 @@ void MainComponent::addAiItems(juce::PopupMenu& m) {
 }
 
 void MainComponent::openPattern(const std::string& trackId, const std::string& clipId) {
+    pianoRoll_.setVisible(false);
     mixer_.setVisible(false);
     sampler_.setVisible(false);
     steps_.open(trackId, clipId);
