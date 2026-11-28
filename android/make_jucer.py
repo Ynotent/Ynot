@@ -31,7 +31,7 @@ p = ET.Element("JUCERPROJECT", id="YNOTAN", name="Ynot", projectType="guiapp", v
                # sources too (they include module headers directly, not a JuceHeader.h).
                defines=" ".join(["JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1", "JUCE_WEB_BROWSER=0", "JUCE_USE_CURL=0",
                                  "JUCE_USE_MP3AUDIOFORMAT=1", "JUCE_PLUGINHOST_VST3=0", "JUCE_PLUGINHOST_AU=0",
-                                 "JUCE_USE_ANDROID_OBOE=1", "JUCE_DISPLAY_SPLASH_SCREEN=0"]))
+                                 "JUCE_USE_ANDROID_OBOE=1"]))
 main = ET.SubElement(p, "MAINGROUP", id="MAIN", name="Ynot")
 n = 0
 def add(group, path, compile=True, resource=False):
@@ -67,7 +67,7 @@ a = ET.SubElement(ex, "ANDROIDSTUDIO", targetFolder="Builds/Android", androidMin
                   headerPath=hdr)
 cfgs = ET.SubElement(a, "CONFIGURATIONS")
 for debug, name in (("1", "Debug"), ("0", "Release")):
-    ET.SubElement(cfgs, "CONFIGURATION", isDebug=debug, name=name, architectures="arm64-v8a x86_64",
+    ET.SubElement(cfgs, "CONFIGURATION", isDebug=debug, name=name, androidArchitectures="arm64-v8a x86_64",
                   optimisation="3" if debug == "0" else "1", headerPath=hdr)
 paths = ET.SubElement(a, "MODULEPATHS")
 for m in modules:

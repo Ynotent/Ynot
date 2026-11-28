@@ -98,8 +98,12 @@ jobs:
           version=$(sed -n 's/^project(Ynot VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           python3 android/make_jucer.py "$JUCE_DIR" "$version"
           xvfb-run -a "$PROJUCER" --resave android/Ynot.jucer
+          # A debug signing key (Android only installs signed apps; release keys come later).
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
           cd android/Builds/Android
-          ls
           if [ -f gradlew ]; then chmod +x gradlew; ./gradlew --no-daemon assembleDebug; else gradle --no-daemon assembleDebug; fi
           apk=$(find . -name "*.apk" | head -1)
           echo "APK: $apk"
