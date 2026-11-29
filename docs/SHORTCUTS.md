@@ -249,8 +249,17 @@ Reverse, Change Tempo..., Normalize, Fades, Audio Editor, Bounce in Place, and S
 ## Mood light
 The **Mood** button (toolbar) turns on colour and light that move with your music; the arrow
 next to it (or View > Mood Light) chooses:
+- Visual: Glow (soft wash) or a 3D scene with neon glow (Aurora Particles, Silk Ribbons, Neon
+  Tunnel, Hyperspace, Halo, Neon Horizon) following the live music: spectrum, bass and beats.
 - Motion: **Follow the beat** (a flash on every beat, strongest on the downbeat, colours change
   each bar, brighter when the music is louder) or **Steady** (slow drifting colours).
-- Colours: Chill, Warm, Club, Sunset, Ocean, Forest, Neon.
+- Colours: Chill, Warm, Club, Sunset, Ocean, Forest, Neon, Ultraviolet (blacklight).
 - Show: **Behind the tracks** (the light glows through the track lanes) or **Full screen** on
   its own (Space plays/stops, Esc or double-click comes back).
+
+## Visualizer Studio (File > Export Visualizer Video, AI menu, or the Mood menu)
+Pick a template (Aurora Night, Ultraviolet, Silk Dream, Trap Tunnel, Hyperdrive, Pop Halo, Neon
+Horizon, Club Strobe, Sunset Drive), the sync (Beat, Bass, Energy, Bars), the scene, the format
+(16:9, 9:16, 1:1, 4K) and the length; Play preview hears the song with it; Export Video makes an
+MP4 (or HEVC / ProRes). The visuals are made on your computer by Ynot's own code: no watermark,
+no stock footage, so the video is yours to use commercially (your music's rights still apply).

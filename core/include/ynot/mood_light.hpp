@@ -10,7 +10,7 @@
 
 namespace ynot {
 
-enum class MoodStyle { Chill, Warm, Club, Sunset, Ocean, Forest, Neon };
+enum class MoodStyle { Chill, Warm, Club, Sunset, Ocean, Forest, Neon, Ultraviolet };
 enum class MoodMotion {
     Beat,    // pulses on every beat (stronger on the downbeat), colours change each bar
     Steady,  // slow drifting colours, ignores the beat

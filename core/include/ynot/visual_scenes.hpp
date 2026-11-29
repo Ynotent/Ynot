@@ -1,6 +1,6 @@
 // Visualizer scenes and templates (Visualizer Studio, the Mood light): full-frame generative
-// visuals (particles, silk ribbons, a tunnel, hyperspace, a halo, liquid waves) driven by the
-// music. Everything is made on this device by Ynot's own code: no stock footage, no third-party
+// 3D visuals with neon glow (particles on field lines, silk ribbons, a tunnel, hyperspace, a
+// halo of bars, a neon horizon) driven by the music. Everything is made on this device by Ynot's own code: no stock footage, no third-party
 // imagery, no watermark, so a video you export is yours to use commercially.
 //
 // The "sync" turns the music's features into motion: how fast things flow, when they pulse,
@@ -16,7 +16,7 @@
 
 namespace ynot {
 
-enum class VisualScene { Particles, Ribbons, Tunnel, Hyperspace, Halo, Waves };
+enum class VisualScene { Particles, Ribbons, Tunnel, Hyperspace, Halo, Horizon };
 inline constexpr int kVisualSceneCount = 6;
 const char* visualSceneName(VisualScene s);
 

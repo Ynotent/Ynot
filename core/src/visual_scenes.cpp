@@ -10,12 +10,12 @@ namespace ynot {
 
 const char* visualSceneName(VisualScene s) {
     switch (s) {
-        case VisualScene::Particles: return "Aurora Particles";
-        case VisualScene::Ribbons: return "Silk Ribbons";
-        case VisualScene::Tunnel: return "Tunnel";
-        case VisualScene::Hyperspace: return "Hyperspace";
-        case VisualScene::Halo: return "Halo";
-        case VisualScene::Waves: return "Liquid Waves";
+        case VisualScene::Particles: return "Aurora Particles 3D";
+        case VisualScene::Ribbons: return "Silk Ribbons 3D";
+        case VisualScene::Tunnel: return "Neon Tunnel 3D";
+        case VisualScene::Hyperspace: return "Hyperspace 3D";
+        case VisualScene::Halo: return "Halo 3D";
+        case VisualScene::Horizon: return "Neon Horizon 3D";
     }
     return "Aurora Particles";
 }
@@ -96,14 +96,16 @@ const std::vector<VisualTemplate>& visualTemplates() {
          VisualSync::Energy, {0x2bd9a8, 0x5b8cff, 0xb16cff}, "cinematic"},
         {"silk", "Silk Dream", "Soft ribbons of light weaving with the melody. R&B, ballads, ambient.", VisualScene::Ribbons,
          VisualSync::Energy, {0xff7ab6, 0xffc3a0, 0x8a7dff}, "rnb"},
-        {"tunnel", "Trap Tunnel", "Rushing rings that hit on every beat. Trap, drill, EDM.", VisualScene::Tunnel,
-         VisualSync::Beat, {0xff2e63, 0x08d9d6, 0x6c5ce7}, "trap"},
+        {"tunnel", "Trap Tunnel", "Neon rings rushing at you, hitting on every beat. Trap, drill, EDM.", VisualScene::Tunnel,
+         VisualSync::Beat, {0xff2e63, 0x08d9d6, 0x9d00ff}, "trap"},
         {"hyper", "Hyperdrive", "Stars streaking faster as the track builds. Drops and builds.", VisualScene::Hyperspace,
          VisualSync::Energy, {0xffffff, 0x7fdbff, 0xff6ec7}, "edm"},
         {"halo", "Pop Halo", "A glowing spectrum ring that swells with the bass. Pop, dance.", VisualScene::Halo,
          VisualSync::Bass, {0xffd166, 0xef476f, 0x118ab2}, "pop"},
-        {"waves", "Lo-Fi Waves", "Layered liquid waves, calm and warm. Lo-fi, chill, jazz.", VisualScene::Waves,
-         VisualSync::Bars, {0xf4a261, 0xe76f51, 0x2a9d8f}, "lofi"},
+        {"horizon", "Neon Horizon", "A neon grid landscape racing toward a striped sun. Synthwave, EDM, trap.", VisualScene::Horizon,
+         VisualSync::Bars, {0xff2bd6, 0x7b2cff, 0x00e5ff}, "edm"},
+        {"ultraviolet", "Ultraviolet", "Blacklight purple and fluorescent neon on field lines, hitting on the beat.", VisualScene::Particles,
+         VisualSync::Beat, {0x9d00ff, 0xff00c8, 0x39ff14}, "edm"},
         {"club", "Club Strobe", "Particles that flash on the beat in neon. House, techno.", VisualScene::Particles,
          VisualSync::Beat, {0xff00e0, 0x00f0ff, 0x7a00ff}, "edm"},
         {"sunset", "Sunset Drive", "Warm ribbons turning colour every bar. Synthwave, R&B.", VisualScene::Ribbons,

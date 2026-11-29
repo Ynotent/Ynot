@@ -19,6 +19,8 @@ const std::array<MoodRgb, 4>& palette(MoodStyle s) {
     static const std::array<MoodRgb, 4> ocean{hex(0x0077b6), hex(0x00b4d8), hex(0x90e0ef), hex(0x023e8a)};
     static const std::array<MoodRgb, 4> forest{hex(0x2d6a4f), hex(0x95d5b2), hex(0xb7e4c7), hex(0x40916c)};
     static const std::array<MoodRgb, 4> neon{hex(0x39ff14), hex(0xff073a), hex(0xfffb00), hex(0x0ff0fc)};
+    // Blacklight: deep violet with fluorescent pink, UV blue and glow-green accents.
+    static const std::array<MoodRgb, 4> uv{hex(0x9d00ff), hex(0xff00c8), hex(0x3d5afe), hex(0x39ff14)};
     switch (s) {
         case MoodStyle::Chill: return chill;
         case MoodStyle::Warm: return warm;
@@ -27,6 +29,7 @@ const std::array<MoodRgb, 4>& palette(MoodStyle s) {
         case MoodStyle::Ocean: return ocean;
         case MoodStyle::Forest: return forest;
         case MoodStyle::Neon: return neon;
+        case MoodStyle::Ultraviolet: return uv;
     }
     return chill;
 }
@@ -40,7 +43,8 @@ const std::vector<std::pair<MoodStyle, std::string>>& moodStyles() {
     static const std::vector<std::pair<MoodStyle, std::string>> v = {
         {MoodStyle::Chill, "Chill (blue and violet)"}, {MoodStyle::Warm, "Warm (orange and red)"},
         {MoodStyle::Club, "Club (neon pink and cyan)"}, {MoodStyle::Sunset, "Sunset"},
-        {MoodStyle::Ocean, "Ocean"}, {MoodStyle::Forest, "Forest"}, {MoodStyle::Neon, "Neon (bright, high energy)"}};
+        {MoodStyle::Ocean, "Ocean"}, {MoodStyle::Forest, "Forest"}, {MoodStyle::Neon, "Neon (bright, high energy)"},
+        {MoodStyle::Ultraviolet, "Ultraviolet (blacklight and fluorescent neon)"}};
     return v;
 }
 
@@ -53,6 +57,7 @@ std::string moodStyleId(MoodStyle s) {
         case MoodStyle::Ocean: return "ocean";
         case MoodStyle::Forest: return "forest";
         case MoodStyle::Neon: return "neon";
+        case MoodStyle::Ultraviolet: return "ultraviolet";
     }
     return "chill";
 }
@@ -92,7 +97,7 @@ MoodFrame moodFrame(MoodStyle style, MoodMotion motion, double seconds, double b
         const double b = std::max(0.0, beats);
         const double frac = b - std::floor(b);
         const bool downbeat = static_cast<int64_t>(std::floor(b)) % beatsPerBar == 0;
-        const double decay = style == MoodStyle::Club || style == MoodStyle::Neon ? 9.0 : 5.0;  // club: snappier
+        const double decay = style == MoodStyle::Club || style == MoodStyle::Neon || style == MoodStyle::Ultraviolet ? 9.0 : 5.0;  // club: snappier
         f.pulse = static_cast<float>(std::exp(-frac * decay) * (downbeat ? 1.0 : 0.65));
         f.brightness = static_cast<float>(0.4 + 0.45 * level + 0.2 * f.pulse);
         f.swirl = static_cast<float>(b * 0.25);
