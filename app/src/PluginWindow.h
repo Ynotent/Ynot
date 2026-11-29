@@ -20,6 +20,8 @@ bool openPluginWindow(Session& session, const Theme& theme, const std::string& p
 void openPluginWindowSoon(Session& session, const Theme& theme, const std::string& pluginInstanceId);
 // How many built-in plugin windows are open (tests).
 int openBuiltinPluginWindows();
+// "Channels" for any plugin in the song: Stereo, Mono, Mono -> Stereo (like a pro DAW's plugin formats).
+juce::PopupMenu pluginChannelsMenu(Session& session, const std::string& pluginInstanceId);
 void closeAllPluginWindows();
 
 // The built-in plugin panel (public for tests and screenshots).

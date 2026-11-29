@@ -1860,6 +1860,7 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
             });
         else
             sub.addItem("Open window (or double-click its slot)", [this, id = pl.id] { openPluginWindow(session_, theme_, id); });
+        if (!isInstrument) sub.addSubMenu("Channels", pluginChannelsMenu(session_, pl.id));
         sub.addItem("Bypass", true, pl.bypassed, [&session, tid = track.id, pid = pl.id, b = pl.bypassed] {
             session.edit([&](ynot::Project& p) { ynot::setPluginBypassed(p, tid, pid, !b); });
         });

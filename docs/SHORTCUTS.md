@@ -327,3 +327,8 @@ tape) and Granular (FX: a stuttery tape-chop texture).
   waveform is bigger; Option/Alt-drag sizes every track.
 - The arrows at the right of the tracks scroll up and down (hold to keep going); the mouse wheel
   and trackpad still work.
+
+## Plugin channels
+Every effect (on tracks, auxes and the Stereo Out) can run in **Stereo**, **Mono** (mono in and
+out) or **Mono -> Stereo** (mono in, stereo out, e.g. a stereo reverb on a mono vocal): click the
+slot's arrow (or the track menu's effect) > Channels. The slot shows (mono) or (m->s).

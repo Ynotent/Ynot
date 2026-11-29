@@ -101,6 +101,21 @@ void openPluginWindowSoon(Session& session, const Theme& theme, const std::strin
     juce::MessageManager::callAsync([&session, &theme, pid] { openPluginWindow(session, theme, pid); });
 }
 
+juce::PopupMenu pluginChannelsMenu(Session& session, const std::string& pid) {
+    juce::PopupMenu m;
+    const auto* pl = session.hasProject() ? findPlugin(session.project(), pid) : nullptr;
+    const int now = pl ? pl->channels : 0;
+    const char* names[] = {"Stereo", "Mono (mono in and out)", "Mono -> Stereo (mono in, stereo out)"};
+    for (int i = 0; i < 3; ++i)
+        m.addItem(juce::String(juce::CharPointer_UTF8(i == 2 ? "Mono \xe2\x86\x92 Stereo (mono in, stereo out)" : names[i])), true, now == i,
+                  [&session, pid, i] {
+                      session.edit([&](ynot::Project& p) {
+                          if (auto* x = findPlugin(p, pid)) x->channels = i;
+                      });
+                  });
+    return m;
+}
+
 int openBuiltinPluginWindows() { return static_cast<int>(windows().size()); }
 void closeAllPluginWindows() { windows().clear(); }
 

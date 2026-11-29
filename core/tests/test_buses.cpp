@@ -184,3 +184,42 @@ TEST("buses: a channel can go straight to an interface output pair (direct out),
     CHECK(master < 1e-6);
     CHECK(direct > 1.0);
 }
+
+TEST("plugins: Mono / Mono -> Stereo channels fold a stereo signal before the plugin (and after, for Mono)") {
+    // A hard-panned synth through a 0 dB Gain insert: Stereo keeps it in the left channel, Mono
+    // centres it, and the setting is saved.
+    Project p = song();
+    const auto synth = p.tracks[0].id;
+    p.findTrack(synth)->pan = -1.0;
+    auto gain = makeBuiltin(kBuiltinGain, "Gain");
+    gain.id = "g";
+    addInsert(p, synth, gain);
+    auto leftRight = [&](const Project& q) {
+        const auto a = render(q);
+        double l = 0, r = 0;
+        for (int64_t f = 0; f < static_cast<int64_t>(0.2 * kSr); ++f) {
+            l += std::abs(a.samples[static_cast<size_t>(f * 2)]);
+            r += std::abs(a.samples[static_cast<size_t>(f * 2 + 1)]);
+        }
+        return std::pair<double, double>{l, r};
+    };
+    // Pan applies after inserts, so put the panning on the source: use a second track panned
+    // left into a bus with the plugin.
+    Project q = song();
+    const auto s2 = q.tracks[0].id;
+    q.findTrack(s2)->pan = -1.0;
+    const auto bus = addBus(q, "FX");
+    setTrackOutput(q, s2, bus);
+    auto g2 = makeBuiltin(kBuiltinGain, "Gain");
+    g2.id = "g2";
+    addInsert(q, bus, g2);
+    const auto st = leftRight(q);
+    CHECK(st.first > 10 * st.second + 1e-9);  // stereo: still on the left
+    for (auto& fx : q.findTrack(bus)->inserts) fx.channels = 1;
+    const auto mono = leftRight(q);
+    CHECK(std::abs(mono.first - mono.second) < 0.01 * (mono.first + 1e-9));  // centred
+    const auto dir = th::tempDir("chmode");
+    saveProjectPackage(q, dir);
+    CHECK(loadProjectPackage(dir).findTrack(bus)->inserts[0].channels == 1);
+    (void)leftRight(p);
+}

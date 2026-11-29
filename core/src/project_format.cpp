@@ -47,6 +47,7 @@ Json pluginToJson(const PluginInstance& p) {
     j["uid"] = p.uid;
     j["version"] = p.version;
     j["bypassed"] = p.bypassed;
+    if (p.channels != 0) j["channels"] = static_cast<int64_t>(p.channels);
     j["params"] = p.params;
     j["state"] = p.stateBase64;
     Json seen = Json::array();
@@ -66,6 +67,7 @@ PluginInstance pluginFromJson(const Json& j) {
     p.uid = j.getString("uid", "");
     p.version = j.getString("version", "");
     p.bypassed = j.getBool("bypassed", false);
+    p.channels = std::clamp(static_cast<int>(j.getInt("channels", 0)), 0, 2);
     if (auto* params = j.find("params"); params && params->isObject()) p.params = *params;
     p.stateBase64 = j.getString("state", "");
     if (auto* seen = j.find("seenOn"); seen && seen->isArray())

@@ -123,6 +123,9 @@ struct PluginInstance {
     std::string stateBase64;  // opaque plugin chunk, carried untouched across devices
     Json params = Json::object();  // builtin parameters, or a portable mirror for UI
     bool bypassed = false;
+    // Channels, like a pro DAW's plugin formats: 0 Stereo, 1 Mono (mono in and out, centred),
+    // 2 Mono -> Stereo (mono in, stereo out: a stereo reverb on a mono vocal).
+    int channels = 0;
     std::set<Platform> seenOn;  // platforms where this plugin was successfully loaded
 };
 

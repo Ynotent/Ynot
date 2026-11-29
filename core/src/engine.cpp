@@ -18,6 +18,31 @@
 namespace ynot {
 
 namespace {
+// Mono / Mono -> Stereo plugin channels: the input is folded to mono; Mono also folds the output.
+class ChannelModeWrapper : public PluginProcessor {
+public:
+    ChannelModeWrapper(std::unique_ptr<PluginProcessor> p, int mode) : p_(std::move(p)), mode_(mode) {}
+    void process(float* l, float* r, int n, const MidiEvent* e, int ne) override {
+        for (int i = 0; i < n; ++i) l[i] = r[i] = 0.5f * (l[i] + r[i]);
+        p_->process(l, r, n, e, ne);
+        if (mode_ == 1)
+            for (int i = 0; i < n; ++i) l[i] = r[i] = 0.5f * (l[i] + r[i]);
+    }
+    void setParameter(const std::string& id, double v) override { p_->setParameter(id, v); }
+    void reset() override { p_->reset(); }
+    int latencySamples() const override { return p_->latencySamples(); }
+
+private:
+    std::unique_ptr<PluginProcessor> p_;
+    int mode_;
+};
+std::unique_ptr<PluginProcessor> withChannels(std::unique_ptr<PluginProcessor> p, int channels) {
+    if (!p || channels == 0) return p;
+    return std::make_unique<ChannelModeWrapper>(std::move(p), channels);
+}
+}  // namespace
+
+namespace {
 constexpr int kMaxLiveMidiPerBlock = 512;
 }
 
@@ -325,7 +350,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             ts->panLane = t.lane("track.pan");
             for (auto& p : t.inserts) {
                 if (p.bypassed) continue;
-                if (auto proc = host.load(p, sr, opts.maxBlock)) {
+                if (auto proc = withChannels(host.load(p, sr, opts.maxBlock), p.channels)) {
                     if ((opts.lowLatency || opts.lowLatencyTracks.count(t.id)) && proc->latencySamples() > 0) ++lowLatencyBypassed_;
                     else ts->inserts.push_back(std::move(proc));
                 }
@@ -458,7 +483,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
 
         for (auto& p : t.inserts) {
             if (p.bypassed) continue;
-            auto proc = host.load(p, sr, opts.maxBlock);
+            auto proc = withChannels(host.load(p, sr, opts.maxBlock), p.channels);
             if (!proc) {
                 issues_.push_back({t.id, "Effect '" + p.name + "' (" + toString(p.format) +
                                              ") is unavailable on this device and is bypassed."});
@@ -491,7 +516,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
     if (!isolate)
         for (const auto& pl : project.masterInserts) {
             if (pl.bypassed) continue;
-            if (auto proc = host.load(pl, sr, opts.maxBlock)) {
+            if (auto proc = withChannels(host.load(pl, sr, opts.maxBlock), pl.channels)) {
                 if (opts.lowLatency && proc->latencySamples() > 0) ++lowLatencyBypassed_;
                 else masterFx_.push_back(std::move(proc));
             } else

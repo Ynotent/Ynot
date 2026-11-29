@@ -472,15 +472,21 @@ public:
         juce::String name;
         bool bypassed, instrument;
     };
+    static juce::String slotName(const ynot::PluginInstance& fx) {
+        juce::String n(fx.name);
+        if (fx.channels == 1) n << " (mono)";
+        if (fx.channels == 2) n << juce::String(juce::CharPointer_UTF8(" (m\xe2\x86\x92s)"));
+        return n;
+    }
     std::vector<SlotInfo> chain() const {
         std::vector<SlotInfo> v;
         if (id_.empty()) {
-            for (const auto& fx : session_.project().masterInserts) v.push_back({fx.id, fx.name, fx.bypassed, false});
+            for (const auto& fx : session_.project().masterInserts) v.push_back({fx.id, slotName(fx), fx.bypassed, false});
         } else if (const auto* t = session_.project().findTrack(id_)) {
             if (t->kind == ynot::TrackKind::Instrument)
                 v.push_back({t->instrument ? t->instrument->id : "", t->instrument ? juce::String(t->instrument->name) : "",
                              t->instrument && t->instrument->bypassed, true});
-            for (const auto& fx : t->inserts) v.push_back({fx.id, fx.name, fx.bypassed, false});
+            for (const auto& fx : t->inserts) v.push_back({fx.id, slotName(fx), fx.bypassed, false});
         }
         return v;
     }
@@ -691,6 +697,7 @@ public:
                 }
             });
         });
+        if (!instrument) m.addSubMenu("Channels", pluginChannelsMenu(session_, pid));
         m.addItem(instrument ? "Change instrument..." : "Replace...",
                   [safe, w = juce::Component::SafePointer<juce::Component>(&where), instrument, index] {
                       if (safe) safe->showSelector(w ? *w.getComponent() : *safe.getComponent(), instrument,
