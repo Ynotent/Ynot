@@ -7,8 +7,8 @@ namespace {
 constexpr int64_t kQ = kTicksPerQuarter;
 constexpr double kSr = 48000;
 
-AudioBuffer hit(int note, double seconds, std::vector<MidiEvent> extra = {}) {
-    auto kit = makeDrumKit(Json::object(), kSr);
+AudioBuffer hit(int note, double seconds, std::vector<MidiEvent> extra = {}, const Json& params = Json::object()) {
+    auto kit = makeDrumKit(params, kSr);
     AudioBuffer out;
     out.sampleRate = kSr;
     out.channels = 2;
@@ -194,4 +194,27 @@ TEST("drums: channel-rack tools: repeats, nudge, fill, shift, row mute, humanize
     for (size_t i = 0; i < before.size(); ++i)
         changed = changed || before[i].velocity != r.findTrack(t)->midiClips[0].notes[i].velocity;
     CHECK(changed);
+}
+
+TEST("drums: the '80s machine kit: every sound plays and dies away, sounds unlike the analog kit, gated snare") {
+    const Json eighties = Json::parse(R"({"kit":1})");
+    for (const auto& d : drumKitSounds()) {
+        auto b = hit(d.note, 2.5, {}, eighties);
+        float peak = 0;
+        for (float v : b.samples) peak = std::max(peak, std::abs(v));
+        CHECK(peak > 0.05f && peak < 1.0f);
+        CHECK(th::rms(b, b.frames() - 4800, b.frames()) < 1e-4);
+        auto analog = hit(d.note, 0.3);
+        auto mine = hit(d.note, 0.3, {}, eighties);
+        double diff = 0;
+        for (size_t i = 0; i < mine.samples.size(); ++i) diff += std::abs(mine.samples[i] - analog.samples[i]);
+        CHECK(diff > 1.0);
+    }
+    // The snare's room holds, then is cut off by the gate.
+    auto sn = hit(38, 0.5, {}, eighties);
+    CHECK(th::rms(sn, 7200, 9600) > 0.02);                            // 150-200 ms: room still going
+    CHECK(th::rms(sn, 13440, 16800) < th::rms(sn, 7200, 9600) * 0.1); // 280-350 ms: gated off
+    // Tune: higher kick crosses zero more often.
+    auto low = hit(36, 0.3, {}, eighties), high = hit(36, 0.3, {}, Json::parse(R"({"kit":1,"tune":7})"));
+    CHECK(crossingsPerSecond(high, 2400, 9600) > crossingsPerSecond(low, 2400, 9600) * 1.3);
 }

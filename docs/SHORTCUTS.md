@@ -374,6 +374,24 @@ The preamp is on the input itself, so what you hear while monitoring is what's r
 | Double-click, or Add to song | Put it at the playhead on a new track |
 | Drag a loop onto a track | Drops it there |
 | Follow song tempo | Loops you add are stretched to the song's tempo (4 bars stay 4 bars) |
-| Drums / Bass / Keys / ... | Filter by kind; the search box matches name, kind, key and tempo |
+| Kind / Key / Tempo drop-downs | Filter by kind (Drums, Bass, Keys...), key, and tempo range (or near the song's tempo); the search box matches name, kind, key and tempo |
 | Add folder... / Rescan | Your own loop folders; Music/Ynot/Loops is always included |
-Tempo and key come from the loop's name ("Dusty Keys 92bpm Am.wav"), or the tempo from its length. Ynot's factory loops (green dot) are royalty-free.
+Tempo and key come from the loop's name ("Dusty Keys 92bpm Am.wav"), or the tempo from its length. Ynot's 40 factory loops (green dot: breaks, melodic loops and full ideas, 70-174 BPM) are royalty-free.
+
+## Playing: Octave, Transpose, wheels, Controller view
+Next to the on-screen keys (Cmd+K):
+| Control | Does |
+|---|---|
+| Oct - / Oct + (or Z / X while musical typing) | What you play (MIDI keyboard, on-screen keys, typing) an octave down / up |
+| Tr - / + | Transpose what you play by semitones |
+| Pitch / Mod wheels | Bend (springs back to the middle) and mod wheel; they also move with your controller's wheels |
+| Controller | Switch the piano keys to the Controller view: 25 keys, 12 pads, 8 knobs and both wheels light up and move as you play your MIDI keyboard (keys follow its octave). Click keys or pads to play |
+Recorded notes are what you heard (transposed). Your MIDI keyboard needs no driver: plug it in (USB) and play.
+
+## Transpose (playback)
+- Right-click an instrument track > **Transpose track**: everything it plays, up or down (octaves, fifths, steps).
+- Right-click a MIDI region > **Transpose region**: that region only. The notes themselves don't change (the Piano Roll still shows them as written); drum patterns aren't transposed.
+
+## Ynot Drums kits
+Ynot Drums has two kits (Kit menu in its window, or pick **Ynot '80s Drum Machine** from the instrument menu):
+**Ynot Analog** (deep, boomy) and **'80s Machine** (punchy, bright, gated snare, deep sweeping toms, a little early-digital grit), with Tune for the whole kit. Both are synthesized by Ynot (no samples), royalty-free.

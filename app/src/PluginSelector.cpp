@@ -40,6 +40,7 @@ struct Builtin {
     const char* category;
     const char* uid;
     const char* name;
+    const char* params = nullptr;  // starting settings (JSON), e.g. a drum kit choice
 };
 const std::vector<Builtin>& builtinEffects() {
     static const std::vector<Builtin> v = [] {
@@ -64,6 +65,7 @@ const std::vector<Builtin>& builtinInstruments() {
         std::vector<Builtin> out = {
             {"Synthesizer", ynot::kBuiltinSynth, "Ynot Synth"},
             {"Drums", ynot::kBuiltinDrums, "Ynot Drums"},
+            {"Drums", ynot::kBuiltinDrums, "Ynot '80s Drum Machine", R"({"kit":1})"},
             {"Sampler", ynot::kBuiltinSampler, "Ynot Sampler"},
         };
         for (const auto& f : ynot::factoryPlugins())
@@ -108,9 +110,11 @@ juce::PopupMenu pluginSelectorMenu(JucePluginHost& host, const PluginSelectorOpt
     juce::PopupMenu m;
     const auto installed = host.availablePlugins(opts.instruments);
     auto pickBuiltin = [onPick](const Builtin& b) {
-        return [onPick, uid = juce::String(b.uid), name = juce::String(b.name)] {
+        return [onPick, uid = juce::String(b.uid), name = juce::String(b.name), params = juce::String(b.params ? b.params : "")] {
             rememberPlugin("builtin|" + uid + "|" + name);
-            onPick(ynot::makeBuiltin(uid.toStdString(), name.toStdString()));
+            auto inst = ynot::makeBuiltin(uid.toStdString(), name.toStdString());
+            if (params.isNotEmpty()) inst.params = ynot::Json::parse(params.toStdString());
+            onPick(inst);
         };
     };
     auto pickInstalled = [&host, onPick](const juce::PluginDescription& d) {
@@ -136,7 +140,7 @@ juce::PopupMenu pluginSelectorMenu(JucePluginHost& host, const PluginSelectorOpt
         if (parts.size() < 3) continue;
         if (parts[0] == "builtin") {
             for (const auto& b : builtins)
-                if (parts[1] == b.uid) recent.addItem(b.name, pickBuiltin(b));
+                if (parts[1] == b.uid && parts[2] == b.name) recent.addItem(b.name, pickBuiltin(b));
         } else {
             for (const auto& d : installed)
                 if (d.createIdentifierString() == parts[1])

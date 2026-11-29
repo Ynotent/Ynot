@@ -126,13 +126,35 @@ LoopBrowser::LoopBrowser(Session& session, const Theme& theme) : session_(sessio
     search_.setTextToShowWhenEmpty("Search: name, kind, key, tempo...", theme.textMuted);
     search_.onTextChange = [this] { refilter(); };
     addAndMakeVisible(search_);
-    for (const auto& c : ynot::loopCategories()) {
-        auto* b = cats_.add(new juce::TextButton(c));
-        b->setClickingTogglesState(false);
-        b->setColour(juce::TextButton::buttonOnColourId, theme.primary);
-        b->onClick = [this, c] { setCategory(c); };
-        addAndMakeVisible(b);
+    int id = 1;
+    for (const auto& c : ynot::loopCategories()) kind_.addItem(c == "All" ? juce::String("All kinds") : juce::String(c), id++);
+    kind_.setSelectedId(1, juce::dontSendNotification);
+    kind_.onChange = [this] {
+        const int i = kind_.getSelectedId() - 1;
+        if (i >= 0 && i < static_cast<int>(ynot::loopCategories().size())) setCategory(ynot::loopCategories()[static_cast<size_t>(i)]);
+    };
+    kind_.setTooltip("Kind of loop");
+    key_.addItem("All keys", 1);
+    {
+        static const char* notes[] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+        int kid = 2;
+        for (const char* q : {" major", " minor"})
+            for (const char* n : notes) key_.addItem(juce::String(n) + q, kid++);
     }
+    key_.setSelectedId(1, juce::dontSendNotification);
+    key_.onChange = [this] { refilter(); };
+    key_.setTooltip("Key (loops with no key, like drums, are always shown)");
+    tempo_.addItem("All tempos", 1);
+    tempo_.addItem("Slow (under 90)", 2);
+    tempo_.addItem("Mid (90 - 109)", 3);
+    tempo_.addItem("Up (110 - 129)", 4);
+    tempo_.addItem("Fast (130 - 149)", 5);
+    tempo_.addItem("Very fast (150+)", 6);
+    tempo_.addItem("Near the song's tempo (+/- 10)", 7);
+    tempo_.setSelectedId(1, juce::dontSendNotification);
+    tempo_.onChange = [this] { refilter(); };
+    tempo_.setTooltip("Tempo");
+    for (auto* c : {&kind_, &key_, &tempo_}) addAndMakeVisible(*c);
     list_.setModel(this);
     list_.setRowHeight(26);
     list_.setColour(juce::ListBox::backgroundColourId, theme.background);
@@ -206,7 +228,9 @@ void LoopBrowser::setQuery(const juce::String& q) {
 
 void LoopBrowser::setCategory(const juce::String& c) {
     category_ = c;
-    for (auto* b : cats_) b->setToggleState(b->getButtonText() == c, juce::dontSendNotification);
+    const auto& cats = ynot::loopCategories();
+    for (size_t i = 0; i < cats.size(); ++i)
+        if (juce::String(cats[i]) == c) kind_.setSelectedId(static_cast<int>(i) + 1, juce::dontSendNotification);
     refilter();
 }
 
@@ -216,6 +240,27 @@ void LoopBrowser::refilter() {
     for (const auto& l : all_)
         if (src == 1 || (src == 2 && l.factory) || (src == 3 && !l.factory)) pool.push_back(l);
     shown_ = ynot::filterLoops(pool, search_.getText().toStdString(), category_.toStdString());
+    // Key and tempo drop-downs.
+    const auto keyText = key_.getSelectedId() > 1 ? key_.getText().toStdString() : std::string();
+    const int tempoSel = tempo_.getSelectedId();
+    const double songBpm = session_.hasProject() ? session_.project().tempoAt(session_.positionTick()) : 120.0;
+    std::vector<ynot::LoopInfo> kept;
+    for (auto& l : shown_) {
+        if (!keyText.empty() && !l.key.empty() && l.key != keyText) continue;
+        const double b = l.bpm;
+        bool ok = true;
+        switch (tempoSel) {
+            case 2: ok = b > 0 && b < 90; break;
+            case 3: ok = b >= 90 && b < 110; break;
+            case 4: ok = b >= 110 && b < 130; break;
+            case 5: ok = b >= 130 && b < 150; break;
+            case 6: ok = b >= 150; break;
+            case 7: ok = b > 0 && std::abs(b - songBpm) <= 10; break;
+            default: break;
+        }
+        if (ok) kept.push_back(std::move(l));
+    }
+    shown_ = std::move(kept);
     list_.updateContent();
     list_.repaint();
 }
@@ -341,9 +386,11 @@ void LoopBrowser::resized() {
     top.removeFromRight(8);
     search_.setBounds(top);
     r.removeFromTop(8);
-    auto catRow = r.removeFromTop(26);
-    const int cw = catRow.getWidth() / std::max(1, cats_.size());
-    for (auto* b : cats_) b->setBounds(catRow.removeFromLeft(cw).reduced(2, 0));
+    auto row = r.removeFromTop(26);
+    const int cw = row.getWidth() / 3;
+    kind_.setBounds(row.removeFromLeft(cw).reduced(2, 0));
+    key_.setBounds(row.removeFromLeft(cw).reduced(2, 0));
+    tempo_.setBounds(row.reduced(2, 0));
     r.removeFromTop(8);
     status_.setBounds(r.removeFromBottom(22));
     auto bottom = r.removeFromBottom(30);

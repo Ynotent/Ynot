@@ -1073,6 +1073,7 @@ double Session::recordingSeconds() const {
 
 void Session::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& m) {
     // Learned knobs and transport buttons control Ynot; everything else plays the instruments.
+    noteIncomingForDisplay(m);  // the Controller view lights up what you touch, even learned knobs
     if (midiControls_->handle(m)) return;
     if (m.isSysEx() || m.isMidiClock() || m.isActiveSense()) return;
     collector_.addMessageToQueue(m);  // MIDI thread -> lock-free hand-off to the audio thread
@@ -1438,6 +1439,62 @@ std::string Session::addPackSoundAsClip(const std::string& soundId) {
     return id;
 }
 
+void Session::noteIncomingForDisplay(const juce::MidiMessage& m) {
+    const bool pad = m.getChannel() == 10;
+    if (m.isNoteOn()) (pad ? padDown_ : keyDown_)[static_cast<size_t>(m.getNoteNumber())] = static_cast<uint8_t>(m.getVelocity());
+    else if (m.isNoteOff()) (pad ? padDown_ : keyDown_)[static_cast<size_t>(m.getNoteNumber())] = 0;
+    else if (m.isPitchWheel()) shownBend_ = m.getPitchWheelValue();
+    else if (m.isController()) {
+        const int cc = m.getControllerNumber();
+        if (cc == 1) shownMod_ = m.getControllerValue();
+        else if (cc != 64) {
+            ccValue_[static_cast<size_t>(cc)] = static_cast<uint8_t>(m.getControllerValue());
+            ccStamp_[static_cast<size_t>(cc)] = ++ccClock_;
+        }
+    }
+    ++displayTick_;
+}
+
+std::array<int, 8> Session::recentKnobs() const {
+    std::array<int, 8> out;
+    out.fill(-1);
+    std::array<uint32_t, 8> stamps{};
+    for (int cc = 0; cc < 128; ++cc) {
+        const uint32_t st = ccStamp_[static_cast<size_t>(cc)].load(std::memory_order_relaxed);
+        if (st == 0) continue;
+        // Keep the 8 most recently moved, shown in controller-number order.
+        int slot = -1;
+        for (int k = 0; k < 8; ++k)
+            if (out[static_cast<size_t>(k)] < 0) { slot = k; break; }
+        if (slot < 0) {
+            int oldest = 0;
+            for (int k = 1; k < 8; ++k)
+                if (stamps[static_cast<size_t>(k)] < stamps[static_cast<size_t>(oldest)]) oldest = k;
+            if (stamps[static_cast<size_t>(oldest)] >= st) continue;
+            slot = oldest;
+        }
+        out[static_cast<size_t>(slot)] = cc;
+        stamps[static_cast<size_t>(slot)] = st;
+    }
+    std::sort(out.begin(), out.end(), [](int a, int b) { return (a < 0 ? 999 : a) < (b < 0 ? 999 : b); });
+    return out;
+}
+
+void Session::setLiveTranspose(int semitones) {
+    liveTranspose_ = std::clamp(semitones, -48, 48);
+    if (onChange) onChange();
+}
+
+void Session::sendLivePitchBend(int value14) {
+    collector_.addMessageToQueue(juce::MidiMessage::pitchWheel(1, std::clamp(value14, 0, 16383))
+                                     .withTimeStamp(juce::Time::getMillisecondCounterHiRes() * 0.001));
+}
+
+void Session::sendLiveModWheel(int value7) {
+    collector_.addMessageToQueue(juce::MidiMessage::controllerEvent(1, 1, std::clamp(value7, 0, 127))
+                                     .withTimeStamp(juce::Time::getMillisecondCounterHiRes() * 0.001));
+}
+
 void Session::setLoopTempo(const juce::File& file, double bpm) {
     if (bpm > 0) loopTempos_[file.getFullPathName()] = bpm;
 }
@@ -1708,8 +1765,20 @@ void Session::audioCallback(const float* const* ins, int numIns, float* const* o
     for (const auto meta : midiBuffer_) {
         const auto& m = meta.getMessage();
         if (numLive >= kMaxLiveMidi) break;
-        if (m.isNoteOn()) liveMidi_[static_cast<size_t>(numLive++)] = {meta.samplePosition, true, m.getNoteNumber(), m.getVelocity()};
-        else if (m.isNoteOff()) liveMidi_[static_cast<size_t>(numLive++)] = {meta.samplePosition, false, m.getNoteNumber(), 0};
+        // Octave / Transpose for what you play (MIDI keyboard and on-screen keys). A held key
+        // lets go of the note it started, even if the transpose changed meanwhile.
+        if (m.isNoteOn()) {
+            const int in = m.getNoteNumber();
+            const int out = std::clamp(in + liveTranspose_.load(std::memory_order_relaxed), 0, 127);
+            heldTransposed_[static_cast<size_t>(in)] = static_cast<int8_t>(out);
+            liveMidi_[static_cast<size_t>(numLive++)] = {meta.samplePosition, true, out, m.getVelocity()};
+        } else if (m.isNoteOff()) {
+            const int in = m.getNoteNumber();
+            int out = heldTransposed_[static_cast<size_t>(in)];
+            if (out < 0) out = std::clamp(in + liveTranspose_.load(std::memory_order_relaxed), 0, 127);
+            heldTransposed_[static_cast<size_t>(in)] = -1;
+            liveMidi_[static_cast<size_t>(numLive++)] = {meta.samplePosition, false, out, 0};
+        }
         else if (m.isController())
             liveMidi_[static_cast<size_t>(numLive++)] =
                 ynot::MidiEvent::control(meta.samplePosition, m.getControllerNumber(), m.getControllerValue());

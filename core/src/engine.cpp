@@ -452,8 +452,10 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                 int64_t on = c.startTick + n.tick;
                 if (on >= clipEnd) continue;
                 int64_t off = std::min(on + n.lengthTick, clipEnd);
-                ts->events.push_back({tickToFrame(on), {0, true, n.pitch, n.velocity}});
-                ts->events.push_back({tickToFrame(off), {0, false, n.pitch, 0}});
+                // Region and track Transpose (not on drum patterns: each row is its own sound).
+                const int pitch = c.steps ? n.pitch : std::clamp(n.pitch + c.transpose + t.transpose, 0, 127);
+                ts->events.push_back({tickToFrame(on), {0, true, pitch, n.velocity}});
+                ts->events.push_back({tickToFrame(off), {0, false, pitch, 0}});
             }
             // Controller data (pitch bend, mod wheel, sustain...). At the clip's end, anything
             // left bent or held is put back, so the next clip doesn't inherit it.

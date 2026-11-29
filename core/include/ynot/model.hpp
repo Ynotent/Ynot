@@ -99,6 +99,7 @@ struct MidiClip {
     std::vector<MidiNote> notes;
     std::optional<StepPattern> steps;  // set for step-sequencer patterns
     std::vector<MidiControl> controls; // sorted by tick
+    int transpose = 0;  // semitones, played (the notes themselves are unchanged), like a region's Transpose
 };
 
 struct AutomationPoint {
@@ -179,6 +180,7 @@ struct Track {
     // Low Latency on this track while playing/recording live: its effects that add delay are
     // skipped (exports and freezes always use everything).
     bool lowLatency = false;
+    int transpose = 0;  // semitones added to every note this instrument track plays (-48..48)
     std::string outputBusId;  // empty = master; otherwise a bus (groups). Buses always go to master.
     Json extras = Json::object();  // unknown/forward-compatible fields, preserved on save
 

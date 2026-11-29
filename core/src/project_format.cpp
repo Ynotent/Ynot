@@ -1,6 +1,7 @@
 #include "ynot/project_format.hpp"
 #include "ynot/clearance.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <stdexcept>
 
@@ -17,7 +18,7 @@ const std::vector<std::string> kProjectKeys = {
     "sampleRateHint", "tracks", "media", "credits", "masterInserts"};
 const std::vector<std::string> kTrackKeys = {
     "id", "name", "kind", "order", "gainDb", "pan", "mute", "solo", "armed", "color",
-    "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen", "sends", "output", "mutedClips", "lowLatency"};
+    "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen", "sends", "output", "mutedClips", "lowLatency", "transpose"};
 
 bool known(const std::vector<std::string>& keys, const std::string& k) {
     for (auto& x : keys)
@@ -137,6 +138,7 @@ Json trackToJson(const Track& t) {
     }
     if (!t.outputBusId.empty()) j["output"] = t.outputBusId;
     if (t.lowLatency) j["lowLatency"] = true;
+    if (t.transpose != 0) j["transpose"] = static_cast<int64_t>(t.transpose);
     if (!t.mutedClips.empty()) {
         Json mutedJ = Json::array();
         for (const auto& id : t.mutedClips) mutedJ.push(id);
@@ -188,6 +190,7 @@ Json trackToJson(const Track& t) {
         cj["id"] = c.id;
         cj["startTick"] = c.startTick;
         cj["lengthTick"] = c.lengthTick;
+        if (c.transpose != 0) cj["transpose"] = static_cast<int64_t>(c.transpose);
         Json notes = Json::array();
         for (auto& n : c.notes) {
             // Compact [tick, length, pitch, velocity] tuples keep MIDI-heavy files small.
@@ -263,6 +266,7 @@ Track trackFromJson(const Json& j) {
         }
     t.outputBusId = j.getString("output", "");
     t.lowLatency = j.getBool("lowLatency", false);
+    t.transpose = static_cast<int>(std::clamp<int64_t>(j.getInt("transpose", 0), -48, 48));
     if (auto* mutedJ = j.find("mutedClips"); mutedJ && mutedJ->isArray())
         for (const auto& id : mutedJ->asArray())
             if (id.isString()) t.mutedClips.push_back(id.asString());
@@ -307,6 +311,7 @@ Track trackFromJson(const Json& j) {
             c.id = cj.at("id").asString();
             c.startTick = cj.getInt("startTick", 0);
             c.lengthTick = cj.getInt("lengthTick", 0);
+            c.transpose = static_cast<int>(std::clamp<int64_t>(cj.getInt("transpose", 0), -48, 48));
             if (auto* notes = cj.find("notes"); notes && notes->isArray())
                 for (auto& n : notes->asArray()) {
                     auto& a = n.asArray();

@@ -14,6 +14,7 @@
 #include "PianoRollView.h"
 #include "CollabSession.h"
 #include "DragValueButton.h"
+#include "PlayControls.h"
 #include "Session.h"
 #include "TutorialPanel.h"
 #include "ynot/library_folder.hpp"
@@ -97,7 +98,9 @@ public:
     ArrangeView& arrange() { return arrange_; }  // for the key-command self test
     void showKeyboard(bool show) {
         keysButton_.setToggleState(show, juce::dontSendNotification);
-        keyboard_.setVisible(show);
+        keyboard_.setVisible(show);  // stays "on" in Controller view too, so musical typing keeps working
+        controllerView_.setVisible(show && playControls_.controllerView());
+        playControls_.setVisible(show);
         arrange_.setMusicalTyping(show);
         resized();
         if (show && isShowing()) keyboard_.grabKeyboardFocus();  // type notes right away
@@ -117,7 +120,8 @@ private:
     void newTracksDialog();  // Option+Cmd+N: several tracks at once
     bool ensureSong();  // makes a new song when none is open; false if that failed
     void saveAs();
-    void saveAsChoose(bool folder);  // after the Package / Folder choice
+    void saveAsChoose(bool folder);
+    void layoutKeys(juce::Rectangle<int> area);  // play controls + piano keys or Controller view  // after the Package / Folder choice
     void openRecent(const juce::File& dir);
     void showAudioSettings();
     void toggleRecording(bool keepPlaying = false);  // keepPlaying: R / Record punches out, the song plays on
@@ -247,6 +251,8 @@ private:
         }
     };
     TypingKeyboard keyboard_;
+    PlayControls playControls_;      // Octave, Transpose, pitch and mod wheels, Piano/Controller switch
+    ControllerView controllerView_;  // the 25-key controller picture, lit as you play
 
     // Compatibility: side panel on larger screens, summary button + dialog on phones.
     juce::Label compatTitle_;

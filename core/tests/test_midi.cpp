@@ -128,3 +128,35 @@ TEST("midi: a recorded take plays back like the live performance") {
     CHECK(th::rms(out, 0, 23000) > 0.01);       // note sounds for its half second
     CHECK(th::rms(out, 36000, 48000) < 1e-4);   // and is released afterwards
 }
+
+TEST("midi: track and region Transpose change the pitch played, not the notes; saved with the song") {
+    auto crossings = [](const AudioBuffer& b, int64_t from, int64_t to) {
+        int z = 0;
+        for (int64_t i = from + 1; i < to; ++i) {
+            const float a = b.samples[static_cast<size_t>((i - 1) * b.channels)], c = b.samples[static_cast<size_t>(i * b.channels)];
+            z += (a < 0) != (c < 0);
+        }
+        return z;
+    };
+    Project p = synthProject();
+    p.tracks[0].instrument = makeBuiltin(kBuiltinSynth, "Synth");
+    std::vector<TimedMidiEvent> ev = {{0, true, 57, 100}, {48000, false, 57, 0}};
+    auto clip = buildMidiClip(p, ev, 0, 48000, kSr);
+    CHECK(clip.has_value());
+    p.tracks[0].midiClips.push_back(*clip);
+    PackageMediaProvider media(th::tempDir("midi-transpose"));
+    BuiltinPluginHost host;
+    const int base = crossings(renderProject(p, media, host, kSr, 0.0), 4800, 43200);
+    p.tracks[0].transpose = 12;  // octave up
+    const int up = crossings(renderProject(p, media, host, kSr, 0.0), 4800, 43200);
+    CHECK(std::abs(double(up) / base - 2.0) < 0.1);
+    p.tracks[0].transpose = 0;
+    p.tracks[0].midiClips[0].transpose = -12;  // region an octave down
+    const int down = crossings(renderProject(p, media, host, kSr, 0.0), 4800, 43200);
+    CHECK(std::abs(double(down) / base - 0.5) < 0.05);
+    CHECK_EQ(p.tracks[0].midiClips[0].notes[0].pitch, 57);  // the note itself is unchanged
+    p.tracks[0].transpose = 7;
+    const auto back = projectFromJson(projectToJson(p));
+    CHECK_EQ(back.tracks[0].transpose, 7);
+    CHECK_EQ(back.tracks[0].midiClips[0].transpose, -12);
+}

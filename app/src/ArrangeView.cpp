@@ -24,6 +24,20 @@
 namespace ynotapp {
 
 namespace {
+// Transpose choices (semitones): octaves, fifths, fourths, steps.
+juce::PopupMenu transposeMenu(int current, std::function<void(int)> set) {
+    juce::PopupMenu m;
+    for (int v : {24, 12, 7, 5, 2, 1, 0, -1, -2, -5, -7, -12, -24}) {
+        juce::String label = v == 0 ? juce::String("0 (as written)") : (v > 0 ? "+" : "") + juce::String(v);
+        if (std::abs(v) == 12) label << "  (octave)";
+        if (std::abs(v) == 24) label << "  (2 octaves)";
+        m.addItem(label, true, v == current, [set, v] { set(v); });
+    }
+    return m;
+}
+}  // namespace
+
+namespace {
 constexpr int kRulerHeight = 42;
 constexpr int kCycleStrip = 13;  // top of the ruler: drag here to set the loop
 constexpr int kChordRowHeight = 18;  // detected chords, above the bar numbers
@@ -1474,6 +1488,18 @@ private:
             m.addSubMenu("Quantize", quantizePresetMenu({}, [this, c](const std::string& id) {
                 owner_.session_.quantizeClip(c.trackId, c.clipId, id);
             }, false));
+            int now = 0;
+            if (const auto* t = owner_.session_.project().findTrack(c.trackId))
+                for (const auto& mc : t->midiClips)
+                    if (mc.id == c.clipId) now = mc.transpose;
+            m.addSubMenu("Transpose region (plays shifted, notes unchanged)" + juce::String(now ? " [" + juce::String(now > 0 ? "+" : "") + juce::String(now) + "]" : ""),
+                         transposeMenu(now, [this, c](int v) {
+                             owner_.session_.edit([&](ynot::Project& p) {
+                                 if (auto* t = p.findTrack(c.trackId))
+                                     for (auto& mc : t->midiClips)
+                                         if (mc.id == c.clipId) mc.transpose = v;
+                             });
+                         }));
         }
         if (const auto* a = c.audio ? audioClip(c.trackId, c.clipId) : nullptr) {
             if (a->takeOffsets.size() > 1) {
@@ -1937,6 +1963,13 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
         m.addSubMenu("Colour", colours);
     }
     m.addItem("Rename...", [this, tid = track.id, name = track.name] { renameTrackDialog(tid, name); });
+    if (track.kind == ynot::TrackKind::Instrument)
+        m.addSubMenu("Transpose track" + juce::String(track.transpose ? " [" + juce::String(track.transpose > 0 ? "+" : "") + juce::String(track.transpose) + "]" : ""),
+                     transposeMenu(track.transpose, [this, tid = track.id](int v) {
+                         session_.edit([&](ynot::Project& p) {
+                             if (auto* t = p.findTrack(tid)) t->transpose = v;
+                         });
+                     }));
     m.addItem("Delete track", [&session, tid = track.id] {
         session.edit([&](ynot::Project& p) { ynot::removeTrack(p, tid); });
     });

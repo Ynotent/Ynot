@@ -57,7 +57,7 @@ private:
     juce::String category_ = "All";
     juce::ComboBox source_;
     juce::TextEditor search_;
-    juce::OwnedArray<juce::TextButton> cats_;
+    juce::ComboBox kind_, key_, tempo_;  // drop-down filters
     juce::ListBox list_;
     juce::ToggleButton previewTempo_{"Preview in song tempo"}, follow_{"Follow song tempo"};
     juce::TextButton stop_{"Stop"}, add_{"Add to song"}, addFolder_{"Add folder..."}, rescan_{"Rescan"},

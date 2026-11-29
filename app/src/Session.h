@@ -341,6 +341,23 @@ public:
     // Loops follow the song's tempo: a file the Loop Browser knows the tempo of is stretched to
     // the song's tempo when it's added (dragged in, double-clicked or imported).
     void setLoopTempo(const juce::File& file, double bpm);
+
+    // What you play (MIDI keyboard, on-screen keys, musical typing): Octave and Transpose in
+    // semitones (-48..48; an octave is 12), and the on-screen pitch and mod wheels.
+    void setLiveTranspose(int semitones);
+    int liveTranspose() const { return liveTranspose_.load(); }
+    void sendLivePitchBend(int value14);  // 0..16383, 8192 = centre
+    void sendLiveModWheel(int value7);    // 0..127
+
+    // What the MIDI controller is doing, for the Controller view (written on the MIDI thread).
+    int keyVelocity(int note) const { return keyDown_[static_cast<size_t>(note & 127)].load(std::memory_order_relaxed); }
+    int padVelocity(int note) const { return padDown_[static_cast<size_t>(note & 127)].load(std::memory_order_relaxed); }
+    int ccValue(int cc) const { return ccValue_[static_cast<size_t>(cc & 127)].load(std::memory_order_relaxed); }
+    std::array<int, 8> recentKnobs() const;  // the 8 controllers moved most recently (-1 = none yet)
+    int shownBend() const { return shownBend_.load(); }
+    int shownMod() const { return shownMod_.load(); }
+    uint32_t displayTick() const { return displayTick_.load(); }  // changes when anything moved
+    void noteIncomingForDisplay(const juce::MidiMessage& m);
     double loopTempo(const juce::File& file) const;
     void setLoopsFollowTempo(bool on) { loopsFollowTempo_ = on; }
     bool loopsFollowTempo() const { return loopsFollowTempo_; }
@@ -506,6 +523,12 @@ private:
     static constexpr int kMaxMeteredInputs = 64;
     static constexpr int kPreampFrames = 8192;
     std::map<juce::String, double> loopTempos_;
+    std::atomic<int> liveTranspose_{0};
+    std::array<std::atomic<uint8_t>, 128> keyDown_{}, padDown_{}, ccValue_{};
+    std::array<std::atomic<uint32_t>, 128> ccStamp_{};
+    std::atomic<uint32_t> ccClock_{0}, displayTick_{0};
+    std::atomic<int> shownBend_{8192}, shownMod_{0};
+    std::array<int8_t, 128> heldTransposed_ = [] { std::array<int8_t, 128> a{}; a.fill(-1); return a; }();
     bool loopsFollowTempo_ = true, loopStretchSync_ = false;
     std::string lastImportedClip_;
     mutable juce::SpinLock preampLock_;

@@ -31,6 +31,7 @@
 #include "PluginManager.h"
 #include "PreampPanel.h"
 #include "LoopBrowser.h"
+#include "PlayControls.h"
 #include "YnotFolders.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
@@ -826,6 +827,21 @@ static int runSmokeTest(const juce::File& dir) {
         const double semis = 12.0 * std::log2(bent / std::max(1.0, plain));
         expect(plain > 0 && std::abs(semis - 2.0) < 0.15, "pitch bend from a MIDI controller bends the synth 2 semitones");
         expect(sustained > 0.02f && released < 1e-3f, "the sustain pedal holds notes and releases them");
+        {   // Octave up: the same key plays an octave higher; letting go releases it even after
+            // the octave changes back. The Controller view saw the key.
+            session.setLiveTranspose(12);
+            session.injectMidiForTesting(juce::MidiMessage::noteOn(1, 57, static_cast<juce::uint8>(100)));
+            render(60);
+            const double up = pitch();
+            const bool shown = session.keyVelocity(57) == 100;
+            session.setLiveTranspose(0);
+            session.injectMidiForTesting(juce::MidiMessage::noteOff(1, 57));
+            render(200);
+            float tail = 0;
+            for (size_t i = heard.size() / 2; i < heard.size(); ++i) tail = std::max(tail, std::abs(heard[i]));
+            expect(up > 0 && std::abs(12.0 * std::log2(up / std::max(1.0, plain)) - 12.0) < 0.3 && tail < 1e-3f && shown,
+                   "Octave +1 plays an octave up; the held note still lets go after the octave changes back");
+        }
 
         // MIDI Learn: right-click > MIDI Learn on track 1's fader, then turn a knob.
         mc.startLearning(MidiTarget::TrackVolume, 0);
@@ -2131,6 +2147,32 @@ public:
                         shot->setSize(960, 540);
                         aiPanel_ = std::move(shot);
                     }
+                }
+                if (which == "controller") {  // the Controller view with a chord, a pad and two knobs moving
+                    for (auto m : {juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)),
+                                   juce::MidiMessage::noteOn(1, 64, static_cast<juce::uint8>(90)),
+                                   juce::MidiMessage::noteOn(1, 67, static_cast<juce::uint8>(80)),
+                                   juce::MidiMessage::noteOn(10, 36, static_cast<juce::uint8>(120)),
+                                   juce::MidiMessage::controllerEvent(1, 20, 90), juce::MidiMessage::controllerEvent(1, 21, 40),
+                                   juce::MidiMessage::pitchWheel(1, 12000), juce::MidiMessage::controllerEvent(1, 1, 64)})
+                        session_->noteIncomingForDisplay(m);
+                    struct Both : juce::Component {
+                        PlayControls pc;
+                        ControllerView cv;
+                        Both(Session& s, const Theme& t) : pc(s, t), cv(s, t) {
+                            addAndMakeVisible(pc);
+                            addAndMakeVisible(cv);
+                            pc.setControllerView(true);
+                            setSize(1000, 240);
+                        }
+                        void resized() override {
+                            auto r = getLocalBounds();
+                            pc.setBounds(r.removeFromLeft(190));
+                            r.removeFromLeft(6);
+                            cv.setBounds(r);
+                        }
+                    };
+                    aiPanel_ = std::make_unique<Both>(*session_, panelTheme);
                 }
                 if (which == "loops") {  // the Loop Browser with factory loops and some of "yours"
                     auto lb = std::make_unique<LoopBrowser>(*session_, panelTheme);

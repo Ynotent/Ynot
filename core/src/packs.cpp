@@ -50,6 +50,34 @@ const std::vector<LoopSpec>& loopSpecs() {
         {"ideas/lofi-study", "Lo-fi Study Loop", 82, 7, false, 0.35, 0.4, 211, false, true},
         {"ideas/trap-dark", "Dark Trap Idea", 142, 11, true, 0.6, 0.5, 223, false, true},
         {"ideas/house-glow", "Glow House Idea", 124, 9, true, 0.7, 0.6, 227, false, true},
+        // More breaks.
+        {"breaks/rnb-72", "Slow Jam Groove", 72, 3, false, 0.35, 0.35, 307, true, true},
+        {"breaks/soul-88", "Soul Pocket Break", 88, 7, false, 0.45, 0.4, 311, true, true},
+        {"breaks/funk-100", "Funky Ghost Notes Beat", 100, 4, true, 0.75, 0.55, 313, true, true},
+        {"breaks/reggaeton-96", "Dembow Bounce Beat", 96, 2, true, 0.6, 0.5, 317, true, true},
+        {"breaks/afro-108", "Afro Swing Percussion", 108, 9, false, 0.7, 0.55, 331, true, true},
+        {"breaks/drill-142", "Sliding Drill Beat", 142, 6, true, 0.75, 0.45, 337, true, true},
+        {"breaks/dnb-174", "Rolling Breakbeat 174", 174, 0, true, 0.85, 0.65, 347, true, true},
+        {"breaks/techno-130", "Warehouse Techno Kick", 130, 1, true, 0.55, 0.6, 349, true, true},
+        // More melodic loops.
+        {"loops/velvet-keys", "Velvet Rhodes Keys", 76, 3, false, 0.25, 0.45, 401, false, false},
+        {"loops/gospel-chords", "Gospel Piano Chords", 80, 10, false, 0.4, 0.55, 409, false, false},
+        {"loops/dusty-guitar", "Dusty Guitar Riff", 90, 4, true, 0.45, 0.5, 419, false, false},
+        {"loops/deep-bass", "Deep Sub Bass Line", 140, 5, true, 0.5, 0.3, 421, false, false},
+        {"loops/funk-bass", "Funk Bass Groove", 104, 7, false, 0.7, 0.45, 431, false, false},
+        {"loops/dream-pad", "Dream Pad Swell", 70, 2, false, 0.15, 0.6, 433, false, false},
+        {"loops/arp-runner", "Night Runner Synth Arp", 128, 9, true, 0.85, 0.75, 439, false, false},
+        {"loops/lead-hook", "Bright Synth Lead Hook", 120, 0, false, 0.6, 0.85, 443, false, false},
+        {"loops/string-swell", "Cinematic String Swell", 96, 2, true, 0.3, 0.5, 449, false, false},
+        {"loops/flute-melody", "Breezy Flute Melody", 100, 7, false, 0.5, 0.7, 457, false, false},
+        {"loops/bell-melody", "Music Box Bell Melody", 86, 4, false, 0.45, 0.85, 461, false, false},
+        // More full ideas.
+        {"ideas/rnb-late", "Late Night R&B Idea", 74, 8, true, 0.4, 0.45, 503, false, true},
+        {"ideas/boombap-gold", "Golden Era Boom Bap Idea", 90, 5, true, 0.5, 0.4, 509, false, true},
+        {"ideas/pop-sun", "Sunny Pop Idea", 112, 0, false, 0.55, 0.7, 521, false, true},
+        {"ideas/afro-sunset", "Afro Sunset Idea", 104, 7, false, 0.6, 0.6, 523, false, true},
+        {"ideas/drill-cold", "Cold Drill Idea", 144, 1, true, 0.7, 0.5, 541, false, true},
+        {"ideas/synthwave", "Retro Synthwave Idea", 100, 9, true, 0.55, 0.7, 547, false, true},
     };
     return v;
 }

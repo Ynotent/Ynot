@@ -82,7 +82,8 @@ std::map<std::string, std::vector<ParamSpec>> makeSpecs() {
                            P("speed", "Speed", 0, 200, 20, "ms"), Pct("humanize", "Humanize", 0), Pct("flex", "Flex", 0),
                            Pct("mix", "Mix", 1), P("reference", "Reference", 415, 466, 440, "Hz")};
     }
-    m[kBuiltinDrums] = {Pct("level", "Level", 0.8)};
+    m[kBuiltinDrums] = {Menu("kit", "Kit", {"Ynot Analog", "'80s Machine"}, 0), P("tune", "Tune", -12, 12, 0, "st"),
+                        Pct("level", "Level", 0.8)};
     m[kBuiltinSampler] = {P("tune", "Tune", -24, 24, 0, "st", "Pitch"), P("gainDb", "Gain", -36, 12, 0, "dB", "Pitch"),
                           Log(P("glideMs", "Glide", 1, 2000, 60, "ms", "Pitch")),
                           Log(P("attackMs", "Attack", 0.1, 2000, 1, "ms", "Envelope")), Log(P("decayMs", "Decay", 1, 5000, 300, "ms", "Envelope")),

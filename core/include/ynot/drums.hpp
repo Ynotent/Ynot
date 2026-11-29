@@ -26,6 +26,7 @@ struct DrumSound {
 const std::vector<DrumSound>& drumKitSounds();
 const char* drumName(int note);  // "Note 60" style fallback is up to the caller (returns nullptr)
 
+// params: level 0..1, kit 0 (Ynot Analog) | 1 ('80s Machine: punchy, bright, gated snare), tune -12..12 st.
 std::unique_ptr<PluginProcessor> makeDrumKit(const Json& params, double sampleRate);
 
 // ---- step patterns

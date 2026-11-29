@@ -69,6 +69,8 @@ class DrumKit : public PluginProcessor {
 public:
     DrumKit(const Json& params, double sr) : sr_(sr) {
         level_ = params.getNumber("level", 0.8);
+        kit_ = static_cast<int>(std::clamp(params.getNumber("kit", 0), 0.0, 1.0));
+        tune_ = std::pow(2.0, std::clamp(params.getNumber("tune", 0), -12.0, 12.0) / 12.0);
         for (auto& v : voices_) setupFilters(v);
     }
 
@@ -92,6 +94,7 @@ public:
     }
     void setParameter(const std::string& id, double v) override {
         if (id == "level") level_ = v;
+        else if (id == "tune") tune_ = std::pow(2.0, (std::clamp(v, 0.0, 1.0) * 24 - 12) / 12.0);
     }
     void reset() override {
         for (auto& v : voices_) {
@@ -128,6 +131,21 @@ private:
     }
     void setupFilters(Voice& v) {
         const auto k = static_cast<int>(&v - voices_.data());
+        if (kit_ == 1) {  // '80s machine: brighter, more "sampled" filters
+            switch (k) {
+                case Kick: v.bp.set(false, true, 3200, 1.0, sr_); break;
+                case Snare: v.hp.set(true, false, 1200, 0.7, sr_); v.bp.set(false, true, 2600, 0.9, sr_); break;
+                case Clap: v.bp.set(false, true, 1500, 1.2, sr_); break;
+                case ClosedHat: v.hp.set(true, false, 8500, 0.9, sr_); break;
+                case OpenHat: v.hp.set(true, false, 7500, 0.9, sr_); break;
+                case LowTom: case HighTom: v.bp.set(false, true, 2000, 0.8, sr_); break;
+                case Rim: v.bp.set(false, true, 2200, 4, sr_); break;
+                case Cowbell: v.bp.set(false, true, 900, 2.5, sr_); break;
+                case Crash: v.hp.set(true, false, 6000, 0.7, sr_); break;
+                default: break;
+            }
+            return;
+        }
         switch (k) {
             case Snare: v.hp.set(true, false, 1800, 0.7, sr_); break;
             case Clap: v.bp.set(false, true, 1200, 1.4, sr_); break;
@@ -143,7 +161,60 @@ private:
         if (v.phase >= 1) v.phase -= 1;
         return std::sin(2 * kPi * v.phase);
     }
+    // '80s drum machine: short, punchy, bright hits with a touch of 8-bit-era grit, a snare
+    // with a big gated room, deep sweeping toms and crisp noise hats.
+    double sample80s(int k, Voice& v) {
+        const double t = v.t;
+        const double tn = tune_;
+        switch (k) {
+            case Kick: {
+                const double body = sine(v, tn * (52 + 160 * std::exp(-t / 0.018))) * std::exp(-t / 0.17);
+                const double click = t < 0.006 ? v.bp.run(noise()) * (1 - t / 0.006) * 1.2 : 0.0;
+                return std::tanh(1.6 * body) * 0.95 + click;
+            }
+            case Snare: {
+                const double tone = (0.6 * sine(v, tn * 205) + 0.4 * std::sin(2 * kPi * tn * 330 * t)) * std::exp(-t / 0.05);
+                const double crack = v.hp.run(noise()) * std::exp(-t / 0.06);
+                // Gated room: a burst of diffuse noise that holds, then shuts off at 230 ms.
+                const double gate = t < 0.23 ? 1.0 : std::exp(-(t - 0.23) / 0.008);
+                const double room = v.bp.run(noise()) * 0.35 * std::min(1.0, t / 0.01) * gate;
+                return (0.55 * tone + 0.6 * crack) * gate + room;
+            }
+            case Clap: {
+                double env = 0;
+                for (double start : {0.0, 0.009, 0.019, 0.028})
+                    if (t >= start) env += std::exp(-(t - start) / 0.004);
+                if (t >= 0.03) env += 0.9 * std::exp(-(t - 0.03) / 0.11);
+                return 1.4 * v.bp.run(noise()) * std::min(env, 1.2);
+            }
+            case ClosedHat: return 0.6 * v.hp.run(noise()) * std::exp(-t / 0.028);
+            case OpenHat: return 0.5 * v.hp.run(noise() * 0.8 + 0.2 * metallic(v)) * std::exp(-t / 0.28);
+            case LowTom:
+            case HighTom: {
+                const double f = (k == LowTom ? 105.0 : 175.0) * tn;
+                const double body = sine(v, f + f * 0.9 * std::exp(-t / 0.08)) * std::exp(-t / 0.32);
+                const double hit = t < 0.01 ? v.bp.run(noise()) * (1 - t / 0.01) * 0.5 : 0.0;
+                return 0.95 * body + hit;
+            }
+            case Rim: return 0.9 * (sine(v, tn * 2100) * 0.5 + v.bp.run(noise())) * std::exp(-t / 0.008);
+            case Cowbell: {
+                v.metal[0] += tn * 587.0 / sr_;
+                v.metal[1] += tn * 845.0 / sr_;
+                for (size_t m = 0; m < 2; ++m)
+                    if (v.metal[m] >= 1) v.metal[m] -= 1;
+                const double sq = (v.metal[0] < 0.5 ? 1 : -1) + (v.metal[1] < 0.5 ? 1 : -1);
+                return 0.55 * v.bp.run(sq) * (0.6 * std::exp(-t / 0.015) + 0.4 * std::exp(-t / 0.15));
+            }
+            case Crash: return 0.45 * v.hp.run(0.35 * metallic(v) + 0.65 * noise()) * std::exp(-t / 1.4);
+            default: return 0;
+        }
+    }
     double sample(int k, Voice& v) {
+        if (kit_ == 1) {
+            // A little early-digital grit: 12-bit steps.
+            const double x = sample80s(k, v);
+            return std::round(x * 2048.0) / 2048.0;
+        }
         const double t = v.t;
         switch (k) {
             case Kick: {
@@ -193,7 +264,8 @@ private:
         if (k == ClosedHat) voices_[OpenHat].active = false;  // choke
     }
 
-    double sr_, level_ = 0.8;
+    double sr_, level_ = 0.8, tune_ = 1.0;
+    int kit_ = 0;  // 0 Ynot Analog, 1 '80s machine
     uint32_t rng_ = 0x1234567u;
     std::array<Voice, kNumSounds> voices_{};
 };

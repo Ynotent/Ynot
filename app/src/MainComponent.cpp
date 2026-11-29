@@ -64,7 +64,9 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
       steps_(session, theme_),
       sampler_(session, theme_),
       pianoRoll_(session, theme_),
-      keyboard_(session.keyboardState(), juce::KeyboardComponentBase::horizontalKeyboard) {
+      keyboard_(session.keyboardState(), juce::KeyboardComponentBase::horizontalKeyboard),
+      playControls_(session, theme_),
+      controllerView_(session, theme_) {
     theme_.apply(lnf_);
     setLookAndFeel(&lnf_);
     setWantsKeyboardFocus(true);
@@ -279,6 +281,13 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(rateButton_));
     };
     addChildComponent(keyboard_);
+    addChildComponent(playControls_);
+    addChildComponent(controllerView_);
+    playControls_.onViewChanged = [this](bool on) {
+        controllerView_.setVisible(on && keyboard_.isVisible());
+        resized();
+        if (keyboard_.isVisible()) keyboard_.grabKeyboardFocus();
+    };
     // Clicking a button must not steal keyboard focus, or musical typing stops after pressing R/Record.
     for (juce::TextButton* b : std::initializer_list<juce::TextButton*>{
              &startButton_, &playButton_, &recordButton_, &clickButton_, &countInButton_, &monitorButton_, &keysButton_,
@@ -591,7 +600,7 @@ void MainComponent::layoutDesktop() {
     }
     if (keyboard_.isVisible()) {
         keyboard_.setKeyWidth(22.f);
-        keyboard_.setBounds(r.removeFromBottom(90));
+        layoutKeys(r.removeFromBottom(playControls_.controllerView() ? 230 : 90));
         r.removeFromBottom(8);
     }
     juce::Component* panel = mixer_.isVisible()       ? static_cast<juce::Component*>(&mixer_)
@@ -705,7 +714,7 @@ void MainComponent::resized() {
         // Bigger keys for fingers than for a mouse.
         const bool touch = layout_.minTouchTargetDp >= 44;
         keyboard_.setKeyWidth(touch ? 40.f : 22.f);
-        keyboard_.setBounds(r.removeFromBottom(touch ? 140 : 90));
+        layoutKeys(r.removeFromBottom(playControls_.controllerView() ? 230 : touch ? 140 : 90));
         r.removeFromBottom(8);
     }
     // Bottom panel (mixer or step sequencer): docks under the arrangement when there's room,
@@ -745,7 +754,23 @@ bool MainComponent::keyStateChanged(bool isKeyDown) {
     return false;
 }
 
+void MainComponent::layoutKeys(juce::Rectangle<int> area) {
+    playControls_.setBounds(area.removeFromLeft(std::min(190, area.getWidth() / 3)));
+    area.removeFromLeft(6);
+    if (playControls_.controllerView()) {
+        controllerView_.setBounds(area);
+        keyboard_.setBounds(area.removeFromBottom(1).withWidth(1));  // tiny: it keeps musical typing
+    } else {
+        keyboard_.setBounds(area);
+    }
+}
+
 bool MainComponent::keyPressed(const juce::KeyPress& key) {
+    if (keyboard_.isVisible() && !key.getModifiers().isAnyModifierKeyDown()) {  // musical typing: Z / X octave
+        const auto ch = key.getTextCharacter();
+        if (ch == 'z' || ch == 'Z') return playControls_.octave(-1), true;
+        if (ch == 'x' || ch == 'X') return playControls_.octave(1), true;
+    }
     if (keyboard_.isVisible() && isMusicalTypingKey(key)) return true;  // handled as a note
     const auto cmd = juce::ModifierKeys::commandModifier;
     if (key == juce::KeyPress('z', cmd, 0)) return session_.undo(), true;
