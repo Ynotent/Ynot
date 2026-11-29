@@ -144,6 +144,22 @@ the "+ send" slot adds one to any bus or a new reverb/delay return or empty bus)
 | Rhythmic | Rhythm guitar, keys and other loops: like Slicing, gaps filled by looping |
 | Varispeed | Speed and pitch together, like tape |
 
+## Factory plugins (built in, no installs)
+Effects: Ynot EQ, Compressor, Limiter, Reverb, Delay, Tune (pitch correction), Lowpass, Gain,
+**Chorus, Flanger, Phaser, Tremolo/Auto-pan, Drive (tape/tube/fuzz), Bitcrusher, Gate, De-Esser,
+Stereo Width (mono bass), Auto Filter (LFO or touch-wah)**.
+Instruments: Ynot Synth, Drums, Sampler, **Keys (electric piano), Organ (drawbars), Bass (mono,
+glide), Pad (string ensemble), Pluck (plucked string)**.
+
+## Aux (send) presets
+From a mixer send slot or a track's Sends menu: Reverb Aux, Delay Aux, **Parallel Compression
+Aux** (hard, fast compression blended under the dry track: punch and density, transients kept),
+**Parallel Saturation Aux**, or an Empty Aux.
+
+## Track buttons
+R arm, M mute, S solo, **L Low Latency** (while playing/recording this track, its effects that add
+delay are skipped; exports still use everything), Freeze.
+
 ## Mixer insert slots
 | Action | Does |
 |---|---|

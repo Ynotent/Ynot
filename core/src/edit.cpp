@@ -1,4 +1,5 @@
 #include "ynot/edit.hpp"
+#include "ynot/factory.hpp"
 #include "ynot/demo.hpp"
 #include "ynot/effects.hpp"
 
@@ -440,6 +441,52 @@ std::string addEffectReturn(Project& p, const std::string& effectUid) {
     fx.params["mix"] = 1.0;  // a return is all effect; the dry sound stays on the tracks
     addInsert(p, id, fx);
     return id;
+}
+
+const char* auxPresetName(AuxPreset a) {
+    switch (a) {
+        case AuxPreset::Empty: return "Aux";
+        case AuxPreset::Reverb: return "Reverb";
+        case AuxPreset::Delay: return "Delay";
+        case AuxPreset::ParallelCompression: return "Parallel Comp";
+        case AuxPreset::ParallelSaturation: return "Parallel Drive";
+    }
+    return "Aux";
+}
+
+std::string addAux(Project& p, AuxPreset preset) {
+    switch (preset) {
+        case AuxPreset::Reverb: return addEffectReturn(p, kBuiltinReverb);
+        case AuxPreset::Delay: return addEffectReturn(p, kBuiltinDelay);
+        case AuxPreset::Empty: {
+            int n = 1;
+            for (const auto& t : p.tracks) n += t.kind == TrackKind::Bus ? 1 : 0;
+            return addBus(p, "Aux " + std::to_string(n));
+        }
+        case AuxPreset::ParallelCompression: {
+            const std::string id = addBus(p, auxPresetName(preset));
+            PluginInstance c = makeBuiltin(kBuiltinCompressor, "Ynot Compressor");
+            c.params["thresholdDb"] = -32.0;  // squash hard...
+            c.params["ratio"] = 8.0;
+            c.params["kneeDb"] = 3.0;
+            c.params["attackMs"] = 2.0;       // ...fast, so the aux is all body and sustain
+            c.params["releaseMs"] = 90.0;
+            c.params["makeupDb"] = 12.0;      // back up to level, then blend with the send
+            c.params["mix"] = 1.0;
+            addInsert(p, id, c);
+            return id;
+        }
+        case AuxPreset::ParallelSaturation: {
+            const std::string id = addBus(p, auxPresetName(preset));
+            PluginInstance d = makeBuiltin(kBuiltinDistortion, "Ynot Drive");
+            d.params["drive"] = 0.7;
+            d.params["mode"] = 1.0;  // tube
+            d.params["mix"] = 1.0;
+            addInsert(p, id, d);
+            return id;
+        }
+    }
+    return {};
 }
 
 namespace {

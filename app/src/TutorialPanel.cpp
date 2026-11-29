@@ -77,7 +77,13 @@ public:
         setContentOwned(new TutorialPanel(theme, std::move(steps)), true);
         setAlwaysOnTop(true);
         setResizable(true, false);
-        centreWithSize(getWidth(), getHeight());
+        // Top-right of the screen, so it stays out of the way of the editors at the bottom.
+        if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+            const auto area = d->userArea;
+            setTopLeftPosition(area.getRight() - getWidth() - 20, area.getY() + 40);
+        } else {
+            centreWithSize(getWidth(), getHeight());
+        }
         setVisible(true);
     }
     void closeButtonPressed() override {

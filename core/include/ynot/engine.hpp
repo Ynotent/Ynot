@@ -119,6 +119,8 @@ struct EngineOptions {
     // limiters, pitch correction, latent plugins) are skipped, so what you play is heard with
     // only the audio interface's own latency. Never used for exports.
     bool lowLatency = false;
+    // Low Latency for just these tracks (the track's own Low Latency button). Live only.
+    std::set<std::string> lowLatencyTracks;
     // Tracks whose instrument should release every note on the first block (their notes were
     // edited while playing, so a note-off the instrument is waiting for may be gone).
     std::set<std::string> releaseNotesOnTracks;

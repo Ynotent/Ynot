@@ -5,6 +5,7 @@
 #include "ynot/demo.hpp"
 #include "ynot/drums.hpp"
 #include "ynot/effects.hpp"
+#include "ynot/factory.hpp"
 #include "ynot/engine.hpp"
 #include "ynot/pitch_correct.hpp"
 #include "ynot/sampler.hpp"
@@ -41,7 +42,8 @@ struct Builtin {
     const char* name;
 };
 const std::vector<Builtin>& builtinEffects() {
-    static const std::vector<Builtin> v = {
+    static const std::vector<Builtin> v = [] {
+        std::vector<Builtin> out = {
         {"EQ", ynot::kBuiltinEq, "Ynot EQ"},
         {"Dynamics", ynot::kBuiltinCompressor, "Ynot Compressor"},
         {"Dynamics", ynot::kBuiltinLimiter, "Ynot Limiter"},
@@ -50,15 +52,24 @@ const std::vector<Builtin>& builtinEffects() {
         {"Pitch", ynot::kBuiltinTune, "Ynot Tune"},
         {"Filter", ynot::kBuiltinFilter, "Lowpass"},
         {"Utility", ynot::kBuiltinGain, "Gain"},
-    };
+        };
+        for (const auto& f : ynot::factoryPlugins())
+            if (!f.instrument) out.push_back({f.category, f.uid, f.name});
+        return out;
+    }();
     return v;
 }
 const std::vector<Builtin>& builtinInstruments() {
-    static const std::vector<Builtin> v = {
-        {"Synthesizer", ynot::kBuiltinSynth, "Ynot Synth"},
-        {"Drums", ynot::kBuiltinDrums, "Ynot Drums"},
-        {"Sampler", ynot::kBuiltinSampler, "Ynot Sampler"},
-    };
+    static const std::vector<Builtin> v = [] {
+        std::vector<Builtin> out = {
+            {"Synthesizer", ynot::kBuiltinSynth, "Ynot Synth"},
+            {"Drums", ynot::kBuiltinDrums, "Ynot Drums"},
+            {"Sampler", ynot::kBuiltinSampler, "Ynot Sampler"},
+        };
+        for (const auto& f : ynot::factoryPlugins())
+            if (f.instrument) out.push_back({f.category, f.uid, f.name});
+        return out;
+    }();
     return v;
 }
 

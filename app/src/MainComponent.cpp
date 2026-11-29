@@ -837,9 +837,37 @@ void MainComponent::newDemo() {
 }
 
 void MainComponent::newSong() {
-    auto dir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
-                   .getChildFile("Ynot").getNonexistentChildFile("Untitled", ".ynot");
-    session_.newSong(dir);
+    // Documents/Ynot, or (if macOS doesn't allow access to Documents) Ynot's own folder.
+    const juce::File places[] = {juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Ynot"),
+                                 juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                                     .getChildFile("Ynot").getChildFile("Songs")};
+    juce::String lastError;
+    for (const auto& place : places) {
+        try {
+            place.createDirectory();
+            const auto dir = place.getNonexistentChildFile("Untitled", ".ynot");
+            session_.newSong(dir);
+            if (session_.hasProject() && dir.getChildFile("project.json").existsAsFile()) {
+                if (place != places[0])
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::MessageBoxIconType::InfoIcon, "New song",
+                        "Ynot couldn't save in your Documents folder (macOS may be asking for permission: System "
+                        "Settings > Privacy & Security > Files and Folders). This song is saved in:\n" + dir.getFullPathName() +
+                        "\n\nUse File > Save As to keep it somewhere else.");
+                refresh();
+                return;
+            }
+        } catch (const std::exception& e) {
+            lastError = e.what();
+        }
+    }
+    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Can't create a song",
+                                           "Ynot couldn't create a new song folder. " + lastError);
+}
+
+bool MainComponent::ensureSong() {
+    if (!session_.hasProject()) newSong();
+    return session_.hasProject();
 }
 
 void MainComponent::saveAs() {
@@ -1105,11 +1133,16 @@ void MainComponent::openFile(const juce::File& f) {
     refresh();
 }
 
-void MainComponent::showTutorial() {
+void MainComponent::showTutorial() { TutorialPanel::show(theme_, tutorialSteps()); }
+
+std::vector<TutorialPanel::Step> MainComponent::tutorialSteps() {
     juce::Component::SafePointer<MainComponent> safe(this);
+    // Every step's button works even if the earlier steps were skipped: a song is made first.
     auto run = [safe](std::function<void(MainComponent&)> f) {
         return [safe, f] {
-            if (safe) f(*safe);
+            if (!safe || !safe->ensureSong()) return;
+            f(*safe);
+            safe->refresh();
         };
     };
 #if JUCE_MAC
@@ -1122,7 +1155,7 @@ void MainComponent::showTutorial() {
          "In ten short steps you'll make a song: connect your gear, make a beat, play and record, mix it with the "
          "AI assistant, and export or share it.\n\nEach step has a button that does it for you. Keep this window "
          "open next to Ynot and try each thing yourself.",
-         "Start a new song", run([](MainComponent& m) { m.newSong(); })},
+         "Start a new song", [safe] { if (safe) safe->newSong(); }},
         {"1. Connect your audio interface",
          "Choose your interface (or the built-in speakers and mic), the inputs you record from and the outputs "
          "you listen on. The window shows your round-trip latency.\n\nNo interface yet? The computer's own "
@@ -1143,6 +1176,7 @@ void MainComponent::showTutorial() {
              std::string id;
              m.session_.edit([&](ynot::Project& p) { id = ynot::addDrumTrack(p, 0, 1); });
              if (const auto* t = m.session_.project().findTrack(id); t && !t->midiClips.empty()) m.openPattern(id, t->midiClips[0].id);
+             m.arrange_.focusTrack(id);
              juce::ignoreUnused(bar);
          })},
         {"4. Play an instrument",
@@ -1180,7 +1214,7 @@ void MainComponent::showTutorial() {
              cmd + "+Z undoes almost anything.",
          "Open Collaborate", run([](MainComponent& m) { m.openCollaborate(); })},
     };
-    TutorialPanel::show(theme_, std::move(steps));
+    return steps;
 }
 
 void MainComponent::confirmSunoSharing(const juce::String& action, std::function<void()> proceed) {

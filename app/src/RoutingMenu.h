@@ -37,12 +37,13 @@ inline void addRoutingItems(juce::PopupMenu& m, Session& session, const ynot::Tr
         });
     }
     if (!buses.empty()) sends.addSeparator();
-    sends.addItem("New reverb return + send", [&session, tid = track.id] {
-        session.edit([&](ynot::Project& p) { ynot::setSend(p, tid, ynot::addEffectReturn(p, ynot::kBuiltinReverb), -12); });
-    });
-    sends.addItem("New delay return + send", [&session, tid = track.id] {
-        session.edit([&](ynot::Project& p) { ynot::setSend(p, tid, ynot::addEffectReturn(p, ynot::kBuiltinDelay), -12); });
-    });
+    sends.addSectionHeader("New Aux + send");
+    for (auto preset : {ynot::AuxPreset::Reverb, ynot::AuxPreset::Delay, ynot::AuxPreset::ParallelCompression,
+                        ynot::AuxPreset::ParallelSaturation, ynot::AuxPreset::Empty})
+        sends.addItem(juce::String(ynot::auxPresetName(preset)) + (preset == ynot::AuxPreset::Empty ? "" : " Aux"),
+                      [&session, tid = track.id, preset] {
+                          session.edit([&](ynot::Project& p) { ynot::setSend(p, tid, ynot::addAux(p, preset), -12); });
+                      });
     m.addSubMenu("Sends" + (track.sends.empty() ? juce::String() : " (" + juce::String(static_cast<int>(track.sends.size())) + ")"), sends);
     output.addSeparator();
     output.addItem("Master", true, track.outputBusId.empty(), [&session, tid = track.id] {

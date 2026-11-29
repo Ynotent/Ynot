@@ -1660,6 +1660,37 @@ public:
             quit();
             return;
         }
+        if (args.contains("--tutorial-test")) {  // every tutorial button works, even with no song open
+            auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent());
+            int failures = 0;
+            auto expect = [&](bool ok, const juce::String& what) {
+                std::cout << (ok ? "  ok   " : "  FAIL ") << what << std::endl;
+                failures += ok ? 0 : 1;
+            };
+            expect(!session_->hasProject(), "starts with no song open (first launch)");
+            auto steps = mc->tutorialSteps();
+            int drumStep = -1;
+            for (size_t i = 0; i < steps.size(); ++i)
+                if (steps[i].actionLabel.containsIgnoreCase("drum")) drumStep = static_cast<int>(i);
+            expect(drumStep >= 0, "the tutorial has the drum step");
+            if (drumStep >= 0) steps[static_cast<size_t>(drumStep)].action();  // pressed without step 1
+            bool drums = false;
+            if (session_->hasProject())
+                for (const auto& t : session_->project().tracks)
+                    drums |= t.instrument && t.instrument->uid == ynot::kBuiltinDrums && !t.midiClips.empty();
+            expect(session_->hasProject(), "pressing it makes a song first");
+            expect(drums, "and adds a drum track with a pattern");
+            for (size_t i = 1; i < steps.size(); ++i)
+                if (steps[i].action && static_cast<int>(i) != drumStep && !steps[i].actionLabel.containsIgnoreCase("export") &&
+                    !steps[i].actionLabel.containsIgnoreCase("audio settings") && !steps[i].actionLabel.containsIgnoreCase("collab") &&
+                    !steps[i].actionLabel.containsIgnoreCase("mix") && !steps[i].actionLabel.containsIgnoreCase("record"))
+                    steps[i].action();
+            expect(session_->hasProject(), "the other steps' buttons run without trouble");
+            std::cout << (failures ? "TUTORIAL TEST FAILED" : "tutorial test passed") << std::endl;
+            setApplicationReturnValue(failures ? 1 : 0);
+            quit();
+            return;
+        }
         if (args.contains("--show-mixer"))
             if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) mc->showPanel("mixer");
         if (args.contains("--show-chords") && session_->hasProject()) {  // UI checks: detected chords on the ruler

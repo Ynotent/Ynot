@@ -172,6 +172,9 @@ struct Track {
     bool frozen = false;  // user intent: play the freeze render instead of live processing
     std::vector<Send> sends;
     std::vector<std::string> mutedClips;  // ids of this track's muted regions (audio or MIDI)
+    // Low Latency on this track while playing/recording live: its effects that add delay are
+    // skipped (exports and freezes always use everything).
+    bool lowLatency = false;
     std::string outputBusId;  // empty = master; otherwise a bus (groups). Buses always go to master.
     Json extras = Json::object();  // unknown/forward-compatible fields, preserved on save
 

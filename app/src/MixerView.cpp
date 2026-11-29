@@ -598,27 +598,22 @@ public:
             });
         }
         m.addSeparator();
-        m.addItem("New Reverb Return", [safe, currentBus, level, pre] {
-            if (!safe) return;
-            safe->session_.edit([&](ynot::Project& p) {
-                if (!currentBus.empty()) ynot::removeSend(p, safe->id_, currentBus);
-                ynot::setSend(p, safe->id_, ynot::addEffectReturn(p, ynot::kBuiltinReverb), level, pre);
+        m.addSectionHeader("New Aux");
+        for (auto preset : {ynot::AuxPreset::Reverb, ynot::AuxPreset::Delay, ynot::AuxPreset::ParallelCompression,
+                            ynot::AuxPreset::ParallelSaturation, ynot::AuxPreset::Empty}) {
+            const char* label = preset == ynot::AuxPreset::Reverb ? "Reverb Aux"
+                                : preset == ynot::AuxPreset::Delay ? "Delay Aux"
+                                : preset == ynot::AuxPreset::ParallelCompression ? "Parallel Compression Aux (punch, keeps transients)"
+                                : preset == ynot::AuxPreset::ParallelSaturation ? "Parallel Saturation Aux (warmth)"
+                                                                                : "Empty Aux (add any effects)";
+            m.addItem(label, [safe, currentBus, level, pre, preset] {
+                if (!safe) return;
+                safe->session_.edit([&](ynot::Project& p) {
+                    if (!currentBus.empty()) ynot::removeSend(p, safe->id_, currentBus);
+                    ynot::setSend(p, safe->id_, ynot::addAux(p, preset), level, pre);
+                });
             });
-        });
-        m.addItem("New Delay Return", [safe, currentBus, level, pre] {
-            if (!safe) return;
-            safe->session_.edit([&](ynot::Project& p) {
-                if (!currentBus.empty()) ynot::removeSend(p, safe->id_, currentBus);
-                ynot::setSend(p, safe->id_, ynot::addEffectReturn(p, ynot::kBuiltinDelay), level, pre);
-            });
-        });
-        m.addItem("New Bus (empty: add any effects)", [safe, currentBus, level, pre] {
-            if (!safe) return;
-            safe->session_.edit([&](ynot::Project& p) {
-                if (!currentBus.empty()) ynot::removeSend(p, safe->id_, currentBus);
-                ynot::setSend(p, safe->id_, ynot::addBus(p, "Bus"), level, pre);
-            });
-        });
+        }
         if (cur) {
             m.addSeparator();
             m.addItem("Post Fader (follows the volume fader)", true, !pre, [safe, currentBus, level] {

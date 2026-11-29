@@ -495,6 +495,8 @@ void Session::rebuild(bool resetPlugins) {
     opts.sampleRate = sampleRate_;
     opts.maxBlock = blockSize_;
     opts.lowLatency = lowLatency_;
+    for (const auto& t : project_.tracks)
+        if (t.lowLatency) opts.lowLatencyTracks.insert(t.id);  // the track's own Low Latency button
     if (monitoring_.load())
         for (const auto* t : project_.orderedTracks())
             if (t->armed && t->kind == ynot::TrackKind::Audio) opts.monitorInputs[t->id] = inputFor(t->id);

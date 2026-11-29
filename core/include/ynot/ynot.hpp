@@ -28,6 +28,7 @@
 #include "ynot/lyrics_align.hpp"
 #include "ynot/ai_video.hpp"
 #include "ynot/project_tools.hpp"
+#include "ynot/factory.hpp"
 #include "ynot/packs.hpp"
 #include "ynot/platform.hpp"
 #include "ynot/pitch_correct.hpp"

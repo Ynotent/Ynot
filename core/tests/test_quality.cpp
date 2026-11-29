@@ -90,4 +90,17 @@ TEST("quality: Low Latency Mode skips effects that add delay, and only them") {
     low.prepare(p, media, host, o);
     CHECK_EQ(normal.lowLatencyBypassed(), 0);
     CHECK_EQ(low.lowLatencyBypassed(), 2);  // Ynot Tune and the limiter; the EQ stays
+    // Low Latency on one track only: just that track's delaying effects; the master keeps its limiter.
+    const auto other = addTrack(p, TrackKind::Instrument, "Pad");
+    addInsert(p, other, makeBuiltin(kBuiltinTune, "Ynot Tune"));
+    Engine perTrack;
+    EngineOptions o2;
+    o2.lowLatencyTracks.insert(id);
+    perTrack.prepare(p, media, host, o2);
+    CHECK_EQ(perTrack.lowLatencyBypassed(), 1);
+    // The flag is saved with the song, and exports ignore it (they use every effect).
+    p.findTrack(id)->lowLatency = true;
+    const Project back = projectFromJson(projectToJson(p));
+    CHECK(back.findTrack(id)->lowLatency);
+    CHECK(!back.findTrack(other)->lowLatency);
 }

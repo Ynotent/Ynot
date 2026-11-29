@@ -54,6 +54,12 @@ bool renameTrack(Project& p, const std::string& trackId, const std::string& name
 std::string addBus(Project& p, const std::string& name = {});
 // A bus with Ynot Reverb or Ynot Delay (kBuiltinReverb / kBuiltinDelay), fully wet.
 std::string addEffectReturn(Project& p, const std::string& effectUid);
+// Aux (bus) presets for sends, as in a console: an empty aux, reverb, delay, parallel
+// compression (heavy, fast compressor blended in under the dry track: punch and density
+// without losing the transients), or parallel saturation (drive blended in for warmth).
+enum class AuxPreset { Empty, Reverb, Delay, ParallelCompression, ParallelSaturation };
+const char* auxPresetName(AuxPreset a);
+std::string addAux(Project& p, AuxPreset preset);
 // Add or change a send from a track to a bus (buses don't send).
 bool setSend(Project& p, const std::string& trackId, const std::string& busId, double levelDb, bool preFader = false);
 bool removeSend(Project& p, const std::string& trackId, const std::string& busId);

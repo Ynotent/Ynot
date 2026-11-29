@@ -17,7 +17,7 @@ const std::vector<std::string> kProjectKeys = {
     "sampleRateHint", "tracks", "media", "credits", "masterInserts"};
 const std::vector<std::string> kTrackKeys = {
     "id", "name", "kind", "order", "gainDb", "pan", "mute", "solo", "armed", "color",
-    "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen", "sends", "output", "mutedClips"};
+    "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen", "sends", "output", "mutedClips", "lowLatency"};
 
 bool known(const std::vector<std::string>& keys, const std::string& k) {
     for (auto& x : keys)
@@ -134,6 +134,7 @@ Json trackToJson(const Track& t) {
         j["sends"] = sends;
     }
     if (!t.outputBusId.empty()) j["output"] = t.outputBusId;
+    if (t.lowLatency) j["lowLatency"] = true;
     if (!t.mutedClips.empty()) {
         Json mutedJ = Json::array();
         for (const auto& id : t.mutedClips) mutedJ.push(id);
@@ -254,6 +255,7 @@ Track trackFromJson(const Json& j) {
             if (!s.busId.empty()) t.sends.push_back(s);
         }
     t.outputBusId = j.getString("output", "");
+    t.lowLatency = j.getBool("lowLatency", false);
     if (auto* mutedJ = j.find("mutedClips"); mutedJ && mutedJ->isArray())
         for (const auto& id : mutedJ->asArray())
             if (id.isString()) t.mutedClips.push_back(id.asString());
@@ -465,7 +467,7 @@ Project projectFromJson(const Json& input) {
 std::string trackFingerprint(const Track& t) {
     Json j = trackToJson(t);
     for (const char* k : {"name", "order", "gainDb", "pan", "mute", "solo", "armed", "color",
-                          "freeze", "frozen", "sends", "output"})
+                          "freeze", "frozen", "sends", "output", "lowLatency"})
         j.erase(k);
     // Where a plugin was last loaded is bookkeeping, not sound.
     if (auto* inst = j.find("instrument"); inst && inst->isObject()) j["instrument"].erase("seenOn");

@@ -1,4 +1,5 @@
 #include "ynot/engine.hpp"
+#include "ynot/factory.hpp"
 #include "ynot/sampler.hpp"
 
 #include <algorithm>
@@ -196,7 +197,10 @@ private:
 }  // namespace
 
 std::vector<std::string> BuiltinPluginHost::builtinIds() {
-    return {kBuiltinSynth, kBuiltinGain, kBuiltinFilter, kBuiltinDrums, kBuiltinTune, kBuiltinSampler, kBuiltinReverb, kBuiltinDelay, kBuiltinEq, kBuiltinCompressor, kBuiltinLimiter};
+    std::vector<std::string> ids = {kBuiltinSynth, kBuiltinGain, kBuiltinFilter, kBuiltinDrums, kBuiltinTune, kBuiltinSampler,
+                                    kBuiltinReverb, kBuiltinDelay, kBuiltinEq, kBuiltinCompressor, kBuiltinLimiter};
+    for (const auto& f : factoryPlugins()) ids.emplace_back(f.uid);
+    return ids;
 }
 
 bool BuiltinPluginHost::isAvailable(const PluginInstance& p) const {
@@ -218,7 +222,7 @@ std::unique_ptr<PluginProcessor> BuiltinPluginHost::load(const PluginInstance& p
     if (p.uid == kBuiltinCompressor) return makeCompressor(p.params, sr);
     if (p.uid == kBuiltinLimiter) return makeLimiter(p.params, sr);
     if (p.uid == kBuiltinFilter) return std::make_unique<LowpassFx>(p.params, sr);
-    return nullptr;
+    return makeFactoryPlugin(p.uid, p.params, sr);
 }
 
 const AudioBuffer* PackageMediaProvider::get(const MediaRef& m) {
@@ -321,7 +325,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             for (auto& p : t.inserts) {
                 if (p.bypassed) continue;
                 if (auto proc = host.load(p, sr, opts.maxBlock)) {
-                    if (opts.lowLatency && proc->latencySamples() > 0) ++lowLatencyBypassed_;
+                    if ((opts.lowLatency || opts.lowLatencyTracks.count(t.id)) && proc->latencySamples() > 0) ++lowLatencyBypassed_;
                     else ts->inserts.push_back(std::move(proc));
                 }
                 else issues_.push_back({t.id, "Effect '" + p.name + "' is unavailable on this device and is bypassed."});
@@ -452,7 +456,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                                              ") is unavailable on this device and is bypassed."});
                 continue;
             }
-            if (opts.lowLatency && proc->latencySamples() > 0) {  // Low Latency Mode: skip what adds delay
+            if ((opts.lowLatency || opts.lowLatencyTracks.count(t.id)) && proc->latencySamples() > 0) {  // Low Latency Mode: skip what adds delay
                 ++lowLatencyBypassed_;
                 continue;
             }

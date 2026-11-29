@@ -32,10 +32,14 @@ double ticksToBeats(int64_t t) { return static_cast<double>(t) / ynot::kTicksPer
 class ArrangeView::TrackHeader : public juce::Component {
 public:
     explicit TrackHeader(ArrangeView& owner) : owner_(owner) {
-        for (auto* b : {&input_, &arm_, &mute_, &solo_, &freeze_}) {
+        for (auto* b : {&input_, &arm_, &mute_, &solo_, &lowLat_, &freeze_}) {
             addAndMakeVisible(*b);
             b->setMouseClickGrabsKeyboardFocus(false);  // keep musical typing working after clicking R/M/S
         }
+        lowLat_.setColour(juce::TextButton::buttonOnColourId, owner_.theme_.accent);
+        lowLat_.setTooltip("Low Latency for this track: while you play or record it, its effects that add delay "
+                           "(look-ahead limiters, pitch correction...) are skipped so you hear yourself instantly. "
+                           "Exports and freezes still use every effect.");
         arm_.setColour(juce::TextButton::buttonOnColourId, owner_.theme_.record);
         auto& session = owner_.session_;
         arm_.onClick = [this, &session] {
@@ -56,6 +60,9 @@ public:
         };
         solo_.onClick = [this, &session] {
             if (auto* t = session.project().findTrack(id_)) session.setTrackSolo(id_, !t->solo);
+        };
+        lowLat_.onClick = [this, &session] {
+            session.edit([id = id_](ynot::Project& p) { if (auto* t = p.findTrack(id)) t->lowLatency = !t->lowLatency; });
         };
         freeze_.onClick = [this, &session] {
             const auto* t = session.project().findTrack(id_);
@@ -81,6 +88,8 @@ public:
         input_.setButtonText(owner_.session_.inputLabel(t.id));
         mute_.setToggleState(t.mute, juce::dontSendNotification);
         solo_.setToggleState(t.solo, juce::dontSendNotification);
+        lowLat_.setVisible(!bus);
+        lowLat_.setToggleState(t.lowLatency, juce::dontSendNotification);
         freeze_.setButtonText(t.frozen ? "Unfreeze" : "Freeze");
         bool canFreeze = true;
         auto check = [&](const ynot::PluginInstance& p) { canFreeze &= p.bypassed || owner_.host_.isAvailable(p); };
@@ -161,7 +170,7 @@ public:
         if (!stacked_) r = r.removeFromBottom(r.getHeight() / 2 + 4);  // controls under the name
         const int unit = r.getHeight();
         if (freeze_.isVisible()) freeze_.setBounds(r.removeFromRight(unit * 2));
-        for (auto* b : {&solo_, &mute_, &arm_}) {
+        for (auto* b : {&lowLat_, &solo_, &mute_, &arm_}) {
             if (!b->isVisible()) continue;
             r.removeFromRight(4);
             b->setBounds(r.removeFromRight(unit));
@@ -177,6 +186,7 @@ private:
         const int unit = getHeight() - 10;
         int w = (freeze_.isVisible() ? unit * 4 : unit * 2) + 16;
         if (arm_.isVisible()) w += unit + 4;
+        if (lowLat_.isVisible()) w += unit + 4;
         if (input_.isVisible()) w += unit * 3 / 2 + 4;
         return w;
     }
@@ -186,7 +196,7 @@ private:
     ynot::Track track_;
     bool stacked_ = false;
     bool canFreeze_ = true;
-    juce::TextButton input_{"In 1"}, arm_{"R"}, mute_{"M"}, solo_{"S"}, freeze_{"Freeze"};
+    juce::TextButton input_{"In 1"}, arm_{"R"}, mute_{"M"}, solo_{"S"}, lowLat_{"L"}, freeze_{"Freeze"};
 };
 
 // ============================================================== ruler

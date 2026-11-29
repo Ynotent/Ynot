@@ -54,6 +54,7 @@ add_library(ynot_core STATIC
     core/src/lyrics_align.cpp
     core/src/ai_video.cpp
     core/src/project_tools.cpp
+    core/src/factory.cpp
     core/src/mixassist.cpp
     core/src/inspire.cpp
     core/src/packs.cpp
@@ -125,6 +126,7 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_lyrics_align.cpp
         core/tests/test_ai_video.cpp
         core/tests/test_project_tools.cpp
+        core/tests/test_factory.cpp
         core/tests/test_inspire.cpp
         core/tests/test_packs.cpp
         core/tests/test_tempo.cpp

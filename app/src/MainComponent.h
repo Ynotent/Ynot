@@ -14,6 +14,7 @@
 #include "PianoRollView.h"
 #include "CollabSession.h"
 #include "Session.h"
+#include "TutorialPanel.h"
 #include "ynot/library_folder.hpp"
 #include "Theme.h"
 #include "ynot/ui_layout.hpp"
@@ -98,6 +99,7 @@ private:
     void openProject();
     void newDemo();
     void newSong();
+    bool ensureSong();  // makes a new song when none is open; false if that failed
     void saveAs();
     void openRecent(const juce::File& dir);
     void showAudioSettings();
@@ -110,6 +112,7 @@ private:
     void openCollaborate();
 public:
     void showTutorial();
+    std::vector<TutorialPanel::Step> tutorialSteps();  // (public for the tutorial test)
 private:
 public:
     void openFile(const juce::File& f);
