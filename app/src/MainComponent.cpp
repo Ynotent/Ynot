@@ -283,7 +283,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     keysButton_.setClickingTogglesState(true);
     keysButton_.onClick = [this] { showKeyboard(keysButton_.getToggleState()); };
     arrange_.onOpenAudioEditor = [this](const std::string& trackId, const std::string& clipId) {
-        ProjectEditors::showAudioEditor(session_, theme_, trackId, clipId);
+        openAudioEditor(trackId, clipId);  // docked at the bottom, where the Piano Roll goes
     };
     arrange_.onMessage = [this](const juce::String& text) {
         note_ = text;
@@ -584,9 +584,10 @@ void MainComponent::layoutDesktop() {
                              : steps_.isVisible()     ? static_cast<juce::Component*>(&steps_)
                              : sampler_.isVisible()   ? static_cast<juce::Component*>(&sampler_)
                              : pianoRoll_.isVisible() ? static_cast<juce::Component*>(&pianoRoll_)
+                             : audioEditorShown()     ? audioEditor_.get()
                                                       : nullptr;
     if (panel) {
-        const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : panel == &pianoRoll_ ? 420 : 340;
+        const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : panel == &pianoRoll_ || panel == audioEditor_.get() ? 420 : 340;
         panel->setBounds(r.removeFromBottom(std::min(want, r.getHeight() / 2)));
         r.removeFromBottom(8);
     }
@@ -699,10 +700,11 @@ void MainComponent::resized() {
                              : steps_.isVisible()     ? static_cast<juce::Component*>(&steps_)
                              : sampler_.isVisible()   ? static_cast<juce::Component*>(&sampler_)
                              : pianoRoll_.isVisible() ? static_cast<juce::Component*>(&pianoRoll_)
+                             : audioEditorShown()     ? audioEditor_.get()
                                                       : nullptr;
     if (panel) {
         if (r.getHeight() >= 620 && !compact()) {
-            const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : panel == &pianoRoll_ ? 420 : 340;
+            const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : panel == &pianoRoll_ || panel == audioEditor_.get() ? 420 : 340;
             panel->setBounds(r.removeFromBottom(std::min(want, r.getHeight() / 2)));
             r.removeFromBottom(8);
         } else {
@@ -783,8 +785,9 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         if (ch == ',') return handleTransport(TransportCommand::Rewind), true;
         if (ch == '.') return handleTransport(TransportCommand::FastForward), true;
         if (ch == 'e') {  // the editor for the selected region: Piano Roll (MIDI) or Audio File Editor
+            if (audioEditorShown()) return closeAudioEditor(), resized(), true;  // E again closes it
             if (arrange_.hasSelection() && !arrange_.selectedIsMidi())
-                return ProjectEditors::showAudioEditor(session_, theme_, arrange_.selectedTrackId(), arrange_.selectedClipId()), true;
+                return openAudioEditor(arrange_.selectedTrackId(), arrange_.selectedClipId()), true;
             return togglePianoRoll(), true;
         }
         if (ch == 'd') {  // Event List for the selected MIDI region
@@ -1440,7 +1443,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                 ProjectEditors::showEventList(session_, theme_, arrange_.selectedTrackId(), arrange_.selectedClipId());
             });
             add("Audio File Editor (selected audio region)", "E", arrange_.hasSelection() && !arrange_.selectedIsMidi(), false, [this] {
-                ProjectEditors::showAudioEditor(session_, theme_, arrange_.selectedTrackId(), arrange_.selectedClipId());
+                openAudioEditor(arrange_.selectedTrackId(), arrange_.selectedClipId());
             });
             add("Project Audio (every recording)", "F", session_.hasProject(), false, [this] { openProjectAudio(); });
             add("Sampler", "Shift+P", true, sampler_.isVisible(), [this] { toggleSampler(); });
@@ -1801,9 +1804,27 @@ void MainComponent::addTimeSignatureItems(juce::PopupMenu& m) {
                           });
 }
 
+void MainComponent::openAudioEditor(const std::string& trackId, const std::string& clipId) {
+    pianoRoll_.setVisible(false);
+    mixer_.setVisible(false);
+    steps_.setVisible(false);
+    sampler_.setVisible(false);
+    if (audioEditor_) removeChildComponent(audioEditor_.get());
+    audioEditor_.reset(ProjectEditors::makeAudioEditor(session_, theme_, trackId, clipId));
+    addAndMakeVisible(*audioEditor_);
+    resized();
+    refresh();
+    audioEditor_->grabKeyboardFocus();
+}
+
+void MainComponent::closeAudioEditor() {
+    if (audioEditor_) audioEditor_->setVisible(false);
+}
+
 void MainComponent::toggleMixer() {
     pianoRoll_.setVisible(false);
     steps_.setVisible(false);
+    closeAudioEditor();
     sampler_.setVisible(false);
     mixer_.setVisible(!mixer_.isVisible());
     resized();
@@ -1811,6 +1832,7 @@ void MainComponent::toggleMixer() {
 }
 
 void MainComponent::toggleSteps() {
+    closeAudioEditor();
     pianoRoll_.setVisible(false);
     mixer_.setVisible(false);
     sampler_.setVisible(false);
@@ -1829,6 +1851,7 @@ void MainComponent::togglePianoRoll() {
     }
     mixer_.setVisible(false);
     steps_.setVisible(false);
+    closeAudioEditor();
     sampler_.setVisible(false);
     pianoRoll_.setVisible(!pianoRoll_.isVisible());
     if (!pianoRoll_.isVisible()) session_.setAuditionTrack({});
@@ -1839,6 +1862,7 @@ void MainComponent::togglePianoRoll() {
 void MainComponent::openPianoRoll(const std::string& trackId, const std::string& clipId) {
     mixer_.setVisible(false);
     steps_.setVisible(false);
+    closeAudioEditor();
     sampler_.setVisible(false);
     pianoRoll_.open(trackId, clipId);
     pianoRoll_.setVisible(true);
@@ -1851,6 +1875,7 @@ void MainComponent::toggleSampler() {
     pianoRoll_.setVisible(false);
     mixer_.setVisible(false);
     steps_.setVisible(false);
+    closeAudioEditor();
     if (!sampler_.isVisible()) {
         // The focused track's sampler if it has one.
         const auto focus = arrange_.focusedTrackId();
@@ -1865,6 +1890,7 @@ void MainComponent::openSampler(const std::string& trackId) {
     pianoRoll_.setVisible(false);
     mixer_.setVisible(false);
     steps_.setVisible(false);
+    closeAudioEditor();
     sampler_.open(trackId);
     sampler_.setVisible(true);
     resized();

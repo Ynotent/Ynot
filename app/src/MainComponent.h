@@ -202,6 +202,11 @@ private:
     juce::TextButton moodButton_{"Mood"}, moodMenuButton_{juce::String(juce::CharPointer_UTF8("\xe2\x96\xbe"))};
     std::unique_ptr<class MoodController> mood_;
     void updateMoodButton();
+    // The audio region editor, docked at the bottom like the Piano Roll (double-click a region, or E).
+    std::unique_ptr<juce::Component> audioEditor_;
+    void openAudioEditor(const std::string& trackId, const std::string& clipId);
+    void closeAudioEditor();
+    bool audioEditorShown() const { return audioEditor_ && audioEditor_->isVisible(); }
     void addCountInItems(juce::PopupMenu& m);
     void updateCountInButton();
     // File/device actions: toolbar on larger screens, "More" menu on phones.

@@ -86,7 +86,7 @@ Edit menu also has: Fades..., Reverse Audio, Normalize Audio (sets region gain s
 
 Edit > Select also has "All on the Same Track(s)".
 
-## Audio File Editor (E, or double-click an audio region)
+## Audio File Editor (E, or double-click an audio region; it docks at the bottom like the Piano Roll, E again closes it)
 Sample-accurate editing of part of a region: drag to select (Shift-click extends; Cmd+wheel or
 +/- zooms down to single samples), then **Silence**, **Gain...**, **Fade In**, **Fade Out**
 (equal-power), **Normalize** (-0.1 dBFS), **Reverse**, **Invert** (polarity). Edges are crossfaded so
