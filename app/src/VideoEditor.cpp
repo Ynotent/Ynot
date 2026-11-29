@@ -690,6 +690,12 @@ public:
                 g.fillRect(juce::Rectangle<float>(r.getX(), r.getBottom() - 6, std::max(4.f, w), 4.f));
             }
         }
+        // Captions strip (under the ruler).
+        for (const auto& l : e.captions) {
+            const float x0 = tToX(l.start()), x1 = tToX(l.end());
+            g.setColour(th.secondary.withAlpha(0.5f));
+            g.fillRoundedRectangle(juce::Rectangle<float>(x0, kRuler + 1.f, std::max(2.f, x1 - x0), 9.f), 2.f);
+        }
         // The song's waveform.
         const int ay = storyY() + kStory + 6;
         g.setColour(th.surface);
@@ -866,6 +872,207 @@ private:
     std::map<std::string, juce::Image> strips_;
 };
 
+// ================================================================== captions
+
+namespace {
+const uint32_t kCaptionColors[6][2] = {{0xFFFFFFFF, 0xFFFFD23F}, {0xFFFFFFFF, 0xFFFF4FA3}, {0xFFFFFFFF, 0xFF3FE0FF},
+                                       {0xFFFFFFFF, 0xFF55FF7A}, {0xFFFFE14D, 0xFFFFFFFF}, {0xFF111111, 0xFFFF3B3B}};
+}  // namespace
+
+class VideoEditor::CaptionPanel : public juce::Component, private juce::ListBoxModel {
+public:
+    explicit CaptionPanel(VideoEditor& o) : owner_(o) {
+        auto& th = o.theme_;
+        lyrics_.setMultiLine(true, true);
+        lyrics_.setReturnKeyStartsNewLine(true);
+        lyrics_.setTextToShowWhenEmpty("Paste or type your lyrics here, one line per line.", th.textMuted);
+        lyrics_.setText(juce::String(linesText()), false);
+        addAndMakeVisible(lyrics_);
+        make_.onClick = [this] {
+            const auto text = lyrics_.getText().toStdString();
+            owner_.change([&](ynot::VideoEdit& e) {
+                e.captions = ynot::captionsFromLyrics(text);
+                const double bar = owner_.section_ ? owner_.section_->barSeconds : 2.0;
+                ynot::spreadLinesOverBars(e.captions, 0.0, bar, e.duration);  // rough timing to start from
+            });
+            owner_.status_.setText(juce::String(static_cast<int>(owner_.edit_.captions.size())) +
+                                       " caption lines made, roughly timed one per bar. Now Tap Sync them to the song.",
+                                   juce::dontSendNotification);
+            refresh();
+        };
+        tapLines_.onClick = [this] { owner_.startTapSync(false); };
+        tapWords_.onClick = [this] { owner_.startTapSync(true); };
+        tap_.onClick = [this] { owner_.tap(); };
+        tap_.setColour(juce::TextButton::buttonColourId, th.accent.withAlpha(0.6f));
+        tapLines_.setTooltip("Plays the video from the start: tap T (or Return) as each line begins. Esc stops.");
+        tapWords_.setTooltip("Plays the video from the start: tap T on every word. Esc stops.");
+        list_.setModel(this);
+        list_.setRowHeight(24);
+        list_.setColour(juce::ListBox::backgroundColourId, th.background);
+        addAndMakeVisible(list_);
+        earlier_.onClick = [this] { nudge(-0.05); };
+        later_.onClick = [this] { nudge(0.05); };
+        toPlayhead_.onClick = [this] {
+            const int r = list_.getSelectedRow();
+            if (r < 0) return;
+            const double dt = owner_.playhead_ - owner_.edit_.captions[static_cast<size_t>(r)].start();
+            nudge(dt);
+        };
+        earlier_.setTooltip("Move the selected line 50 ms earlier");
+        later_.setTooltip("Move the selected line 50 ms later");
+        // Style
+        const char* preferred[] = {"Avenir Next", "Futura", "Helvetica Neue", "Montserrat", "Gill Sans", "Didot",
+                                   "Bodoni 72", "Impact", "Arial Black", "Georgia", "American Typewriter", "Marker Felt",
+                                   "Chalkboard SE", "Rockwell", "Copperplate", "Segoe UI", "Bahnschrift", "Arial",
+                                   "DejaVu Sans", "Liberation Sans"};
+        const auto installed = juce::Font::findAllTypefaceNames();
+        for (const auto* f : preferred)
+            if (installed.contains(f)) fonts_.add(f);
+        for (const auto& f : installed)  // then everything else on the computer
+            if (!fonts_.contains(f)) fonts_.add(f);
+        if (fonts_.isEmpty()) fonts_.add(juce::Font::getDefaultSansSerifFontName());
+        font_.addItemList(fonts_, 1);
+        font_.onChange = [this] { style([this](ynot::CaptionStyle& s) { s.font = font_.getText().toStdString(); }); };
+        for (int a = 0; a < 5; ++a) anim_.addItem(ynot::captionAnimationName(static_cast<ynot::CaptionAnimation>(a)), a + 1);
+        anim_.onChange = [this] {
+            style([this](ynot::CaptionStyle& s) { s.animation = static_cast<ynot::CaptionAnimation>(anim_.getSelectedItemIndex()); });
+        };
+        colors_.addItemList({"White, yellow highlight", "White, pink highlight", "White, cyan highlight", "White, green highlight",
+                             "Yellow, white highlight", "Black, red highlight"}, 1);
+        colors_.onChange = [this] {
+            const int i = colors_.getSelectedItemIndex();
+            if (i >= 0) style([&](ynot::CaptionStyle& s) {
+                s.color = kCaptionColors[i][0];
+                s.highlight = kCaptionColors[i][1];
+            });
+        };
+        position_.addItemList({"Lower third", "Middle", "Top"}, 1);
+        position_.onChange = [this] { style([this](ynot::CaptionStyle& s) { s.position = position_.getSelectedItemIndex(); }); };
+        size_.setRange(0.03, 0.14, 0.005);
+        size_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        size_.onValueChange = [this] { style([this](ynot::CaptionStyle& s) { s.size = static_cast<float>(size_.getValue()); }, false); };
+        size_.onDragEnd = [this] { owner_.change([](ynot::VideoEdit&) {}, false); };
+        for (auto* t : {&uppercase_, &box_, &outline_, &bold_, &show_}) {
+            t->setColour(juce::ToggleButton::textColourId, th.text);
+            addAndMakeVisible(*t);
+        }
+        uppercase_.onClick = [this] { style([this](ynot::CaptionStyle& s) { s.uppercase = uppercase_.getToggleState(); }); };
+        box_.onClick = [this] { style([this](ynot::CaptionStyle& s) { s.box = box_.getToggleState(); }); };
+        outline_.onClick = [this] { style([this](ynot::CaptionStyle& s) { s.outline = outline_.getToggleState(); }); };
+        bold_.onClick = [this] { style([this](ynot::CaptionStyle& s) { s.bold = bold_.getToggleState(); }); };
+        show_.onClick = [this] { owner_.change([this](ynot::VideoEdit& e) { e.showCaptions = show_.getToggleState(); }); };
+        for (juce::Component* c : std::initializer_list<juce::Component*>{&make_, &tapLines_, &tapWords_, &tap_, &earlier_, &later_,
+                                                                          &toPlayhead_, &font_, &anim_, &colors_, &position_, &size_}) {
+            c->setWantsKeyboardFocus(false);
+            addAndMakeVisible(*c);
+        }
+        refresh();
+    }
+
+    void refresh() {
+        const auto& st = owner_.edit_.captionStyle;
+        font_.setText(juce::String(st.font), juce::dontSendNotification);
+        anim_.setSelectedItemIndex(static_cast<int>(st.animation), juce::dontSendNotification);
+        position_.setSelectedItemIndex(st.position, juce::dontSendNotification);
+        size_.setValue(st.size, juce::dontSendNotification);
+        uppercase_.setToggleState(st.uppercase, juce::dontSendNotification);
+        box_.setToggleState(st.box, juce::dontSendNotification);
+        outline_.setToggleState(st.outline, juce::dontSendNotification);
+        bold_.setToggleState(st.bold, juce::dontSendNotification);
+        show_.setToggleState(owner_.edit_.showCaptions, juce::dontSendNotification);
+        colors_.setSelectedItemIndex(-1, juce::dontSendNotification);
+        for (int i = 0; i < 6; ++i)
+            if (kCaptionColors[i][0] == st.color && kCaptionColors[i][1] == st.highlight)
+                colors_.setSelectedItemIndex(i, juce::dontSendNotification);
+        if (colors_.getSelectedItemIndex() < 0) colors_.setText("Custom colours", juce::dontSendNotification);
+        if (lyrics_.isEmpty() && !owner_.edit_.captions.empty()) lyrics_.setText(juce::String(linesText()), false);
+        tap_.setEnabled(owner_.tapMode_);
+        tap_.setButtonText(owner_.tapMode_ ? (owner_.tapWords_ ? "TAP each word (T)" : "TAP each line (T)") : "Tap (T)");
+        list_.updateContent();
+        list_.repaint();
+    }
+
+    void resized() override {
+        auto r = getLocalBounds().reduced(6);
+        lyrics_.setBounds(r.removeFromTop(120));
+        r.removeFromTop(4);
+        make_.setBounds(r.removeFromTop(26));
+        r.removeFromTop(4);
+        auto row = r.removeFromTop(26);
+        tapLines_.setBounds(row.removeFromLeft(row.getWidth() / 2).reduced(1, 0));
+        tapWords_.setBounds(row.reduced(1, 0));
+        r.removeFromTop(4);
+        tap_.setBounds(r.removeFromTop(34));
+        r.removeFromTop(4);
+        auto styleArea = r.removeFromBottom(230);
+        auto nudgeRow = r.removeFromBottom(26);
+        earlier_.setBounds(nudgeRow.removeFromLeft(70).reduced(1, 0));
+        later_.setBounds(nudgeRow.removeFromLeft(70).reduced(1, 0));
+        toPlayhead_.setBounds(nudgeRow.reduced(1, 0));
+        r.removeFromBottom(4);
+        list_.setBounds(r);
+        styleArea.removeFromTop(6);
+        for (auto* c : std::initializer_list<juce::Component*>{&font_, &anim_, &colors_, &position_}) {
+            c->setBounds(styleArea.removeFromTop(26));
+            styleArea.removeFromTop(3);
+        }
+        size_.setBounds(styleArea.removeFromTop(22));
+        auto toggles = styleArea.removeFromTop(24);
+        uppercase_.setBounds(toggles.removeFromLeft(toggles.getWidth() / 2));
+        box_.setBounds(toggles);
+        toggles = styleArea.removeFromTop(24);
+        outline_.setBounds(toggles.removeFromLeft(toggles.getWidth() / 3));
+        bold_.setBounds(toggles.removeFromLeft(toggles.getWidth() / 2));
+        show_.setBounds(toggles);
+    }
+    void paint(juce::Graphics& g) override { g.fillAll(owner_.theme_.surface); }
+
+    int getNumRows() override { return static_cast<int>(owner_.edit_.captions.size()); }
+    void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool sel) override {
+        if (row < 0 || row >= getNumRows()) return;
+        const auto& l = owner_.edit_.captions[static_cast<size_t>(row)];
+        const auto [active, word] = ynot::activeCaption(owner_.edit_.captions, owner_.playhead_);
+        juce::ignoreUnused(word);
+        if (sel) g.fillAll(owner_.theme_.surfaceRaised);
+        if (row == active) g.fillAll(owner_.theme_.accent.withAlpha(0.18f));
+        g.setColour(owner_.theme_.textMuted);
+        g.setFont(juce::FontOptions(owner_.theme_.bodySize - 3.f));
+        g.drawText(timecode(l.start(), owner_.edit_.fps), 4, 0, 74, h, juce::Justification::centredLeft);
+        g.setColour(owner_.theme_.text);
+        g.setFont(juce::FontOptions(owner_.theme_.bodySize - 2.f));
+        g.drawText(juce::String(l.text()), 80, 0, w - 84, h, juce::Justification::centredLeft, true);
+    }
+    void listBoxItemClicked(int row, const juce::MouseEvent&) override {
+        if (row >= 0 && row < getNumRows()) owner_.setPlayhead(owner_.edit_.captions[static_cast<size_t>(row)].start());
+    }
+
+private:
+    std::string linesText() const {
+        std::string s;
+        for (const auto& l : owner_.edit_.captions) s += l.text() + "\n";
+        return s;
+    }
+    void style(const std::function<void(ynot::CaptionStyle&)>& fn, bool undoStep = true) {
+        owner_.change([&](ynot::VideoEdit& e) { fn(e.captionStyle); }, undoStep);
+    }
+    void nudge(double dt) {
+        const int r = list_.getSelectedRow();
+        if (r < 0 || r >= getNumRows()) return;
+        owner_.change([&](ynot::VideoEdit& e) { ynot::nudgeLine(e.captions[static_cast<size_t>(r)], dt); });
+        refresh();
+    }
+
+    VideoEditor& owner_;
+    juce::TextEditor lyrics_;
+    juce::TextButton make_{"Make Captions from Lyrics"}, tapLines_{"Tap Sync: Lines"}, tapWords_{"Tap Sync: Words"},
+        tap_{"Tap (T)"}, earlier_{"-50 ms"}, later_{"+50 ms"}, toPlayhead_{"Start at playhead"};
+    juce::ListBox list_;
+    juce::StringArray fonts_;
+    juce::ComboBox font_, anim_, colors_, position_;
+    juce::Slider size_;
+    juce::ToggleButton uppercase_{"UPPERCASE"}, box_{"Box behind"}, outline_{"Outline"}, bold_{"Bold"}, show_{"Show captions"};
+};
+
 // ================================================================== editor
 
 VideoEditor::VideoEditor(Session& session, const Theme& theme) : session_(session), theme_(theme) {
@@ -966,6 +1173,18 @@ VideoEditor::VideoEditor(Session& session, const Theme& theme) : session_(sessio
     timeline_ = std::make_unique<Timeline>(*this);
     for (juce::Component* c : std::initializer_list<juce::Component*>{browser_.get(), viewer_.get(), inspector_.get(), timeline_.get()})
         addAndMakeVisible(*c);
+    captionPanel_ = std::make_unique<CaptionPanel>(*this);
+    addChildComponent(*captionPanel_);
+    for (auto* b : {&inspectorTab_, &captionsTab_}) {
+        b->setClickingTogglesState(true);
+        b->setRadioGroupId(78);
+        b->setWantsKeyboardFocus(false);
+        addAndMakeVisible(*b);
+    }
+    inspectorTab_.setToggleState(true, juce::dontSendNotification);
+    inspectorTab_.onClick = [this] { showCaptionsTab(false); };
+    captionsTab_.onClick = [this] { showCaptionsTab(true); };
+    captionsTab_.setTooltip("Caption Sync Creator: lyrics on screen, timed to the song word by word");
     inspector_->refresh();
     setSize(1400, 900);
     renderSection();
@@ -1044,7 +1263,15 @@ void VideoEditor::resized() {
     r.removeFromBottom(6);
     browser_->setBounds(r.removeFromLeft(260));
     r.removeFromLeft(6);
-    inspector_->setBounds(r.removeFromRight(330));
+    {
+        auto right = r.removeFromRight(330);
+        auto tabs = right.removeFromTop(26);
+        inspectorTab_.setBounds(tabs.removeFromLeft(tabs.getWidth() / 2).reduced(1, 0));
+        captionsTab_.setBounds(tabs.reduced(1, 0));
+        right.removeFromTop(4);
+        inspector_->setBounds(right);
+        captionPanel_->setBounds(right);
+    }
     r.removeFromRight(6);
     viewer_->setBounds(r);
     previewDirty_ = true;
@@ -1139,6 +1366,7 @@ void VideoEditor::timerCallback() {
     if (playing_) {
         const double t = playStartAt_ + (juce::Time::getMillisecondCounterHiRes() - playStartWall_) / 1000.0;
         if (t >= edit_.duration) {
+            if (tapMode_) finishTapSync();
             stop();
             setPlayhead(0);
         } else {
@@ -1163,6 +1391,7 @@ void VideoEditor::change(const std::function<void(ynot::VideoEdit&)>& fn, bool u
     saveVideoEdit(session_, edit_);
     rebuildRenderer();
     inspector_->refresh();
+    if (captionPanel_) captionPanel_->refresh();
     timeline_->repaint();
 }
 
@@ -1344,6 +1573,62 @@ void VideoEditor::exportVideo() {
                           });
 }
 
+void VideoEditor::showCaptionsTab(bool captions) {
+    inspector_->setVisible(!captions);
+    captionPanel_->setVisible(captions);
+    inspectorTab_.setToggleState(!captions, juce::dontSendNotification);
+    captionsTab_.setToggleState(captions, juce::dontSendNotification);
+    captionPanel_->refresh();
+}
+
+void VideoEditor::startTapSync(bool words) {
+    if (edit_.captions.empty()) {
+        status_.setText("Paste your lyrics and click Make Captions from Lyrics first.", juce::dontSendNotification);
+        return;
+    }
+    if (!section_) return;
+    stop();
+    taps_.clear();
+    tapMode_ = true;
+    tapWords_ = words;
+    setPlayhead(0);
+    togglePlay();
+    grabKeyboardFocus();
+    status_.setText(words ? "Tap T (or Return) on every word as it's sung. Esc to stop."
+                          : "Tap T (or Return) as each line starts. Esc to stop.",
+                    juce::dontSendNotification);
+    captionPanel_->refresh();
+}
+
+void VideoEditor::tap() {
+    if (!tapMode_) return;
+    taps_.push_back(playhead_);
+    size_t total = 0;
+    for (const auto& l : edit_.captions) total += tapWords_ ? l.words.size() : 1;
+    status_.setText("Tapped " + juce::String(static_cast<int>(taps_.size())) + " of " + juce::String(static_cast<int>(total)) +
+                        (tapWords_ ? " words" : " lines") + ".  Esc to stop.",
+                    juce::dontSendNotification);
+    if (taps_.size() >= total) finishTapSync();
+}
+
+void VideoEditor::finishTapSync() {
+    if (!tapMode_) return;
+    tapMode_ = false;
+    stop();
+    if (!taps_.empty()) {
+        const auto taps = taps_;
+        const bool words = tapWords_;
+        change([&](ynot::VideoEdit& e) {
+            if (words) ynot::applyWordTaps(e.captions, taps);
+            else ynot::applyLineTaps(e.captions, taps);
+        });
+        status_.setText("Captions synced (" + juce::String(static_cast<int>(taps.size())) +
+                            " taps). Select a line to nudge it by 50 ms if needed.",
+                        juce::dontSendNotification);
+    }
+    captionPanel_->refresh();
+}
+
 void VideoEditor::syncSelectedToSong() {
     const auto* c = selected();
     if (!c || c->kind != ynot::VideoClipKind::Movie || !section_) return;
@@ -1391,6 +1676,11 @@ void VideoEditor::syncSelectedToSong() {
 }
 
 bool VideoEditor::keyPressed(const juce::KeyPress& key) {
+    if (tapMode_) {
+        if (key == juce::KeyPress::escapeKey) return finishTapSync(), true;
+        if (key == juce::KeyPress::returnKey || key.getTextCharacter() == 't' || key.getTextCharacter() == 'T')
+            return tap(), true;
+    }
     const auto cmd = juce::ModifierKeys::commandModifier;
     const auto mods = key.getModifiers();
     const int code = key.getKeyCode();

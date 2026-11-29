@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <thread>
 
 #include "ynot/model.hpp"
@@ -470,6 +471,33 @@ Json videoEditToJson(const VideoEdit& e) {
         clips.push(o);
     }
     j["clips"] = clips;
+    Json caps = Json::array();
+    for (const auto& l : e.captions) {
+        Json words = Json::array();
+        for (const auto& w : l.words) {
+            Json wj = Json::array();
+            wj.push(w.text);
+            wj.push(w.start);
+            wj.push(w.end);
+            words.push(wj);
+        }
+        caps.push(words);
+    }
+    j["captions"] = caps;
+    Json st = Json::object();
+    const auto& cs = e.captionStyle;
+    st["font"] = cs.font;
+    st["bold"] = cs.bold;
+    st["animation"] = static_cast<int>(cs.animation);
+    st["size"] = static_cast<double>(cs.size);
+    st["color"] = static_cast<double>(cs.color);
+    st["highlight"] = static_cast<double>(cs.highlight);
+    st["position"] = cs.position;
+    st["uppercase"] = cs.uppercase;
+    st["box"] = cs.box;
+    st["outline"] = cs.outline;
+    j["captionStyle"] = st;
+    j["showCaptions"] = e.showCaptions;
     return j;
 }
 
@@ -522,6 +550,30 @@ VideoEdit videoEditFromJson(const Json& j) {
             c.syncSongTime = o.getNumber("syncSongTime", 0);
             e.clips.push_back(std::move(c));
         }
+    if (auto* caps = j.find("captions"); caps && caps->isArray())
+        for (const auto& lj : caps->asArray()) {
+            if (!lj.isArray()) continue;
+            CaptionLine l;
+            for (const auto& wj : lj.asArray())
+                if (wj.isArray() && wj.size() == 3 && wj.asArray()[0].isString())
+                    l.words.push_back({wj.asArray()[0].asString(), std::max(0.0, wj.asArray()[1].asNumber()),
+                                       std::max(0.0, wj.asArray()[2].asNumber())});
+            if (!l.words.empty()) e.captions.push_back(std::move(l));
+        }
+    if (auto* st = j.find("captionStyle"); st && st->isObject()) {
+        auto& cs = e.captionStyle;
+        cs.font = st->getString("font", cs.font);
+        cs.bold = st->getBool("bold", true);
+        cs.animation = static_cast<CaptionAnimation>(std::clamp<int64_t>(st->getInt("animation", 0), 0, 4));
+        cs.size = static_cast<float>(std::clamp(st->getNumber("size", 0.065), 0.02, 0.2));
+        cs.color = static_cast<uint32_t>(st->getNumber("color", 4294967295.0));
+        cs.highlight = static_cast<uint32_t>(st->getNumber("highlight", 4292006463.0));
+        cs.position = static_cast<int>(std::clamp<int64_t>(st->getInt("position", 0), 0, 2));
+        cs.uppercase = st->getBool("uppercase", false);
+        cs.box = st->getBool("box", false);
+        cs.outline = st->getBool("outline", true);
+    }
+    e.showCaptions = j.getBool("showCaptions", true);
     closeUpStoryline(e);
     return e;
 }
@@ -590,6 +642,133 @@ AudioSyncResult findAudioSync(const AudioBuffer& clip, const AudioBuffer& song, 
     r.songTime = static_cast<double>(bestLag) / 200.0;
     r.confidence = best <= 0 ? 0 : std::clamp((best - std::max(0.0, second)) / best, 0.0, 1.0);
     return r;
+}
+
+// ------------------------------------------------------------------ captions
+
+std::string CaptionLine::text() const {
+    std::string s;
+    for (const auto& w : words) s += (s.empty() ? "" : " ") + w.text;
+    return s;
+}
+
+const char* captionAnimationName(CaptionAnimation a) {
+    switch (a) {
+        case CaptionAnimation::Karaoke: return "Karaoke (words light up as they're sung)";
+        case CaptionAnimation::WordPop: return "Word pop (one word at a time, big)";
+        case CaptionAnimation::LineFade: return "Line fade";
+        case CaptionAnimation::Typewriter: return "Typewriter";
+        case CaptionAnimation::Bounce: return "Bounce (the sung word jumps)";
+    }
+    return "";
+}
+
+std::vector<CaptionLine> captionsFromLyrics(const std::string& lyrics) {
+    std::vector<CaptionLine> out;
+    size_t pos = 0;
+    while (pos <= lyrics.size()) {
+        const size_t nl = lyrics.find('\n', pos);
+        std::string line = lyrics.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+        pos = nl == std::string::npos ? lyrics.size() + 1 : nl + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+        size_t a = 0;
+        while (a < line.size() && (line[a] == ' ' || line[a] == '\t')) ++a;
+        line = line.substr(a);
+        if (line.empty()) continue;
+        if ((line.front() == '[' && line.back() == ']') || (line.front() == '(' && line.back() == ')' && line.size() < 24))
+            continue;  // [Chorus], (x2)...
+        CaptionLine cl;
+        size_t i = 0;
+        while (i < line.size()) {
+            while (i < line.size() && line[i] == ' ') ++i;
+            size_t j = i;
+            while (j < line.size() && line[j] != ' ') ++j;
+            if (j > i) cl.words.push_back({line.substr(i, j - i), 0, 0});
+            i = j;
+        }
+        if (!cl.words.empty()) out.push_back(std::move(cl));
+    }
+    return out;
+}
+
+void spreadWords(CaptionLine& line, double start, double end) {
+    if (line.words.empty()) return;
+    end = std::max(end, start + 0.05 * static_cast<double>(line.words.size()));
+    double total = 0;
+    std::vector<double> w;
+    for (const auto& word : line.words) {
+        // Weight ~ syllables: letters, with a floor so short words still get time.
+        double letters = 0;
+        for (unsigned char ch : word.text) letters += std::isalpha(ch) ? 1 : 0;
+        w.push_back(std::max(2.0, letters) + 1.0);
+        total += w.back();
+    }
+    double t = start;
+    for (size_t i = 0; i < line.words.size(); ++i) {
+        const double d = (end - start) * w[i] / total;
+        line.words[i].start = t;
+        line.words[i].end = t + d;
+        t += d;
+    }
+}
+
+void applyLineTaps(std::vector<CaptionLine>& lines, const std::vector<double>& taps, double maxLineSeconds) {
+    std::vector<double> sorted = taps;
+    std::sort(sorted.begin(), sorted.end());
+    for (size_t i = 0; i < lines.size() && i < sorted.size(); ++i) {
+        double end = i + 1 < sorted.size() ? sorted[i + 1] : sorted[i] + maxLineSeconds;
+        end = std::min(end, sorted[i] + maxLineSeconds);
+        // Leave a breath before the next line.
+        spreadWords(lines[i], sorted[i], std::max(sorted[i] + 0.2, end - 0.08));
+    }
+}
+
+void applyWordTaps(std::vector<CaptionLine>& lines, const std::vector<double>& taps) {
+    std::vector<double> sorted = taps;
+    std::sort(sorted.begin(), sorted.end());
+    size_t k = 0;
+    std::vector<CaptionWord*> words;
+    for (auto& l : lines)
+        for (auto& w : l.words) words.push_back(&w);
+    for (; k < words.size() && k < sorted.size(); ++k) {
+        words[k]->start = sorted[k];
+        double next = k + 1 < sorted.size() ? sorted[k + 1] : sorted[k] + 0.6;
+        words[k]->end = std::min(next, sorted[k] + 1.5);
+    }
+}
+
+void spreadLinesOverBars(std::vector<CaptionLine>& lines, double start, double barSeconds, double end) {
+    double t = start;
+    for (auto& l : lines) {
+        const double bars = l.words.size() > 7 ? 2.0 : 1.0;
+        const double e = std::min(end, t + barSeconds * bars);
+        if (t >= end) break;
+        spreadWords(l, t, e - 0.08);
+        t = e;
+    }
+}
+
+void nudgeLine(CaptionLine& line, double dt) {
+    if (!line.words.empty() && line.words.front().start + dt < 0) dt = -line.words.front().start;
+    for (auto& w : line.words) {
+        w.start += dt;
+        w.end += dt;
+    }
+}
+
+std::pair<int, int> activeCaption(const std::vector<CaptionLine>& lines, double t) {
+    // Latest line first: when one line's linger overlaps the next line starting, the new line wins.
+    for (size_t i = lines.size(); i-- > 0;) {
+        const auto& l = lines[i];
+        if (l.words.empty() || l.end() <= l.start()) continue;
+        if (t >= l.start() - 0.15 && t < l.end() + 0.25) {  // shows just before it's sung, lingers a moment
+            int w = -1;
+            for (size_t j = 0; j < l.words.size(); ++j)
+                if (t >= l.words[j].start) w = static_cast<int>(j);
+            return {static_cast<int>(i), w};
+        }
+    }
+    return {-1, -1};
 }
 
 }  // namespace ynot

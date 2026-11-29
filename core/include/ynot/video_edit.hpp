@@ -86,6 +86,32 @@ struct VideoClip {
     }
 };
 
+// Captions (lyrics on screen), timed to the song word by word.
+struct CaptionWord {
+    std::string text;
+    double start = 0, end = 0;  // seconds on the video timeline
+};
+struct CaptionLine {
+    std::vector<CaptionWord> words;
+    double start() const { return words.empty() ? 0 : words.front().start; }
+    double end() const { return words.empty() ? 0 : words.back().end; }
+    std::string text() const;
+};
+enum class CaptionAnimation { Karaoke, WordPop, LineFade, Typewriter, Bounce };
+const char* captionAnimationName(CaptionAnimation a);
+struct CaptionStyle {
+    std::string font = "Avenir Next";  // any font installed on the computer
+    bool bold = true;
+    CaptionAnimation animation = CaptionAnimation::Karaoke;
+    float size = 0.065f;               // text height as a fraction of the frame's short side
+    uint32_t color = 0xFFFFFFFFu;      // words not yet sung
+    uint32_t highlight = 0xFFFFD23Fu;  // the word being sung (and sung words, for karaoke)
+    int position = 0;                  // 0 lower third, 1 middle, 2 top
+    bool uppercase = false;
+    bool box = false;                  // a soft dark pill behind the line
+    bool outline = true;               // thin dark outline / shadow for legibility
+};
+
 struct VideoEdit {
     std::string lookId = "cinematic";
     int width = 1080, height = 1920;
@@ -98,6 +124,9 @@ struct VideoEdit {
     // 0 = the look's own pace. Cuts snap to the detected beats.
     int beatsPerCut = 0;
     std::vector<VideoClip> clips;
+    std::vector<CaptionLine> captions;
+    CaptionStyle captionStyle;
+    bool showCaptions = true;
 
     std::vector<const VideoClip*> storyline() const;  // lane 0, in time order
     double storylineEnd() const;
@@ -118,6 +147,23 @@ bool moveStorylineClip(VideoEdit& e, const std::string& clipId, int newIndex);
 std::string appendClip(VideoEdit& e, VideoClip c);               // end of the storyline (E)
 std::string insertClip(VideoEdit& e, VideoClip c, double atTime);  // at the playhead, splitting (W)
 std::string connectClip(VideoEdit& e, VideoClip c, double atTime); // above the storyline (Q)
+
+// ---- Captions
+// Lyrics text -> lines of words (blank lines and [Chorus]-style section labels skipped). Untimed.
+std::vector<CaptionLine> captionsFromLyrics(const std::string& lyrics);
+// Times a line's words between start and end, longer words getting more time.
+void spreadWords(CaptionLine& line, double start, double end);
+// Tap sync, line by line: taps[i] = when line i starts. Each line runs to the next tap (or
+// `maxLineSeconds`), and its words are spread across it. Extra lines keep their old times.
+void applyLineTaps(std::vector<CaptionLine>& lines, const std::vector<double>& taps, double maxLineSeconds = 6);
+// Tap sync, word by word: taps go through the words in order across all lines.
+void applyWordTaps(std::vector<CaptionLine>& lines, const std::vector<double>& taps);
+// A starting point without tapping: one line per bar (or two for long lines) from `start`.
+void spreadLinesOverBars(std::vector<CaptionLine>& lines, double start, double barSeconds, double end);
+// Moves a line (and its words) by dt seconds.
+void nudgeLine(CaptionLine& line, double dt);
+// What's on screen at t: the line index (or -1), and within it the word index (or -1).
+std::pair<int, int> activeCaption(const std::vector<CaptionLine>& lines, double t);
 
 // Finds where `clip` (e.g. a phone video's sound of someone singing along) lines up with
 // `song`: the song time, in seconds, at the clip's first sample. Uses the loudness envelope

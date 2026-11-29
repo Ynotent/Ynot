@@ -7,6 +7,10 @@
 #import <CoreVideo/CoreVideo.h>
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
 #include <thread>
 
 namespace ynotapp {
@@ -17,7 +21,17 @@ public:
     AppleVideoWriter(const juce::File& f, const VideoSpec& s) : file_(f), spec_(s) {}
 
     ~AppleVideoWriter() override {
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            noMoreFrames_ = true;
+            for (auto& f : frames_) CVPixelBufferRelease(f.px);
+            frames_.clear();
+        }
+        cv_.notify_all();
         if (writer_ && writer_.status == AVAssetWriterStatusWriting) [writer_ cancelWriting];
+        // Let the pull blocks see the end before this object goes away.
+        if (videoQueue_) dispatch_sync(videoQueue_, ^{});
+        if (audioQueue_) dispatch_sync(audioQueue_, ^{});
         if (audioFormat_) CFRelease(audioFormat_);
     }
 
@@ -111,18 +125,39 @@ public:
                 return false;
             }
             [writer_ startSessionAtSourceTime:kCMTimeZero];
+            startPulling();
             return true;
+        }
+    }
+
+    // Apple's pull model: each input asks for data on its own queue when it's ready, so sound
+    // and picture never wait on each other (feeding both from one thread can deadlock,
+    // especially with a software encoder). writeFrame queues frames for the video input.
+    void startPulling() {
+        videoQueue_ = dispatch_queue_create("ynot.video.frames", DISPATCH_QUEUE_SERIAL);
+        audioQueue_ = dispatch_queue_create("ynot.video.audio", DISPATCH_QUEUE_SERIAL);
+        AppleVideoWriter* self = this;
+        [videoIn_ requestMediaDataWhenReadyOnQueue:videoQueue_
+                                        usingBlock:^{
+                                            self->pullVideo();
+                                        }];
+        if (audioIn_) {
+            [audioIn_ requestMediaDataWhenReadyOnQueue:audioQueue_
+                                            usingBlock:^{
+                                                self->pullAudio();
+                                            }];
+        } else {
+            audioDone_ = true;
         }
     }
 
     bool writeFrame(const juce::Image& frame) override {
         @autoreleasepool {
-            // Audio a little ahead of the picture keeps AVFoundation's interleaving happy.
-            if (!feedAudioUntil(static_cast<double>(frames_ + 1) / spec_.fps + 0.5)) return false;
-            if (!waitReady(videoIn_, [this] { return feedAudioUntil(static_cast<double>(frames_ + 1) / spec_.fps + 1.0); }))
-                return fail("The video encoder stopped responding.");
+            if (failed()) return fail("The video encoder failed.");
             CVPixelBufferRef px = nullptr;
-            if (CVPixelBufferPoolCreatePixelBuffer(nullptr, adaptor_.pixelBufferPool, &px) != kCVReturnSuccess || !px)
+            if (CVPixelBufferCreate(kCFAllocatorDefault, static_cast<size_t>(spec_.width), static_cast<size_t>(spec_.height),
+                                    kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef) @{(id)kCVPixelBufferIOSurfacePropertiesKey : @{}},
+                                    &px) != kCVReturnSuccess || !px)
                 return fail("Out of memory while making the video.");
             CVPixelBufferLockBaseAddress(px, 0);
             auto* dst = static_cast<uint8_t*>(CVPixelBufferGetBaseAddress(px));
@@ -135,61 +170,107 @@ public:
                                 static_cast<size_t>(std::min(spec_.width, src.width)) * 4);
             }
             CVPixelBufferUnlockBaseAddress(px, 0);
-            const BOOL ok = [adaptor_ appendPixelBuffer:px withPresentationTime:CMTimeMake(frames_, spec_.fps)];
-            CVPixelBufferRelease(px);
-            if (!ok) return fail("The video encoder failed.");
-            ++frames_;
+            std::unique_lock<std::mutex> lock(m_);
+            // Back-pressure: a few frames may wait for the encoder, no more.
+            while (!cv_.wait_for(lock, std::chrono::milliseconds(100), [this] { return frames_.size() < 4 || failed(); })) {
+            }
+            if (failed()) {
+                CVPixelBufferRelease(px);
+                return fail("The video encoder failed.");
+            }
+            frames_.push_back({px, queued_++});
+            cv_.notify_all();
             return true;
         }
     }
 
     bool finish() override {
-        @autoreleasepool {
-            if (!feedAudioUntil(1e9)) return false;
-            [videoIn_ markAsFinished];
-            if (audioIn_) [audioIn_ markAsFinished];
-            dispatch_semaphore_t done = dispatch_semaphore_create(0);
-            [writer_ finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
-            dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC));
-            if (writer_.status != AVAssetWriterStatusCompleted)
-                return fail("The video couldn't be finished.");
-            return true;
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            noMoreFrames_ = true;
         }
+        cv_.notify_all();
+        {
+            std::unique_lock<std::mutex> lock(m_);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(10);
+            while (!cv_.wait_for(lock, std::chrono::milliseconds(100), [this] { return (videoDone_ && audioDone_) || failed(); }))
+                if (std::chrono::steady_clock::now() > deadline) return fail("The video encoder stopped responding.");
+        }
+        if (failed()) return fail("The video couldn't be finished.");
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        [writer_ finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
+        dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_SEC));
+        if (writer_.status != AVAssetWriterStatusCompleted) return fail("The video couldn't be finished.");
+        return true;
     }
 
 private:
+    struct QueuedFrame {
+        CVPixelBufferRef px;
+        int64_t index;
+    };
+
+    bool failed() const { return writer_.status == AVAssetWriterStatusFailed || writer_.status == AVAssetWriterStatusCancelled; }
+
     bool fail(const juce::String& e) {
         error = e;
         if (writer_.error) error << " (" << juce::String(writer_.error.localizedDescription.UTF8String) << ")";
         return false;
     }
 
-    template <typename Pump>
-    bool waitReady(AVAssetWriterInput* in, Pump pump) {
-        for (int i = 0; i < 20000 && !in.readyForMoreMediaData; ++i) {
-            if (writer_.status == AVAssetWriterStatusFailed) return false;
-            if (!pump()) return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    void pullVideo() {
+        while (videoIn_.readyForMoreMediaData && !videoDone_) {
+            QueuedFrame f{nullptr, 0};
+            {
+                std::unique_lock<std::mutex> lock(m_);
+                while (!cv_.wait_for(lock, std::chrono::milliseconds(100),
+                                     [this] { return !frames_.empty() || noMoreFrames_ || failed(); })) {
+                }
+                if (frames_.empty()) {
+                    if (!failed()) [videoIn_ markAsFinished];
+                    videoDone_ = true;
+                    cv_.notify_all();
+                    return;
+                }
+                f = frames_.front();
+                frames_.pop_front();
+            }
+            cv_.notify_all();
+            const BOOL ok = [adaptor_ appendPixelBuffer:f.px withPresentationTime:CMTimeMake(f.index, spec_.fps)];
+            CVPixelBufferRelease(f.px);
+            if (!ok) {
+                std::lock_guard<std::mutex> lock(m_);
+                videoDone_ = true;
+                cv_.notify_all();
+                return;
+            }
         }
-        return in.readyForMoreMediaData;
     }
 
-    bool feedAudioUntil(double seconds) {
+    void audioFinished() {
+        std::lock_guard<std::mutex> lock(m_);
+        audioDone_ = true;
+        cv_.notify_all();
+    }
+
+    void pullAudio() {
         const auto* a = spec_.audio;
-        if (!audioIn_ || !a) return true;
-        const int64_t until = std::min<int64_t>(a->frames(), static_cast<int64_t>(seconds * a->sampleRate));
         const int ch = std::max(1, a->channels);
-        while (audioPos_ < until) {
-            if (!audioIn_.readyForMoreMediaData) {
-                if (writer_.status == AVAssetWriterStatusFailed) return fail("The audio encoder failed.");
-                return true;  // the writer wants video first; we'll come back
+        const int64_t total = a->frames();
+        while (audioIn_.readyForMoreMediaData && !audioDone_) {
+            if (audioPos_ >= total || failed()) {
+                if (!failed()) [audioIn_ markAsFinished];
+                std::lock_guard<std::mutex> lock(m_);
+                audioDone_ = true;
+                cv_.notify_all();
+                return;
             }
-            const int64_t n = std::min<int64_t>(4096, until - audioPos_);
+            const int64_t n = std::min<int64_t>(4096, total - audioPos_);
             CMBlockBufferRef block = nullptr;
             const size_t bytes = static_cast<size_t>(n) * 8;
             if (CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, nullptr, bytes, kCFAllocatorDefault, nullptr, 0,
                                                    bytes, kCMBlockBufferAssureMemoryNowFlag, &block) != noErr)
-                return fail("Out of memory while writing audio.");
+                return audioFinished();
             std::vector<float> tmp(static_cast<size_t>(n) * 2);
             for (int64_t i = 0; i < n; ++i)
                 for (int c = 0; c < 2; ++c)
@@ -200,13 +281,17 @@ private:
                 kCFAllocatorDefault, block, audioFormat_, static_cast<CMItemCount>(n),
                 CMTimeMake(audioPos_, static_cast<int32_t>(a->sampleRate)), nullptr, &sample);
             CFRelease(block);
-            if (st != noErr || !sample) return fail("Couldn't package the audio.");
+            if (st != noErr || !sample) return audioFinished();
             const BOOL ok = [audioIn_ appendSampleBuffer:sample];
             CFRelease(sample);
-            if (!ok) return fail("The audio encoder failed.");
+            if (!ok) return audioFinished();
             audioPos_ += n;
         }
-        return true;
+        if (failed()) {
+            std::lock_guard<std::mutex> lock(m_);
+            audioDone_ = true;
+            cv_.notify_all();
+        }
     }
 
     juce::File file_;
@@ -217,7 +302,13 @@ private:
     AVAssetWriterInputPixelBufferAdaptor* adaptor_ = nil;
     CMAudioFormatDescriptionRef audioFormat_ = nullptr;
     int64_t audioPos_ = 0;
-    int64_t frames_ = 0;
+    int64_t queued_ = 0;
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::deque<QueuedFrame> frames_;
+    bool noMoreFrames_ = false;
+    std::atomic<bool> videoDone_{false}, audioDone_{false};
+    dispatch_queue_t videoQueue_ = nil, audioQueue_ = nil;
 };
 
 }  // namespace

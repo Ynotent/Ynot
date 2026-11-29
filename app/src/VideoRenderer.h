@@ -40,6 +40,7 @@ private:
     void drawVisualizer(juce::Graphics& g, juce::Rectangle<float> area, int style, int frame, float alpha);
     void drawGradient(juce::Graphics& g, const ynot::VideoClip& c, int frame);
     void drawTitle(juce::Graphics& g, const ynot::VideoClip& c, double local, float alpha);
+    void drawCaptions(juce::Graphics& g, double t);
     const juce::Image* photo(const std::string& name);
     const ynot::VisualFrame& vf(int frame) const;
 

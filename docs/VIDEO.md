@@ -20,6 +20,20 @@ can play (Mac: H.264, HEVC, ProRes, MPEG-4 and more; Windows: the codecs Windows
 song and locks it there to the frame, and it stays locked when you move or trim the clip. Cut
 between several takes and they all stay in sync.
 
+## Caption Sync Creator (lyrics on screen)
+Click the **Captions** tab (beside Inspector):
+1. Paste your lyrics and click **Make Captions from Lyrics** (section labels like [Chorus] are
+   skipped). They start roughly timed, one line per bar.
+2. **Tap Sync: Lines** plays the video: tap **T** (or Return) as each line starts. Or
+   **Tap Sync: Words** and tap every word for exact karaoke timing. Esc stops.
+3. Fine-tune: click a line to jump to it, then **-50 ms / +50 ms** or **Start at playhead**.
+
+Styles: any font on your computer (Avenir Next, Futura, Helvetica Neue, Didot, Impact...), bold,
+UPPERCASE, outline and shadow, a box behind; animations: Karaoke (words light up as they're
+sung), Word pop, Line fade, Typewriter, Bounce; colour pairs; lower third, middle or top.
+Captions sit on top of the look, so the text stays sharp. Automatic word timing from the vocal
+isn't included (it needs speech recognition that doesn't work reliably on singing over music).
+
 ## Sizes and formats
 | Format | Size |
 |---|---|

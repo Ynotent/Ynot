@@ -34,12 +34,16 @@ public:
     void setSectionForTesting(std::shared_ptr<VideoSection> s);
     void selectClipForTesting(const std::string& id) { selectClip(id); }
     double playhead() const { return playhead_; }
+    void editForTesting(const std::function<void(ynot::VideoEdit&)>& fn) { change(fn); }
+    void setPlayheadForTesting(double t) { setPlayhead(t); }
+    void showCaptionsTabForTesting() { showCaptionsTab(true); }
 
     class Timeline;
     class Viewer;
     class Inspector;
     class Browser;
     class ColorWheelControl;
+    class CaptionPanel;
     class CurveEditor;
 
 private:
@@ -47,6 +51,7 @@ private:
     friend class Viewer;
     friend class Inspector;
     friend class Browser;
+    friend class CaptionPanel;
 
     enum class Tool { Select, Blade };
 
@@ -67,6 +72,11 @@ private:
     void importPhotos();
     void exportVideo();
     void syncSelectedToSong();  // lip sync: line the clip's sound up with the song
+    // Caption tap sync: plays from the start; each tap (T or Return) marks a line (or word).
+    void startTapSync(bool words);
+    void tap();
+    void finishTapSync();
+    void showCaptionsTab(bool captions);
     void chooseStart();
     ynot::VideoClip browserItemClip() const;  // what the Browser's selection would add
     double frameDuration() const { return 1.0 / std::max(1, edit_.fps); }
@@ -99,6 +109,10 @@ private:
     std::unique_ptr<Viewer> viewer_;
     std::unique_ptr<Inspector> inspector_;
     std::unique_ptr<Timeline> timeline_;
+    std::unique_ptr<CaptionPanel> captionPanel_;
+    juce::TextButton inspectorTab_{"Inspector"}, captionsTab_{"Captions"};
+    bool tapMode_ = false, tapWords_ = false;
+    std::vector<double> taps_;
     std::unique_ptr<juce::FileChooser> chooser_;
 };
 

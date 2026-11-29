@@ -1636,6 +1636,16 @@ public:
                             ed->selectClipForTesting(c.id);
                             break;
                         }
+                    if (args.contains("--captions")) {
+                        ed->editForTesting([](ynot::VideoEdit& e) {
+                            e.captions = ynot::captionsFromLyrics("City lights are calling me\nOut on the midnight drive\n"
+                                                                  "We don't stop till the morning\nFeel the bass come alive");
+                            ynot::applyLineTaps(e.captions, {0.4, 2.4, 4.4, 6.4});
+                            e.captionStyle.font = "DejaVu Sans";
+                        });
+                        ed->showCaptionsTabForTesting();
+                        ed->setPlayheadForTesting(3.1);
+                    }
                     ed->setSize(1500, 940);
                     aiPanel_ = std::move(ed);
                 }

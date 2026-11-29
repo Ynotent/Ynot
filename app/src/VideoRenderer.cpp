@@ -200,7 +200,9 @@ void VideoRenderer::drawTitle(juce::Graphics& g, const ynot::VideoClip& c, doubl
     if (a <= 0.01f) return;
     const float unit = static_cast<float>(std::min(w_, h_));
     const float x = w_ * 0.07f;
-    float y = h_ * (h_ > w_ ? 0.72f : 0.70f) + (1 - inP) * unit * 0.03f;
+    // With captions in the lower third, the title moves to the top so they never collide.
+    const bool captionsLow = edit_.showCaptions && !edit_.captions.empty() && edit_.captionStyle.position == 0;
+    float y = h_ * (captionsLow ? 0.08f : h_ > w_ ? 0.72f : 0.70f) + (1 - inP) * unit * 0.03f;
     const float big = unit * 0.085f, small = unit * 0.042f;
     g.setColour(col(pal_.primary).withAlpha(a));
     g.fillRect(x, y - big * 0.15f, unit * 0.012f, big * 1.25f + (c.subtext.empty() ? 0 : small * 1.2f));
@@ -217,6 +219,101 @@ void VideoRenderer::drawTitle(juce::Graphics& g, const ynot::VideoClip& c, doubl
         g.setFont(juce::FontOptions(small));
         g.setColour(col(pal_.text).withAlpha(0.85f * a));
         g.drawText(c.subtext, juce::Rectangle<float>(tx, y, w_ * 0.86f, small * 1.3f), juce::Justification::centredLeft, true);
+    }
+}
+
+// Captions: the line being sung, laid out in rows, animated per the style.
+void VideoRenderer::drawCaptions(juce::Graphics& g, double t) {
+    const auto [li, wi] = ynot::activeCaption(edit_.captions, t);
+    if (li < 0) return;
+    const auto& line = edit_.captions[static_cast<size_t>(li)];
+    const auto& st = edit_.captionStyle;
+    const float unit = static_cast<float>(std::min(w_, h_));
+    const bool pop = st.animation == ynot::CaptionAnimation::WordPop;
+    float size = unit * st.size * (pop ? 1.6f : 1.f);
+    juce::Font font(juce::FontOptions(juce::String(st.font), size, st.bold ? juce::Font::bold : juce::Font::plain));
+    // Fade the whole line in and out.
+    const double fadeIn = std::clamp((t - (line.start() - 0.15)) / 0.15, 0.0, 1.0);
+    const double fadeOut = std::clamp((line.end() + 0.25 - t) / 0.25, 0.0, 1.0);
+    const float lineAlpha = static_cast<float>(std::min(fadeIn, fadeOut));
+    struct Placed {
+        juce::String text;
+        float x, y, w;
+        int index;
+    };
+    std::vector<Placed> placed;
+    const float maxW = w_ * 0.86f, space = juce::GlyphArrangement::getStringWidth(font, " ");
+    std::vector<std::vector<Placed>> rows(1);
+    float rowW = 0;
+    for (size_t i = 0; i < line.words.size(); ++i) {
+        if (pop && static_cast<int>(i) != std::max(0, wi)) continue;
+        juce::String word(line.words[i].text);
+        if (st.uppercase) word = word.toUpperCase();
+        const float ww = juce::GlyphArrangement::getStringWidth(font, word);
+        if (rowW > 0 && rowW + space + ww > maxW) {
+            rows.emplace_back();
+            rowW = 0;
+        }
+        rows.back().push_back({word, rowW + (rowW > 0 ? space : 0), 0, ww, static_cast<int>(i)});
+        rowW += (rowW > 0 ? space : 0) + ww;
+    }
+    const float lineH = size * 1.2f;
+    const float blockH = lineH * static_cast<float>(rows.size());
+    const float centreY = st.position == 2 ? h_ * 0.16f : st.position == 1 ? h_ * 0.5f : h_ * (h_ > w_ ? 0.74f : 0.8f);
+    float y = centreY - blockH / 2;
+    for (auto& row : rows) {
+        const float rw = row.empty() ? 0 : row.back().x + row.back().w;
+        const float x0 = (w_ - rw) / 2;
+        for (auto& p : row) {
+            p.x += x0;
+            p.y = y;
+            placed.push_back(p);
+        }
+        y += lineH;
+    }
+    if (placed.empty()) return;
+    if (st.box) {
+        float l = 1e9f, r = -1e9f;
+        for (const auto& p : placed) {
+            l = std::min(l, p.x);
+            r = std::max(r, p.x + p.w);
+        }
+        g.setColour(juce::Colours::black.withAlpha(0.55f * lineAlpha));
+        g.fillRoundedRectangle(l - size * 0.4f, centreY - blockH / 2 - size * 0.15f, r - l + size * 0.8f, blockH + size * 0.3f, size * 0.3f);
+    }
+    const auto base = col(st.color), hi = col(st.highlight);
+    for (const auto& p : placed) {
+        const auto& word = line.words[static_cast<size_t>(p.index)];
+        const bool sung = t >= word.end, current = p.index == wi;
+        if (st.animation == ynot::CaptionAnimation::Typewriter && t < word.start) continue;
+        juce::Colour c = base;
+        float scale = 1.f, dy = 0;
+        const float wordP = static_cast<float>(std::clamp((t - word.start) / std::max(0.05, word.end - word.start), 0.0, 1.0));
+        switch (st.animation) {
+            case ynot::CaptionAnimation::Karaoke: c = (sung || current) ? hi : base; break;
+            case ynot::CaptionAnimation::WordPop: c = hi; scale = 0.85f + 0.15f * ease(std::min(1.f, wordP * 4.f)); break;
+            case ynot::CaptionAnimation::LineFade: c = current ? base.interpolatedWith(hi, 0.6f) : base; break;
+            case ynot::CaptionAnimation::Typewriter: c = current ? hi : base; break;
+            case ynot::CaptionAnimation::Bounce:
+                c = (sung || current) ? hi : base;
+                if (current) dy = -size * 0.18f * std::sin(std::min(1.f, wordP * 2.f) * juce::MathConstants<float>::pi);
+                break;
+        }
+        juce::GlyphArrangement ga;
+        ga.addLineOfText(font, p.text, 0, 0);
+        juce::Path path;
+        ga.createPath(path);
+        const auto at = juce::AffineTransform::scale(scale, scale, p.w / 2, -size * 0.35f).translated(p.x, p.y + size + dy);
+        path.applyTransform(at);
+        if (st.outline) {
+            g.setColour(juce::Colours::black.withAlpha(0.35f * lineAlpha));
+            g.fillPath(path, juce::AffineTransform::translation(size * 0.04f, size * 0.06f));  // soft drop shadow
+            g.setColour(juce::Colours::black.withAlpha(0.8f * lineAlpha));
+            g.strokePath(path, juce::PathStrokeType(std::max(1.f, size * 0.07f), juce::PathStrokeType::curved,
+                                                    juce::PathStrokeType::rounded));
+        }
+        g.setColour(c.withMultipliedAlpha(lineAlpha));
+        g.fillPath(path);
     }
 }
 
@@ -320,8 +417,15 @@ void VideoRenderer::render(int frame, juce::Image& out) {
         }
     }
     // The look: grade, lens and film.
-    juce::Image::BitmapData bd(out, juce::Image::BitmapData::readWrite);
-    grader_.apply(bd.data, bd.lineStride, frame, vf(frame), threads_);
+    {
+        juce::Image::BitmapData bd(out, juce::Image::BitmapData::readWrite);
+        grader_.apply(bd.data, bd.lineStride, frame, vf(frame), threads_);
+    }
+    // Captions go on top of the look, so text stays crisp and its colours exact.
+    if (edit_.showCaptions && !edit_.captions.empty()) {
+        juce::Graphics g(out);
+        drawCaptions(g, t);
+    }
 }
 
 juce::Image VideoRenderer::render(int frame) {

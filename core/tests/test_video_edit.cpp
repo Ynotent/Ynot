@@ -180,3 +180,34 @@ TEST("video edit: a phone clip of the performance is synced to the song by its s
     CHECK(back.clips[0].kind == VideoClipKind::Movie && back.clips[0].synced);
     CHECK_NEAR(back.clips[0].syncSongTime, 7.3, 1e-9);
 }
+
+TEST("captions: lyrics become lines of words; tap sync times lines and words") {
+    auto lines = captionsFromLyrics("[Verse 1]\nCity lights are calling me\n\n  Out on the  midnight drive  \r\n(x2)\nWe don't stop");
+    CHECK_EQ(lines.size(), size_t(3));
+    CHECK_EQ(lines[1].words.size(), size_t(5));
+    CHECK_EQ(lines[1].text(), std::string("Out on the midnight drive"));  // extra spaces dropped
+    applyLineTaps(lines, {1.0, 4.0, 7.5});
+    CHECK_NEAR(lines[0].start(), 1.0, 1e-9);
+    CHECK(lines[0].end() <= 4.0);
+    CHECK(lines[0].words[1].start > lines[0].words[0].start);
+    // Longer words get more time.
+    CHECK(lines[0].words[2].end - lines[0].words[2].start > lines[0].words[3].end - lines[0].words[3].start - 1e-9 ||
+          lines[0].words[2].text.size() <= lines[0].words[3].text.size());
+    auto [li, wi] = activeCaption(lines, 4.01);
+    CHECK_EQ(li, 1);
+    CHECK_EQ(wi, 0);
+    CHECK_EQ(activeCaption(lines, 0.5).first, -1);
+    applyWordTaps(lines, {0.5, 0.9, 1.3});
+    CHECK_NEAR(lines[0].words[2].start, 1.3, 1e-9);
+    nudgeLine(lines[2], -0.25);
+    CHECK_NEAR(lines[2].start(), 7.25, 1e-9);
+    VideoEdit e;
+    e.captions = lines;
+    e.captionStyle.font = "Futura";
+    e.captionStyle.animation = CaptionAnimation::WordPop;
+    const auto back = videoEditFromJson(Json::parse(videoEditToJson(e).dump()));
+    CHECK_EQ(back.captions.size(), size_t(3));
+    CHECK_EQ(back.captions[1].words[3].text, std::string("midnight"));
+    CHECK_EQ(back.captionStyle.font, std::string("Futura"));
+    CHECK(back.captionStyle.animation == CaptionAnimation::WordPop);
+}
