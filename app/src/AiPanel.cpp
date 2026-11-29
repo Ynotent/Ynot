@@ -110,11 +110,11 @@ void AiResultsPanel::detectKeyAndChords(Session& session, const Theme& theme) {
     });
 }
 
-void aiAudioToMidi(Session& session, const std::string& trackId, const std::string& clipId) {
+void aiAudioToMidi(Session& session, const std::string& trackId, const std::string& clipId, bool polyphonic) {
     session.convertClipToMidi(trackId, clipId, [](const juce::String& err) {
         if (err.isNotEmpty())
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Audio to MIDI", err);
-    });
+    }, polyphonic);
 }
 
 void aiDetectTempo(Session& session, const std::string& trackId, const std::string& clipId) {

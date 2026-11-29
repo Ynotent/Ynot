@@ -2038,6 +2038,8 @@ void MainComponent::addAiItems(juce::PopupMenu& m) {
     const auto toMidi = Session::aiAvailable(ynot::AiFeature::TranscribeAudioToMidi);
     m.addItem(audioClip ? juce::String("Audio to MIDI (selected clip)") : juce::String("Audio to MIDI (select an audio clip first)"),
               audioClip && toMidi.available, false, [this, tid, cid] { aiAudioToMidi(session_, tid, cid); });
+    m.addItem("Audio to MIDI: chords (polyphonic, selected clip)", audioClip && toMidi.available, false,
+              [this, tid, cid] { aiAudioToMidi(session_, tid, cid, true); });
     m.addItem(audioClip ? juce::String("Detect Tempo (selected clip)") : juce::String("Detect Tempo (select an audio clip first)"),
               audioClip, false, [this, tid, cid] { aiDetectTempo(session_, tid, cid); });
     m.addItem("Send Selected Clip to Sampler", audioClip, false, [this, tid, cid] {

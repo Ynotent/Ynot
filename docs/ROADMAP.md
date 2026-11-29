@@ -411,7 +411,7 @@ Still to do:
 
 ### M7: AI features
 - Done (on-device, every platform): chord and key detection, tempo detection,
-  audio-to-MIDI (monophonic), vocal tuning (Ynot Tune), mix assistant, mastering assistant. Not yet: polyphonic audio-to-MIDI.
+  audio-to-MIDI (monophonic and polyphonic), vocal tuning (Ynot Tune), mix assistant, mastering assistant.
 - On-device: chord and key detection, vocal tuning.
 - On-device or cloud: stem separation, audio-to-MIDI, mix and mastering assistants.
 - Cloud: text-to-MIDI ideas.

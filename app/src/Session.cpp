@@ -1147,7 +1147,7 @@ int Session::applyKeyToTune(const ynot::KeyEstimate& k) {
 }
 
 void Session::convertClipToMidi(const std::string& trackId, const std::string& clipId,
-                                std::function<void(const juce::String&)> done) {
+                                std::function<void(const juce::String&)> done, bool polyphonic) {
     if (!loaded_) return;
     const auto avail = aiAvailable(ynot::AiFeature::TranscribeAudioToMidi);
     if (!avail.available) {
@@ -1155,17 +1155,18 @@ void Session::convertClipToMidi(const std::string& trackId, const std::string& c
         return;
     }
     runInBackground(
-        [p = project_, dir = dir_.getFullPathName().toStdString(), trackId, clipId] {
+        [p = project_, dir = dir_.getFullPathName().toStdString(), trackId, clipId, polyphonic] {
             ynot::PackageMediaProvider media(dir);
             ynot::Project copy = p;
-            auto id = ynot::audioClipToMidi(copy, media, trackId, clipId);
+            auto id = ynot::audioClipToMidi(copy, media, trackId, clipId, polyphonic);
             std::optional<ynot::Track> made;
             if (id) made = *copy.findTrack(*id);
             return made;
         },
-        [this, done, trackId](std::optional<ynot::Track> made) {
+        [this, done, trackId, polyphonic](std::optional<ynot::Track> made) {
             if (!made) {
-                done("No clear melody was found. Audio to MIDI works on one note at a time (a voice, bass or lead).");
+                done(polyphonic ? "No clear notes were found in this clip."
+                                : "No clear melody was found. For chords (piano, guitar, pads) use Audio to MIDI: chords.");
                 return;
             }
             edit([&](ynot::Project& p) {

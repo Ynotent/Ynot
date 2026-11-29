@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <cstdio>
+
 #include "helpers.hpp"
 #include "test.hpp"
 
@@ -150,4 +153,30 @@ TEST("ai: audio to MIDI transcribes a sung melody") {
     CHECK(id.has_value());
     const Track* t = p.findTrack(*id);
     CHECK(t && t->instrument && t->midiClips.size() == 1 && t->midiClips[0].notes.size() == 4);
+}
+
+TEST("ai: polyphonic audio to MIDI finds the notes of chords") {
+    auto dir = th::tempDir("ai-poly");
+    // C major, F major (with the A below), G7: 1 s each.
+    const std::vector<std::vector<int>> seq{{60, 64, 67}, {57, 65, 72}, {55, 59, 62, 65}};
+    AudioBuffer a = chords(seq, 1.0);
+    Project p = withAudio(a, dir);
+    auto notes = transcribePolyphonic(a, p, 0);
+    int hits = 0, extras = 0;
+    for (size_t c = 0; c < seq.size(); ++c) {
+        const int64_t from = static_cast<int64_t>(c) * 2 * kQ, to = from + 2 * kQ;  // 1 s = 2 beats at 120
+        std::vector<int> found;
+        for (const auto& n : notes)
+            if (n.tick >= from - 60 && n.tick < from + 200 && n.tick + n.lengthTick > from + kQ / 2) found.push_back(n.pitch);
+        for (int want : seq[c]) hits += std::find(found.begin(), found.end(), want) != found.end();
+        for (int got : found) extras += std::find(seq[c].begin(), seq[c].end(), got) == seq[c].end();
+        (void)to;
+    }
+    CHECK(hits >= 9);
+    CHECK(extras <= 2);
+    PackageMediaProvider media(dir);
+    auto id = audioClipToMidi(p, media, "a", p.tracks[0].audioClips[0].id, true);
+    CHECK(id.has_value());
+    const Track* t = p.findTrack(*id);
+    CHECK(t && t->instrument && t->instrument->uid == std::string(kBuiltinKeys) && t->midiClips.size() == 1);
 }

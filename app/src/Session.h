@@ -291,7 +291,7 @@ public:
     // Sets every Ynot Tune on the song to this key. Returns how many were changed.
     int applyKeyToTune(const ynot::KeyEstimate& k);
     void convertClipToMidi(const std::string& trackId, const std::string& clipId,
-                           std::function<void(const juce::String& error)> done);
+                           std::function<void(const juce::String& error)> done, bool polyphonic = false);
     void detectClipTempo(const std::string& trackId, const std::string& clipId,
                          std::function<void(ynot::TempoEstimate)> done);
 

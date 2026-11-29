@@ -418,3 +418,9 @@ The marker track sits at the top of the ruler (View > Marker track; it appears b
 | Option-drag a section (Option held when you let go) | Copy it there; what's after moves later |
 | Right-click a section | Duplicate, Copy to the end, Move earlier / later, Loop it, Select its regions, Length, Delete section and its music, Remove the marker only |
 Regions crossing a section edge are split there, so a section always carries exactly its own bars.
+
+## Audio to MIDI
+Right-click an audio region (or the AI menu):
+- **Audio to MIDI (melody, bass or voice)**: one note at a time, onto a new Ynot Synth track.
+- **Audio to MIDI: chords**: polyphonic (piano, guitar, pads, up to 6 notes at once, C2-C7), onto a new Ynot Keys track under the original.
+Both run on this device; the original audio is untouched.

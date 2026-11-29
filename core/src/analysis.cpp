@@ -5,6 +5,8 @@
 #include <numeric>
 
 #include "fft_internal.hpp"
+#include "ynot/factory.hpp"
+#include <array>
 #include "ynot/demo.hpp"
 #include "ynot/drums.hpp"
 #include "ynot/edit.hpp"
@@ -349,8 +351,153 @@ std::vector<MidiNote> transcribeMelody(const AudioBuffer& a, const Project& p, i
     return notes;
 }
 
+std::vector<MidiNote> transcribePolyphonic(const AudioBuffer& a, const Project& p, int64_t startTick, int maxVoices) {
+    std::vector<MidiNote> notes;
+    if (a.sampleRate <= 0) return notes;
+    // Work at about 22 kHz (enough for 6 harmonics of the notes we look for, and 4x cheaper).
+    auto x = mono(a, 0, -1);
+    double sr = a.sampleRate;
+    if (sr > 30000) {
+        const int f = static_cast<int>(std::lround(sr / 22050.0));
+        std::vector<float> y(x.size() / static_cast<size_t>(f));
+        for (size_t i = 0; i < y.size(); ++i) {
+            double acc = 0;
+            for (int k = 0; k < f; ++k) acc += x[i * static_cast<size_t>(f) + static_cast<size_t>(k)];
+            y[i] = static_cast<float>(acc / f);
+        }
+        x.swap(y);
+        sr /= f;
+    }
+    const int N = 4096;                                       // ~5.4 Hz bins at 22 kHz
+    const int hop = std::max(1, static_cast<int>(sr * 0.01));  // 10 ms
+    const int64_t n = static_cast<int64_t>(x.size());
+    if (n < N / 2) return notes;
+    const int64_t frames = std::max<int64_t>(1, (n - N / 2) / hop);
+    constexpr int kLo = 36, kHi = 96;  // C2 .. C7
+    std::vector<double> window(static_cast<size_t>(N));
+    for (int i = 0; i < N; ++i) window[static_cast<size_t>(i)] = 0.5 - 0.5 * std::cos(2 * kPi * i / N);
+    const detail::Fft fft(N);
+    std::vector<std::complex<double>> buf(static_cast<size_t>(N));
+    std::vector<double> mag(static_cast<size_t>(N / 2));
+    // active[f][pitch - kLo] = salience (0 = off)
+    std::vector<std::array<float, kHi - kLo + 1>> active(static_cast<size_t>(frames));
+    std::vector<double> frameLevel(static_cast<size_t>(frames));
+    double peakLevel = 0;
+    auto binOf = [&](double hz) { return hz * N / sr; };
+    auto peakNear = [&](double hz, double cents) {  // largest magnitude within +/- cents of hz
+        const double lo = binOf(hz * std::pow(2.0, -cents / 1200)), hi = binOf(hz * std::pow(2.0, cents / 1200));
+        double m = 0;
+        for (int k = std::max(1, static_cast<int>(std::floor(lo))); k <= std::min(N / 2 - 1, static_cast<int>(std::ceil(hi))); ++k)
+            m = std::max(m, mag[static_cast<size_t>(k)]);
+        return m;
+    };
+    auto damp = [&](double hz, double cents, double factor) {
+        const double lo = binOf(hz * std::pow(2.0, -cents / 1200)), hi = binOf(hz * std::pow(2.0, cents / 1200));
+        for (int k = std::max(1, static_cast<int>(std::floor(lo)) - 1); k <= std::min(N / 2 - 1, static_cast<int>(std::ceil(hi)) + 1); ++k)
+            mag[static_cast<size_t>(k)] *= factor;
+    };
+    for (int64_t f = 0; f < frames; ++f) {
+        const int64_t start = f * hop - N / 2;
+        double energy = 0;
+        for (int i = 0; i < N; ++i) {
+            const int64_t j = start + i;
+            const double v = j >= 0 && j < n ? x[static_cast<size_t>(j)] : 0.0;
+            energy += v * v;
+            buf[static_cast<size_t>(i)] = v * window[static_cast<size_t>(i)];
+        }
+        frameLevel[static_cast<size_t>(f)] = std::sqrt(energy / N);
+        peakLevel = std::max(peakLevel, frameLevel[static_cast<size_t>(f)]);
+        fft.run(buf, false);
+        for (int k = 0; k < N / 2; ++k) mag[static_cast<size_t>(k)] = std::abs(buf[static_cast<size_t>(k)]);
+        double firstSalience = 0;
+        for (int voice = 0; voice < maxVoices; ++voice) {
+            // Harmonic summation: each candidate pitch scores its first 6 harmonics.
+            int best = -1;
+            double bestS = 0;
+            for (int m = kLo; m <= kHi; ++m) {
+                const double f0 = 440.0 * std::pow(2.0, (m - 69) / 12.0);
+                const double fund = peakNear(f0, 40);
+                if (fund <= 0) continue;
+                double sal = 0, w = 1;
+                for (int h = 1; h <= 6; ++h, w *= 0.8) {
+                    if (f0 * h > sr * 0.45) break;
+                    sal += w * peakNear(f0 * h, 40);
+                }
+                // A real note has a real fundamental (avoids octave-below ghosts).
+                if (fund < 0.15 * sal) continue;
+                if (sal > bestS) {
+                    bestS = sal;
+                    best = m;
+                }
+            }
+            if (best < 0) break;
+            if (voice == 0) firstSalience = bestS;
+            else if (bestS < 0.22 * firstSalience) break;  // much weaker than the loudest: leftovers
+            active[static_cast<size_t>(f)][static_cast<size_t>(best - kLo)] = static_cast<float>(bestS);
+            // Explain away this note's harmonics before looking for the next one.
+            const double f0 = 440.0 * std::pow(2.0, (best - 69) / 12.0);
+            for (int h = 1; h <= 8; ++h) damp(f0 * h, 45, h == 1 ? 0.0 : 0.25);
+        }
+    }
+    // Quiet frames are silence.
+    for (int64_t f = 0; f < frames; ++f)
+        if (frameLevel[static_cast<size_t>(f)] < 0.02 * peakLevel) active[static_cast<size_t>(f)].fill(0.f);
+    // Notes: runs of frames per pitch (3-frame smoothing), at least 60 ms, small gaps bridged.
+    double maxSal = 0;
+    for (const auto& fr : active)
+        for (float v : fr) maxSal = std::max(maxSal, static_cast<double>(v));
+    if (maxSal <= 0) return notes;
+    const double startSec = p.tickToSeconds(static_cast<double>(startTick));
+    auto tickAt = [&](int64_t frame) {
+        const double sec = startSec + static_cast<double>(frame * hop) / sr;
+        return static_cast<int64_t>(std::llround(p.secondsToTick(sec))) - startTick;
+    };
+    for (int m = kLo; m <= kHi; ++m) {
+        const auto idx = static_cast<size_t>(m - kLo);
+        auto on = [&](int64_t f) {
+            if (f < 0 || f >= frames) return false;
+            int c = 0;
+            for (int64_t k = f - 1; k <= f + 1; ++k)
+                if (k >= 0 && k < frames && active[static_cast<size_t>(k)][idx] > 0) ++c;
+            return c >= 2;
+        };
+        int64_t f = 0;
+        while (f < frames) {
+            if (!on(f)) {
+                ++f;
+                continue;
+            }
+            int64_t e = f;
+            double sal = 0;
+            while (e < frames) {
+                if (on(e)) {
+                    sal = std::max(sal, static_cast<double>(active[static_cast<size_t>(e)][idx]));
+                    ++e;
+                } else if (e + 3 < frames && (on(e + 1) || on(e + 2) || on(e + 3))) {
+                    ++e;  // bridge a gap under 40 ms
+                } else {
+                    break;
+                }
+            }
+            if (e - f >= 6) {
+                MidiNote nt;
+                nt.tick = std::max<int64_t>(0, tickAt(f));
+                nt.lengthTick = std::max<int64_t>(1, tickAt(e) - nt.tick);
+                nt.pitch = m;
+                nt.velocity = std::clamp(static_cast<int>(40 + 87 * std::sqrt(sal / maxSal)), 1, 127);
+                notes.push_back(nt);
+            }
+            f = e + 1;
+        }
+    }
+    std::sort(notes.begin(), notes.end(), [](const MidiNote& a2, const MidiNote& b) {
+        return a2.tick != b.tick ? a2.tick < b.tick : a2.pitch < b.pitch;
+    });
+    return notes;
+}
+
 std::optional<std::string> audioClipToMidi(Project& p, MediaProvider& media, const std::string& trackId,
-                                           const std::string& clipId) {
+                                           const std::string& clipId, bool polyphonic) {
     const Track* t = p.findTrack(trackId);
     if (!t) return std::nullopt;
     const AudioClip* clip = nullptr;
@@ -359,11 +506,12 @@ std::optional<std::string> audioClipToMidi(Project& p, MediaProvider& media, con
     if (!clip) return std::nullopt;
     const AudioBuffer audio = clipAudio(p, media, trackId, clipId);
     const int64_t start = clip->startTick, length = clip->lengthTick;
-    auto notes = transcribeMelody(audio, p, start);
+    auto notes = polyphonic ? transcribePolyphonic(audio, p, start) : transcribeMelody(audio, p, start);
     if (notes.empty()) return std::nullopt;
-    const std::string name = t->name + " (MIDI)";
+    const std::string name = t->name + (polyphonic ? " (MIDI chords)" : " (MIDI)");
     const std::string id = addTrack(p, TrackKind::Instrument, name);
-    setInstrument(p, id, makeBuiltin(kBuiltinSynth, "Ynot Synth"));
+    if (polyphonic) setInstrument(p, id, makeBuiltin(kBuiltinKeys, "Ynot Keys"));
+    else setInstrument(p, id, makeBuiltin(kBuiltinSynth, "Ynot Synth"));
     p.findTrack(id)->midiClips.push_back({newId(), start, length, std::move(notes), std::nullopt, {}});
     return id;
 }

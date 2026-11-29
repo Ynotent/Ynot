@@ -27,7 +27,7 @@ private:
 };
 
 // Clip tools (audio clips). Results and problems are reported to the user.
-void aiAudioToMidi(Session& session, const std::string& trackId, const std::string& clipId);
+void aiAudioToMidi(Session& session, const std::string& trackId, const std::string& clipId, bool polyphonic = false);
 void aiDetectTempo(Session& session, const std::string& trackId, const std::string& clipId);
 
 }  // namespace ynotapp

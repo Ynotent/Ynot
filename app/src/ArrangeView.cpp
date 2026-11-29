@@ -1794,6 +1794,8 @@ private:
             m.addItem(toMidi.available ? juce::String("Audio to MIDI (melody, bass or voice)")
                                        : "Audio to MIDI (" + juce::String(toMidi.reason) + ")",
                       toMidi.available, false, [this, c] { aiAudioToMidi(owner_.session_, c.trackId, c.clipId); });
+            m.addItem("Audio to MIDI: chords (piano, guitar, pads; polyphonic)", toMidi.available, false,
+                      [this, c] { aiAudioToMidi(owner_.session_, c.trackId, c.clipId, true); });
             m.addItem("Detect tempo of this clip", [this, c] { aiDetectTempo(owner_.session_, c.trackId, c.clipId); });
             m.addItem("Send to Sampler (chop onto pads)", [this, c] {
                 const auto id = owner_.session_.sendClipToSampler(c.trackId, c.clipId);

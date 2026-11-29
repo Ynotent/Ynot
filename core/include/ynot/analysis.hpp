@@ -62,10 +62,15 @@ TempoEstimate detectTempo(const AudioBuffer& a);
 // Monophonic transcription. Notes are relative to the start of `a` in ticks, using the song's
 // tempo map from `startTick` (where the audio sits in the song).
 std::vector<MidiNote> transcribeMelody(const AudioBuffer& a, const Project& p, int64_t startTick);
-// Turns an audio clip into a MIDI clip on a new instrument track (Ynot Synth) at the same
-// place. Returns the new track id, or nothing if no notes were found.
+// Polyphonic transcription (chords, piano, guitar, pads): up to `maxVoices` notes at a time,
+// C2..C7. Each 10 ms frame finds the strongest pitch by its harmonics, removes them, and looks
+// again; frames join into notes (60 ms or longer) with velocities from their strength.
+std::vector<MidiNote> transcribePolyphonic(const AudioBuffer& a, const Project& p, int64_t startTick, int maxVoices = 6);
+// Turns an audio clip into a MIDI clip on a new instrument track at the same place: one note
+// at a time (voice, bass, lead) onto Ynot Synth, or polyphonic (chords) onto Ynot Keys.
+// Returns the new track id, or nothing if no notes were found.
 std::optional<std::string> audioClipToMidi(Project& p, MediaProvider& media, const std::string& trackId,
-                                           const std::string& clipId);
+                                           const std::string& clipId, bool polyphonic = false);
 
 // Whether a track is percussion (left out of key/chord analysis).
 bool isPercussionTrack(const Track& t);
