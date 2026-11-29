@@ -178,6 +178,11 @@ jobs:
           lipo -archs build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot | grep -q arm64
           # The Audio Unit out-of-process patch was applied to JUCE.
           grep -q "Ynot: an AU v2 plug-in" build/_deps/juce-src/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm
+          # One consistent ad-hoc signature over the whole bundle (both architectures, every
+          # embedded library), checked strictly, so macOS sees a sealed app rather than a
+          # "damaged" one. (Not Apple-notarized: see docs/DOWNLOADS.md.)
+          codesign --force --deep --sign - build/app/YnotApp_artefacts/Release/Ynot.app
+          codesign --verify --deep --strict --verbose=2 build/app/YnotApp_artefacts/Release/Ynot.app
           # Downloadable build (unsigned, not notarized: see docs/DOWNLOADS.md).
           ditto -c -k --keepParent build/app/YnotApp_artefacts/Release/Ynot.app Ynot-macOS-AppleSilicon.zip  # universal; name kept for links
           # The app has its icon.
