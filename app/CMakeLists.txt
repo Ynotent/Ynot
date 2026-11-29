@@ -23,6 +23,10 @@ set(YNOT_APP_SOURCES
     src/PianoRollView.cpp
     src/PluginSelector.cpp
     src/SunoFolder.cpp
+    src/VideoWriter.cpp
+    src/VideoRenderer.cpp
+    src/VideoMaker.cpp
+    src/VideoEditor.cpp
     src/MidiClock.cpp
     src/MainComponent.cpp
     src/ArrangeView.cpp
@@ -54,11 +58,13 @@ juce_add_gui_app(YnotApp
 target_sources(YnotApp PRIVATE src/Main.cpp ${YNOT_APP_SOURCES})
 if(WIN32)
     # Media Foundation: WMV/WMA/MP4/M4A/AAC import (audio from video containers too).
-    target_sources(YnotApp PRIVATE src/MediaFoundationDecoder.cpp)
+    target_sources(YnotApp PRIVATE src/MediaFoundationDecoder.cpp src/VideoWriterWindows.cpp)
     target_link_libraries(YnotApp PRIVATE mf mfplat mfreadwrite mfuuid ole32)
 endif()
 if(APPLE)
-    target_sources(YnotApp PRIVATE src/AppleAacEncoder.cpp)  # M4A export
+    target_sources(YnotApp PRIVATE src/AppleAacEncoder.cpp src/VideoWriterApple.mm)  # M4A + MP4 export
+    set_source_files_properties(src/VideoWriterApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(YnotApp PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
 endif()
 
 set(YNOT_JUCE_DEFS

@@ -3,6 +3,7 @@
 #include "AiPanel.h"
 #include "CreatorPanels.h"
 #include "SunoFolder.h"
+#include "VideoEditor.h"
 #include "MixAssistantPanel.h"
 #include "CollabPanel.h"
 #include "HelpPanel.h"
@@ -892,6 +893,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Collaborate Live...", {}, hasSong || true, collab_ && collab_->active(),
                 [this] { openCollaborate(); });
             add("Send Song as a File (.ynotsong)...", {}, hasSong, false, [this] { shareSongFile(); });
+            add("Make a Music Video...", {}, hasSong, false, [this] { VideoEditor::show(session_, theme_); });
             add("Suno Folder (your Suno downloads)...", {}, true, false, [this] {
                 SunoFolderPanel::show(session_, theme_, [this](const std::string& id) { openSampler(id); });
             });
@@ -1444,6 +1446,7 @@ void MainComponent::addAiItems(juce::PopupMenu& m) {
     const bool hasSong = session_.hasProject();
     m.addSectionHeader("Ynot AI (runs on this device)");
     m.addItem("Mix Assistant (mix and master my song)...", hasSong, false, [this] { MixAssistantPanel::show(session_, theme_); });
+    m.addItem("Music Video Maker (free, on this computer)...", hasSong, false, [this] { VideoEditor::show(session_, theme_); });
     m.addItem("Make an Original Idea from a Reference Song...", hasSong, false,
               [this] { InspirePanel::chooseReferenceAndShow(session_, theme_); });
     m.addItem("Detect Key & Chords...", hasSong, false, [this] { AiResultsPanel::detectKeyAndChords(session_, theme_); });

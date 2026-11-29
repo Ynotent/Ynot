@@ -48,6 +48,9 @@ add_library(ynot_core STATIC
     core/src/notes.cpp
     core/src/regions.cpp
     core/src/library_folder.cpp
+    core/src/visualizer.cpp
+    core/src/video_look.cpp
+    core/src/video_edit.cpp
     core/src/mixassist.cpp
     core/src/inspire.cpp
     core/src/packs.cpp
@@ -114,6 +117,8 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_notes.cpp
         core/tests/test_regions.cpp
         core/tests/test_library_folder.cpp
+        core/tests/test_visualizer.cpp
+        core/tests/test_video_edit.cpp
         core/tests/test_inspire.cpp
         core/tests/test_packs.cpp
         core/tests/test_tempo.cpp

@@ -19,6 +19,10 @@
 #include "MixAssistantPanel.h"
 #include "MainComponent.h"
 #include "SunoFolder.h"
+#include "VideoEditor.h"
+#include "VideoMaker.h"
+#include "VideoRenderer.h"
+#include "VideoWriter.h"
 #include "AudioImporter.h"
 #include "PluginSandbox.h"
 
@@ -1484,6 +1488,90 @@ public:
                 });
                 mc->arrange().setAutomationVisible(true);
             }
+        if (args.contains("--video-test") && session_->hasProject()) {  // makes a short music video and reads it back
+            const juce::File out(args[args.indexOf("--video-test") + 1].unquoted());
+            int failures = 0;
+            auto expect = [&](bool ok, const juce::String& what) {
+                std::cout << (ok ? "  ok   " : "  FAIL ") << what << std::endl;
+                failures += ok ? 0 : 1;
+            };
+            // A test photo (drawn here) in the song's video folder.
+            juce::Image photo(juce::Image::RGB, 1600, 1200, true);
+            {
+                juce::Graphics g(photo);
+                g.setGradientFill(juce::ColourGradient(juce::Colours::orange, 0, 0, juce::Colours::darkblue, 1600, 1200, false));
+                g.fillAll();
+                g.setColour(juce::Colours::white);
+                g.fillEllipse(600, 350, 400, 400);
+            }
+            const auto tmpPng = out.getSiblingFile("ynot-test-photo.png");
+            {
+                tmpPng.deleteFile();
+                juce::FileOutputStream os(tmpPng);
+                juce::PNGImageFormat().writeImageToStream(photo, os);
+            }
+            const auto stored = addVideoPhoto(*session_, tmpPng);
+            expect(!stored.empty(), "photos are copied into the song's video folder");
+            ynot::VideoEdit base = loadVideoEdit(*session_);
+            base.width = 540;
+            base.height = 960;
+            base.fps = 30;
+            base.duration = 4;
+            base.artist = "Ynot";
+            auto job = prepareVideoSection(*session_, 0, base.duration);
+            const auto section = renderVideoSection(job, session_->project(), 0, base.duration, base.fps);
+            expect(section.audio.frames() == static_cast<int64_t>(4 * 48000) && section.analysis.frames.size() == 120,
+                   "the song section renders and is analysed (one frame of features per video frame)");
+            int ok = 0;
+            for (const auto& look : ynot::videoLooks()) {
+                auto e = ynot::autoEdit({stored}, section.analysis, section.barSeconds, look, base);
+                VideoRenderer r(e, section.analysis, videoMediaDir(*session_), section.barSeconds, 270, 480);
+                const auto img = r.render(15);
+                ok += img.isValid() && img.getPixelAt(135, 240).getBrightness() > 0.02f;
+            }
+            expect(ok == static_cast<int>(ynot::videoLooks().size()), "every look renders a visible frame");
+            auto e = ynot::autoEdit({stored}, section.analysis, section.barSeconds, *ynot::findVideoLook("cinematic"), base);
+            ynot::VideoClip vis;
+            vis.kind = ynot::VideoClipKind::Visualizer;
+            vis.style = 2;
+            vis.duration = 2;
+            ynot::appendClip(e, vis);
+            e.clips.front().color.shadowsWheel = {200, 0.6f, 0};
+            saveVideoEdit(*session_, e);
+            expect(loadVideoEdit(*session_).clips.size() == e.clips.size(), "the edit is saved with the song");
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            VideoCodec codec = VideoCodec::H264;
+            if (args.contains("--video-codec")) {
+                const auto c = args[args.indexOf("--video-codec") + 1];
+                codec = c == "hevc" ? VideoCodec::HEVC : c == "prores" ? VideoCodec::ProRes422 : VideoCodec::H264;
+            }
+            const auto err = exportMusicVideo(e, section, videoMediaDir(*session_), out, {}, codec);
+            const auto secs = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+            expect(err.isEmpty(), "export finishes" + (err.isEmpty() ? juce::String() : ": " + err));
+            const auto probe = probeVideoFile(out);
+            expect(probe.ok && probe.width == 540 && probe.height == 960, "the video file opens: " + juce::String(probe.width) + "x" + juce::String(probe.height));
+            expect(std::abs(probe.seconds - 4.0) < 0.2, "it is 4 seconds long (" + juce::String(probe.seconds, 2) + " s)");
+            expect(probe.hasAudio, "it has the song's sound");
+            std::cout << "  (" << videoCodecName(codec) << " -> " << videoFormatName() << ", " << out.getSize() / 1024 << " KB, rendered in " << secs << " s)" << std::endl;
+            if (args.contains("--video-frames")) {  // a few frames as PNGs for a look
+                const juce::File dir(args[args.indexOf("--video-frames") + 1].unquoted());
+                dir.createDirectory();
+                e.width = 1080;
+                e.height = 1920;
+                for (const auto* id : {"cinematic", "trap", "rnb", "lofi", "edm", "mono"}) {
+                    e.lookId = id;
+                    VideoRenderer r(e, section.analysis, videoMediaDir(*session_), section.barSeconds, 540, 960);
+                    juce::FileOutputStream os(dir.getChildFile(juce::String(id) + ".png"));
+                    os.setPosition(0);
+                    os.truncate();
+                    juce::PNGImageFormat().writeImageToStream(r.render(20), os);
+                }
+            }
+            std::cout << (failures ? "VIDEO TEST FAILED" : "video test passed") << std::endl;
+            setApplicationReturnValue(failures ? 1 : 0);
+            quit();
+            return;
+        }
         if (args.contains("--show-mixer"))
             if (auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent())) mc->showPanel("mixer");
         if (args.contains("--show-chords") && session_->hasProject()) {  // UI checks: detected chords on the ruler
@@ -1506,6 +1594,21 @@ public:
             if (args.contains("--panel") && session_->hasProject()) {  // UI checks: clearance | inspire | packs
                 const auto which = args[args.indexOf("--panel") + 1];
                 if (which == "clearance") aiPanel_ = std::make_unique<ClearancePanel>(*session_, panelTheme);
+                if (which == "video") {  // the music video editor with a section ready
+                    auto ed = std::make_unique<VideoEditor>(*session_, panelTheme);
+                    const double dur = std::min(20.0, ed->edit().duration);
+                    auto job = prepareVideoSection(*session_, ed->edit().songStart, dur);
+                    auto sec = std::make_shared<VideoSection>(
+                        renderVideoSection(job, session_->project(), ed->edit().songStart, dur, ed->edit().fps));
+                    ed->setSectionForTesting(sec);
+                    for (const auto& c : ed->edit().clips)
+                        if (c.lane == 0 && c.kind == ynot::VideoClipKind::Photo) {
+                            ed->selectClipForTesting(c.id);
+                            break;
+                        }
+                    ed->setSize(1500, 940);
+                    aiPanel_ = std::move(ed);
+                }
                 if (which == "suno") aiPanel_ = std::make_unique<SunoFolderPanel>(*session_, panelTheme);
                 if (which == "packs") aiPanel_ = std::make_unique<SoundPacksPanel>(*session_, panelTheme);
                 if (which == "guide") aiPanel_.reset(HelpPanel::makeGuideForTesting(panelTheme));

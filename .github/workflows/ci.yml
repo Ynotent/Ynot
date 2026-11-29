@@ -131,6 +131,9 @@ jobs:
           build/ynot demo "$RUNNER_TEMP/keys.ynot"
           xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --open "$RUNNER_TEMP/keys.ynot" --keys-test
           xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --suno-test "$RUNNER_TEMP/suno/lib"
+          # Music video maker: render, grade, encode, read back.
+          build/ynot demo "$RUNNER_TEMP/video.ynot"
+          xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --open "$RUNNER_TEMP/video.ynot" --video-test "$RUNNER_TEMP/video.avi"
           # Live collaboration between two Ynot sessions: direct, then through the relay.
           xvfb-run -a build/app/YnotApp_artefacts/Release/Ynot --collab-test "$RUNNER_TEMP/collab-direct"
           python3 tools/relay/ynot_relay.py --port 47920 & relay=$!
@@ -154,6 +157,12 @@ jobs:
           build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --smoke-test "$RUNNER_TEMP/smoke.ynot"
           build/ynot demo "$RUNNER_TEMP/keys.ynot"
           build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --open "$RUNNER_TEMP/keys.ynot" --keys-test
+          # Music video: H.264, HEVC and ProRes through AVFoundation, read back with AVFoundation.
+          build/ynot demo "$RUNNER_TEMP/video.ynot"
+          for c in h264 hevc prores; do
+            ext=mp4; [ "$c" = prores ] && ext=mov
+            build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --open "$RUNNER_TEMP/video.ynot" --video-test "$RUNNER_TEMP/video-$c.$ext" --video-codec $c
+          done
           build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --collab-test "$RUNNER_TEMP/collab-direct"
           # The download must open on older Macs, not only on the runner's macOS 15.
           minos=$(otool -l build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot | awk '/minos/ {print $2; exit}')
@@ -194,6 +203,9 @@ jobs:
           cmake --build build --config Release -j
           ctest --test-dir build -C Release --output-on-failure
           build/app/YnotApp_artefacts/Release/Ynot.exe --smoke-test "$RUNNER_TEMP/smoke.ynot"
+          # Music video through Media Foundation's H.264 + AAC, read back with Media Foundation.
+          build/Release/ynot.exe demo "$RUNNER_TEMP/video.ynot"
+          build/app/YnotApp_artefacts/Release/Ynot.exe --open "$RUNNER_TEMP/video.ynot" --video-test "$RUNNER_TEMP/video.mp4"
           mkdir -p dist && cp build/app/YnotApp_artefacts/Release/Ynot.exe dist/
       - name: Installer (Inno Setup)
         shell: pwsh

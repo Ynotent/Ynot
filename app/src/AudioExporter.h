@@ -49,6 +49,10 @@ ExportJob prepareExport(const ynot::Project& p, ynot::MediaProvider& media, ynot
 // Returns an error message, or empty on success.
 juce::String runExport(ExportJob& job, const juce::File& file, const std::function<bool(double)>& progress = {});
 
+// Just the render (the music video maker encodes it itself). Set job.startFrame/endFrame and
+// autoTail first; call job.engine->seek(job.startFrame) after changing the start.
+ynot::AudioBuffer renderExportAudio(ExportJob& job, const std::function<bool(double)>& progress, bool& cancelled);
+
 // Both steps, on the calling thread (tests).
 juce::String exportSong(const ynot::Project& p, ynot::MediaProvider& media, ynot::PluginHost& host,
                         const ExportSettings& s, const juce::File& file);

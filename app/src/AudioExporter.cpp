@@ -218,6 +218,12 @@ juce::String runExport(ExportJob& job, const juce::File& file, const std::functi
     return err;
 }
 
+ynot::AudioBuffer renderExportAudio(ExportJob& job, const std::function<bool(double)>& progress, bool& cancelled) {
+    cancelled = false;
+    if (!job.engine || job.endFrame <= job.startFrame) return {};
+    return render(job, progress, cancelled);
+}
+
 juce::String exportSong(const ynot::Project& p, ynot::MediaProvider& media, ynot::PluginHost& host,
                         const ExportSettings& s, const juce::File& file) {
     auto job = prepareExport(p, media, host, s);
