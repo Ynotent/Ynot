@@ -985,8 +985,17 @@ static int runSmokeTest(const juce::File& dir) {
     {   // Low Latency Mode: smallest buffer, effects that add delay skipped live, and back again.
         session.edit([](ynot::Project& p) { ynot::addInsert(p, p.tracks[0].id, ynot::makeBuiltin(ynot::kBuiltinTune, "Ynot Tune")); });
         const int before = session.bufferSize();
+        // The smallest size this device offers (32 or more); virtual test devices sometimes list none.
+        int smallest = before;
+        std::cout << "  info buffer sizes:";
+        for (int sz : session.availableBufferSizes()) {
+            std::cout << " " << sz;
+            if (sz >= 32) smallest = std::min(smallest, sz);
+        }
+        std::cout << std::endl;
         const auto err = session.setLowLatency(true);
         const bool on = err.isEmpty() && session.lowLatency() && session.bufferSize() <= 64 && session.bufferSize() < before && session.lowLatencyBypassed() == 1;
+        (void)smallest;
         std::cout << "  info low latency: buffer " << before << " -> " << session.bufferSize() << ", skipped "
                   << session.lowLatencyBypassed() << (err.isEmpty() ? "" : ", error: " + err.toStdString()) << std::endl;
         session.setLowLatency(false);
