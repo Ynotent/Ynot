@@ -280,7 +280,7 @@ developers also ship VST3/AU versions of those.
 ## Routing (every track and aux)
 - Each track shows where it goes and its sends on its name line ("-> Group . Reverb -12");
   click that for the Sends / Output menu. Click a track to select it; the track menu opens from
-  its name or a right-click.
+  its name or a right-click; double-click a track to rename it.
 - Auxes have sends and an output too, so buses can feed other buses (no loops: those choices
   aren't offered).
 - Output can also be an interface output pair (Interface outputs: Out 3-4, 5-6...), straight to

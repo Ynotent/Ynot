@@ -225,7 +225,44 @@ public:
         owner_.setSelectedTracks({id_});  // a plain click ends a multi-track selection
         // The track menu opens from the name (with its arrow) or a right-click; clicking
         // anywhere else on the track only selects it.
-        if (e.mods.isPopupMenu() || menuArea_.contains(e.getPosition())) owner_.showTrackMenu(id_, this);
+        if (e.mods.isPopupMenu()) {
+            owner_.showTrackMenu(id_, this);
+        } else if (menuArea_.contains(e.getPosition()) && e.getNumberOfClicks() == 1) {
+            // Wait a moment: a second click renames instead.
+            const int token = ++clickToken_;
+            juce::Component::SafePointer<TrackHeader> safe(this);
+            juce::Timer::callAfterDelay(juce::MouseEvent::getDoubleClickTimeout() + 20, [safe, token] {
+                if (safe && safe->clickToken_ == token) safe->owner_.showTrackMenu(safe->id_, safe.getComponent());
+            });
+        }
+    }
+    // Double-click the track to rename it, typed right on the track.
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) return;
+        ++clickToken_;  // cancel the pending menu
+        auto* ed = new juce::TextEditor();
+        ed->setText(track_.name, false);
+        ed->setFont(juce::FontOptions(owner_.theme_.bodySize + 1.f, juce::Font::bold));
+        ed->setBounds(menuArea_.isEmpty() ? getLocalBounds().reduced(16, 6).withHeight(26) : menuArea_.withWidth(std::max(160, menuArea_.getWidth())).expanded(0, 2));
+        addAndMakeVisible(ed);
+        ed->selectAll();
+        ed->grabKeyboardFocus();
+        juce::Component::SafePointer<TrackHeader> safe(this);
+        auto finish = [safe, ed](bool commit) {
+            if (!safe || !ed->isVisible()) return;
+            ed->setVisible(false);
+            const auto name = ed->getText().trim().toStdString();
+            const auto id = safe->id_;
+            if (commit && !name.empty())
+                safe->owner_.session_.edit([&](ynot::Project& p) { ynot::renameTrack(p, id, name); });
+            juce::MessageManager::callAsync([safe, ed] {
+                if (safe) safe->removeChildComponent(ed);
+                delete ed;
+            });
+        };
+        ed->onReturnKey = [finish] { finish(true); };
+        ed->onFocusLost = [finish] { finish(true); };
+        ed->onEscapeKey = [finish] { finish(false); };
     }
     void triggerFreeze() { freeze_.triggerClick(); }
     bool canFreeze() const { return canFreeze_; }
@@ -264,6 +301,7 @@ private:
     juce::TextButton input_{"In 1"}, arm_{"R"}, mute_{"M"}, solo_{"S"}, lowLat_{"L"}, freeze_{"Freeze"};
     bool modClick_ = false, reordering_ = false;
     juce::Rectangle<int> routingArea_, menuArea_;
+    int clickToken_ = 0;
 };
 
 // ============================================================== ruler
