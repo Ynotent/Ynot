@@ -11,6 +11,7 @@
 #include "AiPanel.h"
 #include "AudioImporter.h"
 #include "QuantizeMenus.h"
+#include "ynot/markers.hpp"
 #include "RoutingMenu.h"
 #include "TunePanel.h"
 #include "ynot/edit.hpp"
@@ -41,6 +42,7 @@ namespace {
 constexpr int kRulerHeight = 42;
 constexpr int kCycleStrip = 13;  // top of the ruler: drag here to set the loop
 constexpr int kChordRowHeight = 18;  // detected chords, above the bar numbers
+constexpr int kMarkerRowHeight = 20; // marker track: markers and arrangement sections
 constexpr int kStackBelowWidth = 560;
 constexpr double kMinPixelsPerBeat = 8, kMaxPixelsPerBeat = 1200;
 double ticksToBeats(int64_t t) { return static_cast<double>(t) / ynot::kTicksPerQuarter; }
@@ -356,6 +358,11 @@ public:
         const auto& p = owner_.session_.project();
         auto& session = owner_.session_;
         int rh = getHeight();  // height of the ruler proper (under the chord row)
+        if (const int mr = markerRow(); mr > 0) {
+            paintMarkers(g, mr);
+            g.setOrigin(0, mr);
+            rh -= mr;
+        }
         // Detected chords (Ynot AI), in a row of their own along the top.
         if (const auto& chords = session.shownChords(); !chords.empty()) {
             g.setFont(juce::FontOptions(th.bodySize - 1.f, juce::Font::bold));
@@ -456,7 +463,8 @@ public:
     // Cycle strip (top): drag to draw the loop (it turns on), drag inside it to move it, drag
     // its edges to resize, click it to turn the loop on or off. Below: click/drag moves the
     // playhead; Shift+drag sets the punch range; Option/Alt+drag also draws the loop.
-    int cycleBottom() const { return kCycleStrip + (owner_.session_.shownChords().empty() ? 0 : kChordRowHeight); }
+    int cycleBottom() const { return markerRow() + kCycleStrip + (owner_.session_.shownChords().empty() ? 0 : kChordRowHeight); }
+    int markerRow() const { return owner_.markerRowHeight(); }
     enum class CycleDrag { None, New, Move, Start, End };
     void mouseMove(const juce::MouseEvent& e) override {
         auto cursor = juce::MouseCursor::NormalCursor;
@@ -478,10 +486,187 @@ public:
         if (fx > x0 && fx < x1) return CycleDrag::Move;
         return CycleDrag::New;
     }
+    // ---- marker track
+    static juce::Colour sectionColour(const std::string& name) {
+        static const juce::uint32 palette[] = {0xff5b8def, 0xffe0607e, 0xff3fbf8f, 0xffe7a23b, 0xff9b6bea, 0xff3fb7c9, 0xffd46cc0, 0xff8fbf3f};
+        size_t h = 0;
+        for (char c : name) {
+            if (c == ' ' || (c >= '0' && c <= '9')) continue;  // "Chorus 2" matches "Chorus"
+            h = h * 31 + static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return juce::Colour(palette[h % 8]);
+    }
+    void paintMarkers(juce::Graphics& g, int h) {
+        auto& th = owner_.theme_;
+        const auto& p = owner_.session_.project();
+        g.setColour(th.background.withAlpha(0.8f));
+        g.fillRect(juce::Rectangle<int>(owner_.laneX0(), 0, getWidth() - owner_.laneX0(), h));
+        g.setColour(th.textMuted);
+        g.setFont(juce::FontOptions(th.bodySize - 2.f));
+        g.drawText("Markers", owner_.laneX0() - 58, 0, 54, h, juce::Justification::right);
+        g.saveState();
+        g.reduceClipRegion(owner_.laneX0(), 0, getWidth() - owner_.laneX0(), h);
+        for (const auto& m : p.markers) {
+            const bool dragged = markerDrag_ && m.id == dragMarker_;
+            const int64_t at = dragged && markerMoved_ ? markerDropTick_ : m.tick;
+            const float x0 = static_cast<float>(owner_.tickToX(at));
+            if (ynot::isSection(m)) {
+                const float x1 = static_cast<float>(owner_.tickToX(at + m.lengthTick));
+                auto box = juce::Rectangle<float>(x0 + 1.f, 2.f, std::max(4.f, x1 - x0 - 2.f), static_cast<float>(h - 4));
+                const auto c = sectionColour(m.name);
+                g.setColour(c.withAlpha(dragged ? 0.5f : 0.8f));
+                g.fillRoundedRectangle(box, 3.f);
+                if (dragged && markerMoved_) {
+                    g.setColour(th.text);
+                    g.drawRoundedRectangle(box, 3.f, 1.5f);
+                }
+                g.setColour(juce::Colours::white);
+                g.setFont(juce::FontOptions(th.bodySize - 1.f, juce::Font::bold));
+                juce::String label(m.name);
+                if (dragged && markerMoved_ && juce::ModifierKeys::currentModifiers.isAltDown()) label = "+ Copy " + label;
+                g.drawText(label, box.reduced(5.f, 0.f), juce::Justification::centredLeft, true);
+            } else {
+                g.setColour(th.accent);
+                g.fillRect(juce::Rectangle<float>(x0, 2.f, 2.f, static_cast<float>(h - 4)));
+                g.setFont(juce::FontOptions(th.bodySize - 1.f));
+                g.drawText(juce::String(m.name), static_cast<int>(x0) + 5, 0, 160, h, juce::Justification::centredLeft);
+            }
+        }
+        g.restoreState();
+    }
+    const ynot::Marker* markerHit(int x) const {
+        const auto& p = owner_.session_.project();
+        const ynot::Marker* hit = nullptr;
+        for (const auto& m : p.markers) {
+            const float x0 = static_cast<float>(owner_.tickToX(m.tick));
+            if (ynot::isSection(m)) {
+                const float x1 = static_cast<float>(owner_.tickToX(m.tick + m.lengthTick));
+                if (x >= x0 && x < x1) hit = &m;
+            } else if (std::abs(static_cast<float>(x) - x0) <= 6.f || (x >= x0 && x < x0 + 90.f && !hit)) {
+                hit = &m;
+            }
+        }
+        return hit;
+    }
+    void markerMenu(const ynot::Marker& m) {
+        auto& o = owner_;
+        juce::PopupMenu menu;
+        const std::string id = m.id;
+        menu.addItem("Go here", [&o, t = m.tick] { o.session_.seekToTick(t); });
+        menu.addItem("Rename...", [&o, id] { o.renameMarkerDialog(id); });
+        if (ynot::isSection(m)) {
+            menu.addSeparator();
+            menu.addItem("Duplicate section (copy right after it)", [&o, id] {
+                o.session_.edit([&](ynot::Project& p) { ynot::duplicateSection(p, id); });
+            });
+            menu.addItem("Copy section to the end of the song", [&o, id] {
+                o.session_.edit([&](ynot::Project& p) {
+                    int64_t end = 0;
+                    for (const auto& x : p.markers)
+                        if (ynot::isSection(x)) end = std::max(end, x.tick + x.lengthTick);
+                    ynot::copySection(p, id, end);
+                });
+            });
+            menu.addItem("Move earlier (before the previous section)", [&o, id] {
+                o.session_.edit([&](ynot::Project& p) {
+                    const auto* me = ynot::findMarker(p, id);
+                    const ynot::Marker* prev = nullptr;
+                    for (const auto& x : p.markers)
+                        if (ynot::isSection(x) && x.tick < me->tick) prev = &x;
+                    if (prev) ynot::moveSection(p, id, prev->tick);
+                });
+            });
+            menu.addItem("Move later (after the next section)", [&o, id] {
+                o.session_.edit([&](ynot::Project& p) {
+                    const auto* me = ynot::findMarker(p, id);
+                    for (const auto& x : p.markers)
+                        if (ynot::isSection(x) && x.tick > me->tick) {
+                            ynot::moveSection(p, id, x.tick + x.lengthTick);
+                            break;
+                        }
+                });
+            });
+            menu.addItem("Loop this section", [&o, t = m.tick, l = m.lengthTick] {
+                o.session_.setLoopRange(t, t + l);
+                o.session_.setLoopEnabled(true);
+                if (o.onLoopChanged) o.onLoopChanged();
+                o.repaint();
+            });
+            menu.addItem("Select its regions", [&o, t = m.tick, l = m.lengthTick] {
+                std::vector<std::string> ids;
+                for (const auto& tr : o.session_.project().tracks) ids.push_back(tr.id);
+                o.setSelection(ynot::clipsInRange(o.session_.project(), ids, t, t + l));
+                o.repaint();
+            });
+            juce::PopupMenu len;
+            for (int bars : {1, 2, 4, 8, 12, 16, 24, 32})
+                len.addItem(juce::String(bars) + (bars == 1 ? " bar" : " bars"), true,
+                            m.lengthTick == bars * o.session_.project().barTicks(), [&o, id, bars] {
+                                o.session_.edit([&](ynot::Project& p) { ynot::setMarkerLength(p, id, bars * p.barTicks()); });
+                            });
+            menu.addSubMenu("Length", len);
+            menu.addSeparator();
+            menu.addItem("Delete section and its music", [&o, id] {
+                o.session_.edit([&](ynot::Project& p) { ynot::deleteSection(p, id); });
+            });
+            menu.addItem("Remove section marker only (keep the music)", [&o, id] {
+                o.session_.edit([&](ynot::Project& p) { ynot::removeMarker(p, id); });
+            });
+        } else {
+            menu.addSeparator();
+            menu.addItem("Delete marker", [&o, id] { o.session_.edit([&](ynot::Project& p) { ynot::removeMarker(p, id); }); });
+        }
+        menu.showMenuAsync({});
+    }
+    void emptyMarkerMenu(int64_t tick) {
+        auto& o = owner_;
+        juce::PopupMenu menu;
+        menu.addItem("Add marker here", [&o, tick] {
+            std::string id;
+            o.session_.edit([&](ynot::Project& p) { id = ynot::addMarker(p, tick); });
+            o.renameMarkerDialog(id);
+        });
+        menu.addSubMenu("Add section here", o.addSectionMenu(tick));
+        menu.addItem("Add sections for the whole song (every 8 bars)", [&o] {
+            o.session_.edit([&](ynot::Project& p) { ynot::autoSections(p, 8); });
+        });
+        menu.showMenuAsync({});
+    }
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        if (e.y >= markerRow() || e.x < owner_.laneX0()) return;
+        if (const auto* m = markerHit(e.x)) {
+            owner_.renameMarkerDialog(m->id);
+        } else {
+            const int64_t tick = snapped(e.x);
+            std::string id;
+            owner_.session_.edit([&](ynot::Project& p) { id = ynot::addMarker(p, tick); });
+            owner_.renameMarkerDialog(id);
+        }
+    }
+    bool markerDrag_ = false, markerMoved_ = false;
+    std::string dragMarker_;
+    int64_t markerDropTick_ = 0, markerGrab_ = 0;
+
     void mouseDown(const juce::MouseEvent& e) override {
         cycle_ = CycleDrag::None;
         cycleMoved_ = false;
+        markerDrag_ = markerMoved_ = false;
         if (owner_.session_.isRecording()) return;
+        if (e.y < markerRow() && e.x >= owner_.laneX0()) {  // the marker track
+            const auto* m = markerHit(e.x);
+            if (e.mods.isPopupMenu()) {
+                if (m) markerMenu(*m);
+                else emptyMarkerMenu(snapped(e.x));
+                return;
+            }
+            if (m) {
+                markerDrag_ = true;
+                dragMarker_ = m->id;
+                markerGrab_ = owner_.xToTick(e.x) - m->tick;
+                markerDropTick_ = m->tick;
+            }
+            return;
+        }
         if (e.y < cycleBottom() && e.x >= owner_.laneX0() && !e.mods.isPopupMenu()) {
             cycle_ = cycleZone(e.x);
             punchAnchor_ = snapped(e.x);
@@ -495,7 +680,31 @@ public:
         if (punchDrag_ || loopDrag_) punchAnchor_ = snapped(e.x);
         else seek(e);
     }
-    void mouseUp(const juce::MouseEvent&) override {
+    void mouseUp(const juce::MouseEvent& e) override {
+        if (markerDrag_) {
+            markerDrag_ = false;
+            const auto* m = ynot::findMarker(owner_.session_.project(), dragMarker_);
+            if (m && !markerMoved_) {
+                owner_.session_.seekToTick(m->tick);  // click a marker: go there
+            } else if (m && markerMoved_) {
+                const std::string id = dragMarker_;
+                const int64_t to = markerDropTick_;
+                if (ynot::isSection(*m)) {
+                    // Like a pro DAW's arrangement track: drag moves the section with its music;
+                    // hold Option when you let go to copy it instead.
+                    const bool copy = e.mods.isAltDown();
+                    owner_.session_.edit([&](ynot::Project& p) {
+                        if (copy) ynot::copySection(p, id, to);
+                        else ynot::moveSection(p, id, to);
+                    });
+                } else {
+                    owner_.session_.edit([&](ynot::Project& p) { ynot::moveMarker(p, id, to); });
+                }
+            }
+            markerMoved_ = false;
+            owner_.repaint();
+            return;
+        }
         if (cycle_ != CycleDrag::None && !cycleMoved_ && cycle_ != CycleDrag::New) {
             owner_.session_.setLoopEnabled(!owner_.session_.loopEnabled());  // click the cycle: on/off
             if (owner_.onLoopChanged) owner_.onLoopChanged();
@@ -504,6 +713,28 @@ public:
         owner_.repaint();
     }
     void mouseDrag(const juce::MouseEvent& e) override {
+        if (markerDrag_) {
+            if (!markerMoved_ && std::abs(e.getDistanceFromDragStartX()) < 4) return;
+            markerMoved_ = true;
+            const auto& p = owner_.session_.project();
+            // Sections land on bar lines (and snap to other sections' edges); markers on the grid.
+            const auto* m = ynot::findMarker(p, dragMarker_);
+            int64_t t = std::max<int64_t>(0, owner_.xToTick(e.x) - markerGrab_);
+            if (m && ynot::isSection(*m)) {
+                const int64_t bar = p.barTicks();
+                t = (t + bar / 2) / bar * bar;
+                for (const auto& x : p.markers)
+                    if (ynot::isSection(x) && x.id != m->id)
+                        for (int64_t edge : {x.tick, x.tick + x.lengthTick})
+                            if (std::abs(edge - t) < bar) t = edge;
+            } else {
+                t = ynot::snapTick(t, owner_.gridTicks());
+            }
+            markerDropTick_ = t;
+            setMouseCursor(e.mods.isAltDown() ? juce::MouseCursor::CopyingCursor : juce::MouseCursor::DraggingHandCursor);
+            repaint();
+            return;
+        }
         if (cycle_ != CycleDrag::None) {
             if (!cycleMoved_ && e.getDistanceFromDragStartX() == 0) return;
             cycleMoved_ = true;
@@ -1819,7 +2050,7 @@ void ArrangeView::scrollByPixels(double dx) {
 }
 
 void ArrangeView::refresh() {
-    if (ruler_->getHeight() != kRulerHeight + (session_.shownChords().empty() ? 0 : kChordRowHeight)) resized();
+    if (ruler_->getHeight() != kRulerHeight + markerRowHeight() + (session_.shownChords().empty() ? 0 : kChordRowHeight)) resized();
     // Drop waveform caches for media no longer in the project.
     for (auto it = peaks_.begin(); it != peaks_.end();)
         it = session_.project().findMedia(it->first) ? std::next(it) : peaks_.erase(it);
@@ -1849,7 +2080,7 @@ void ArrangeView::resized() {
     rowHeight_ = stacked_ ? target + 12 : std::max(target * 2 + 12, 72);
     laneHeight_ = stacked_ ? std::max(target + 16, 56) : rowHeight_;
     auto r = getLocalBounds();
-    ruler_->setBounds(r.removeFromTop(kRulerHeight + (session_.shownChords().empty() ? 0 : kChordRowHeight)));
+    ruler_->setBounds(r.removeFromTop(kRulerHeight + markerRowHeight() + (session_.shownChords().empty() ? 0 : kChordRowHeight)));
     viewport_.setBounds(r);
     // Set twice: the first call may toggle the vertical scrollbar, changing the visible width.
     lanes_->setSize(viewport_.getMaximumVisibleWidth(), std::max(lanes_->contentHeight(), r.getHeight()));
@@ -1863,7 +2094,7 @@ void ArrangeView::resized() {
     scrollUp_.toFront(false);
     scrollDown_.toFront(false);
     // Zoom sliders: top right, over the ruler's empty end.
-    auto z = ruler_->getBounds().removeFromRight(2 * (44 + 110) + 10).removeFromTop(22).translated(-8, 1);
+    auto z = ruler_->getBounds().removeFromRight(2 * (44 + 110) + 10).removeFromTop(22).translated(-8, 1 + markerRowHeight());
     zoomHIcon_.setBounds(z.removeFromLeft(44));
     zoomH_.setBounds(z.removeFromLeft(110));
     z.removeFromLeft(10);
@@ -2568,6 +2799,63 @@ void ArrangeView::setTool(Tool t) {
     repaint();
 }
 
+int ArrangeView::markerRowHeight() const {
+    if (hideMarkerTrack_) return 0;
+    return showMarkerTrack_ || (session_.hasProject() && !session_.project().markers.empty()) ? kMarkerRowHeight : 0;
+}
+
+void ArrangeView::setMarkerTrackVisible(bool on) {
+    showMarkerTrack_ = on;
+    hideMarkerTrack_ = !on;
+    resized();
+    repaint();
+}
+
+void ArrangeView::addMarkerAtPlayhead() {
+    if (!session_.hasProject()) return;
+    hideMarkerTrack_ = false;
+    const int64_t at = session_.positionTick();
+    std::string id;
+    session_.edit([&](ynot::Project& p) { id = ynot::addMarker(p, at); });
+    resized();
+    if (onMessage) onMessage("Marker added (double-click it to rename)");
+}
+
+void ArrangeView::gotoMarker(int dir) {
+    if (!session_.hasProject()) return;
+    const auto& p = session_.project();
+    const int64_t now = session_.positionTick();
+    const auto t = dir > 0 ? ynot::nextMarkerTick(p, now) : ynot::previousMarkerTick(p, now);
+    if (t) session_.seekToTick(*t);
+}
+
+juce::PopupMenu ArrangeView::addSectionMenu(int64_t tick) {
+    juce::PopupMenu m;
+    const int64_t bar = session_.hasProject() ? session_.project().barTicks() : ynot::kTicksPerQuarter * 4;
+    const int64_t at = tick / bar * bar;
+    for (const auto& n : ynot::sectionNames())
+        m.addItem(n, [this, n, at] {
+            session_.edit([&](ynot::Project& p) { ynot::addSection(p, n, at, 4 * p.barTicks()); });
+            resized();
+        });
+    return m;
+}
+
+void ArrangeView::renameMarkerDialog(const std::string& id) {
+    const auto* mk = session_.hasProject() ? ynot::findMarker(session_.project(), id) : nullptr;
+    if (!mk) return;
+    auto* w = new juce::AlertWindow(ynot::isSection(*mk) ? "Rename section" : "Rename marker", {}, juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor("name", mk->name);
+    w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<ArrangeView> safe(this);
+    w->enterModalState(true, juce::ModalCallbackFunction::create([safe, w, id](int r) {
+        if (r != 1 || !safe) return;
+        const auto name = w->getTextEditorContents("name").trim().toStdString();
+        if (!name.empty()) safe->session_.edit([&](ynot::Project& p) { ynot::renameMarker(p, id, name); });
+    }), true);
+}
+
 juce::PopupMenu ArrangeView::viewMenu(bool withWindowItems) {
     juce::PopupMenu v;
     // Arrangement looks: track size and zoom together.
@@ -2593,6 +2881,8 @@ juce::PopupMenu ArrangeView::viewMenu(bool withWindowItems) {
     v.addSubMenu("Zoom", zoom);
     v.addSeparator();
     v.addItem("Automation (A)", true, showAutomation_, [this] { setAutomationVisible(!showAutomation_); });
+    v.addItem("Marker track (markers and sections)", true, markerRowHeight() > 0,
+              [this] { setMarkerTrackVisible(!(markerRowHeight() > 0)); });
     juce::PopupMenu follow;
     follow.addItem("Scroll with the playhead", true, follow_ == FollowMode::Continuous, [this] { follow_ = FollowMode::Continuous; });
     follow.addItem("Page by page", true, follow_ == FollowMode::Page, [this] { follow_ = FollowMode::Page; });
@@ -2640,6 +2930,13 @@ void ArrangeView::showWorkspaceMenu(juce::Point<int> screenPos, const std::strin
         nt.addItem("Aux (bus)", [this] { onNewTrack(ynot::TrackKind::Bus); });
         m.addSubMenu("New track", nt);
     }
+    m.addItem("Add marker here", [this, tick] {
+        std::string id;
+        session_.edit([&](ynot::Project& p) { id = ynot::addMarker(p, tick); });
+        resized();
+        renameMarkerDialog(id);
+    });
+    m.addSubMenu("Add section here (Intro, Verse, Chorus...)", addSectionMenu(tick));
     m.addItem("Loop this bar", [this, bar, barLen] {
         session_.setLoopRange(bar, bar + barLen);
         session_.setLoopEnabled(true);

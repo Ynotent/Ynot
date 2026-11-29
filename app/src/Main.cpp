@@ -1838,6 +1838,23 @@ public:
                 expect(av.automationVisible(), "A shows automation");
                 press('a', 0, 'a');
                 expect(!av.automationVisible(), "A again hides it");
+                {   // Markers: Option+' adds one at the playhead; Option+, / Option+. jump between them.
+                    const size_t before = s.project().markers.size();
+                    s.seekToTick(ynot::kTicksPerQuarter * 4);
+                    press('\'', alt);
+                    s.seekToTick(ynot::kTicksPerQuarter * 12);
+                    press('\'', alt);
+                    s.seekToTick(0);
+                    press('.', alt);
+                    const bool next = s.positionTick() == ynot::kTicksPerQuarter * 4;
+                    press('.', alt);
+                    press(',', alt);
+                    expect(s.project().markers.size() == before + 2 && next && s.positionTick() == ynot::kTicksPerQuarter * 4 &&
+                               av.markerTrackVisible(),
+                           "Option+' adds markers; Option+. / Option+, go to the next / previous marker");
+                    s.undo();
+                    s.undo();
+                }
                 {   // Zoom sliders: Width zooms time, Height sizes every track.
                     const double ppb = av.pixelsPerBeat();
                     auto& zh = av.zoomSliderForTesting(false);

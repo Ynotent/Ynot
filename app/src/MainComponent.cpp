@@ -805,6 +805,13 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     if (key == juce::KeyPress('n', cmd | juce::ModifierKeys::altModifier, 0)) return newTracksDialog(), true;
     if (key == juce::KeyPress('o', cmd, 0)) return openProject(), true;
     if (key == juce::KeyPress('i', cmd, 0)) return importAudio({}), true;
+    // Markers (like a pro DAW): Option+' adds one at the playhead; Option+. / Option+, go to the next / previous.
+    if (session_.hasProject() && key.getModifiers().isAltDown() && !key.getModifiers().isCommandDown()) {
+        const int kc = key.getKeyCode();
+        if (kc == '\'' ) return arrange_.addMarkerAtPlayhead(), true;
+        if (kc == '.') return arrange_.gotoMarker(1), true;
+        if (kc == ',') return arrange_.gotoMarker(-1), true;
+    }
     if (key.getTextCharacter() == '?') return helpButton_.triggerClick(), true;  // Quick Help
     // Logic-style key commands.
     {  // Bounce in Place: Ctrl+Cmd+B on a Mac, Ctrl+Alt+B elsewhere

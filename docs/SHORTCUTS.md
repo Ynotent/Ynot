@@ -403,3 +403,18 @@ Ynot Drums has two kits (Kit menu in its window, or pick **Ynot '80s Drum Machin
 
 ## Copy by dragging (Option)
 Drag a region (or several selected regions) and hold **Option (Alt)**: a green "+ Copy" outline shows where the copy goes. Let go of the mouse while still holding Option and it's a copy (the original stays; the copies are selected). Let go of Option first and it's a move. It works across tracks of the same kind, and the same way for notes in the Piano Roll.
+
+## Marker track and arrangement sections
+The marker track sits at the top of the ruler (View > Marker track; it appears by itself once there are markers).
+| Keys / action | Does |
+|---|---|
+| Option+' | Add a marker at the playhead |
+| Option+. / Option+, | Go to the next / previous marker |
+| Right-click empty space > Add marker here / Add section here | Markers, or sections: Intro, Verse, Pre-Chorus, Chorus, Hook, Bridge, Breakdown, Build-up, Drop, Solo, Outro |
+| Right-click the marker track > Add sections for the whole song | Sections every 8 bars from the song's regions |
+| Click a marker or section | Go there |
+| Double-click | Rename (double-click empty marker track: new marker) |
+| Drag a section | Move it with all its music (every track's regions, automation, markers); the gap closes |
+| Option-drag a section (Option held when you let go) | Copy it there; what's after moves later |
+| Right-click a section | Duplicate, Copy to the end, Move earlier / later, Loop it, Select its regions, Length, Delete section and its music, Remove the marker only |
+Regions crossing a section edge are split there, so a section always carries exactly its own bars.

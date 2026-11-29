@@ -15,7 +15,7 @@ namespace {
 // verbatim in `extras` and written back on save.
 const std::vector<std::string> kProjectKeys = {
     "format", "formatVersion", "id", "name", "tempoBpm", "tempoChanges", "loop", "masterGainDb", "timeSignature",
-    "sampleRateHint", "tracks", "media", "credits", "masterInserts"};
+    "sampleRateHint", "tracks", "media", "credits", "masterInserts", "markers"};
 const std::vector<std::string> kTrackKeys = {
     "id", "name", "kind", "order", "gainDb", "pan", "mute", "solo", "armed", "color",
     "instrument", "inserts", "audioClips", "midiClips", "automation", "freeze", "frozen", "sends", "output", "mutedClips", "lowLatency", "transpose"};
@@ -378,6 +378,19 @@ Json projectToJson(const Project& p) {
         lp["enabled"] = p.loop.enabled;
         j["loop"] = lp;
     }
+    if (!p.markers.empty()) {
+        Json mk = Json::array();
+        for (const auto& m : p.markers) {
+            Json mj = Json::object();
+            mj["id"] = m.id;
+            mj["tick"] = m.tick;
+            if (m.lengthTick > 0) mj["lengthTick"] = m.lengthTick;
+            mj["name"] = m.name;
+            if (!m.color.empty()) mj["color"] = m.color;
+            mk.push(mj);
+        }
+        j["markers"] = mk;
+    }
     if (!p.tempoChanges.empty()) {
         Json tm = Json::array();
         for (const auto& c : p.tempoChanges) {
@@ -436,6 +449,19 @@ Project projectFromJson(const Json& input) {
         p.loop.startTick = std::max<int64_t>(0, lp->getInt("startTick", 0));
         p.loop.endTick = lp->getInt("endTick", 0);
         p.loop.enabled = lp->getBool("enabled", false) && p.loop.valid();
+    }
+    if (auto* mk = j.find("markers"); mk && mk->isArray()) {
+        for (auto& mj : mk->asArray()) {
+            if (!mj.isObject()) continue;
+            Marker m;
+            m.id = mj.getString("id", newId());
+            m.tick = std::max<int64_t>(0, mj.getInt("tick", 0));
+            m.lengthTick = std::max<int64_t>(0, mj.getInt("lengthTick", 0));
+            m.name = mj.getString("name", "");
+            m.color = mj.getString("color", "");
+            p.markers.push_back(m);
+        }
+        std::stable_sort(p.markers.begin(), p.markers.end(), [](const Marker& a, const Marker& b) { return a.tick < b.tick; });
     }
     if (auto* tm = j.find("tempoChanges"); tm && tm->isArray()) {
         for (auto& cj : tm->asArray()) {

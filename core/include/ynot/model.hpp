@@ -187,6 +187,16 @@ struct Track {
     const AutomationLane* lane(const std::string& target) const;
 };
 
+// A marker on the marker track: a point (lengthTick 0) or an arrangement section
+// ("Intro", "Verse", "Chorus"...) that spans a range and moves/copies the music in it.
+struct Marker {
+    std::string id;
+    int64_t tick = 0;
+    int64_t lengthTick = 0;
+    std::string name;
+    std::string color;  // "#RRGGBB" or empty (automatic)
+};
+
 struct Project {
     int formatVersion = 1;
     std::string id;
@@ -206,6 +216,7 @@ struct Project {
     std::vector<Track> tracks;
     std::vector<MediaRef> media;
     std::vector<SampleCredit> credits;  // sample clearance (outside audio only)
+    std::vector<Marker> markers;        // sorted by tick
     Json extras = Json::object();
 
     Track* findTrack(const std::string& id);

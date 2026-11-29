@@ -144,6 +144,14 @@ public:
     // how the arrangement looks (track size presets, zoom, automation, follow, waveforms).
     void showWorkspaceMenu(juce::Point<int> screenPos, const std::string& trackId, int64_t tick);
     juce::PopupMenu viewMenu(bool withWindowItems = true);
+    // Marker track (top of the ruler): markers and arrangement sections.
+    void setMarkerTrackVisible(bool on);
+    bool markerTrackVisible() const { return markerRowHeight() > 0; }
+    int markerRowHeight() const;
+    void addMarkerAtPlayhead();                // Option+'
+    void gotoMarker(int dir);                  // Option+. / Option+,  (next / previous)
+    juce::PopupMenu addSectionMenu(int64_t tick);
+    void renameMarkerDialog(const std::string& id);
     // Window-level view items (Inspector, Mixer, Keys, Mood light...) added by the main window.
     std::function<void(juce::PopupMenu&)> addWindowViewItems;
     std::function<void()> onOpenLoopBrowser;
@@ -240,6 +248,7 @@ private:
     std::optional<ynot::MoodFrame> mood_;
     std::map<std::string, int> trackHeights_;
     // Zoom sliders (top right, like a pro DAW): horizontal = time zoom, vertical = track height.
+    bool showMarkerTrack_ = false, hideMarkerTrack_ = false;
     juce::Slider zoomH_, zoomV_;
     juce::Label zoomHIcon_, zoomVIcon_;
     void syncZoomSliders();
