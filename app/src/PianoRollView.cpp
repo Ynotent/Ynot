@@ -1,5 +1,7 @@
 #include "PianoRollView.h"
 
+#include "ynot/project_tools.hpp"
+
 #include <limits>
 
 namespace ynotapp {
@@ -516,6 +518,20 @@ bool PianoRollView::keyPressed(const juce::KeyPress& key) {
     const auto k = key.getKeyCode();
     if (k == juce::KeyPress::escapeKey) {
         selection_.clear();
+        repaint();
+        return true;
+    }
+    if (!cmd && mods.isShiftDown() && (k == 'E' || k == 'e')) {  // Logic: select equal (same pitch)
+        for (int i : ynot::selectSamePitch(*c, sel)) selection_.insert(i);
+        repaint();
+        return true;
+    }
+    if (!cmd && mods.isShiftDown() && (k == 'V' || k == 'v')) {  // select notes at or above the selection's velocity
+        int minVel = 127;
+        for (int i : sel) minVel = std::min(minVel, c->notes[static_cast<size_t>(i)].velocity);
+        if (sel.empty()) minVel = 100;
+        selection_.clear();
+        for (int i : ynot::selectVelocityAtLeast(*c, minVel)) selection_.insert(i);
         repaint();
         return true;
     }

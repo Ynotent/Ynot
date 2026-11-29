@@ -22,6 +22,7 @@
 #include "AiVideoPanel.h"
 #include "LyricsRecognizer.h"
 #include "MovieReader.h"
+#include "ProjectEditors.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
 #include "VideoRenderer.h"
@@ -1502,6 +1503,24 @@ public:
                 expect(s.project().tracks.size() == tracks + 2, "Option+Cmd+A / Option+Cmd+S add audio and instrument tracks");
                 press(juce::KeyPress::upKey);
                 expect(av.focusedTrackId() != "", "Up arrow selects the track above");
+                {  // Logic's selection commands
+                    const auto shift = juce::ModifierKeys::shiftModifier;
+                    av.clearSelection();
+                    s.seekToTick(0);
+                    press('F', shift, 'F');
+                    expect(av.selectionCount() == static_cast<int>(ynot::allRegions(s.project()).size()),
+                           "Shift+F selects all following (from the start: every region)");
+                    av.clearSelection();
+                    av.focusTrack(kid);
+                    s.seekToTick(0);
+                    press(juce::KeyPress::rightKey);  // one region on the Keys track
+                    press('T', shift, 'T');
+                    expect(av.selectionCount() == static_cast<int>(ynot::allRegions(s.project()).size()) - 1,
+                           "Shift+T inverts the selection");
+                    press('M', shift, 'M');
+                    expect(av.selectionCount() == static_cast<int>(ynot::selectMuted(s.project()).size()),
+                           "Shift+M selects the muted regions");
+                }
                 press('a', 0, 'a');
                 expect(av.automationVisible(), "A shows automation");
                 press('a', 0, 'a');
@@ -1688,6 +1707,19 @@ public:
                     ed->setSize(1500, 940);
                     aiPanel_ = std::move(ed);
                 }
+                if (which == "eventlist" || which == "audioeditor") {
+                    for (const auto& t : session_->project().tracks) {
+                        if (which == "eventlist" && !t.midiClips.empty()) {
+                            aiPanel_.reset(ProjectEditors::makeEventList(*session_, panelTheme, t.id, t.midiClips[0].id));
+                            break;
+                        }
+                        if (which == "audioeditor" && !t.audioClips.empty()) {
+                            aiPanel_.reset(ProjectEditors::makeAudioEditor(*session_, panelTheme, t.id, t.audioClips[0].id));
+                            break;
+                        }
+                    }
+                }
+                if (which == "projectaudio") aiPanel_.reset(ProjectEditors::makeProjectAudio(*session_, panelTheme));
                 if (which == "aivideo-setup") aiVideoPreviewState = 1;
                 if (which == "aivideo-ready") aiVideoPreviewState = 2;
                 if (which.startsWith("aivideo")) aiPanel_ = std::make_unique<AiVideoPanel>(panelTheme, juce::File(), 0, juce::File());

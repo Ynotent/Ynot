@@ -81,6 +81,15 @@ public:
     bool setLocatorsBySelection(); // U: cycle range = selection
     void selectAdjacentTrack(int dir);   // Up/Down
     void selectAdjacentRegion(int dir);  // Left/Right on the focused track
+    // Logic's selection commands (Shift+F, Shift+I, Shift+E, Shift+M, Shift+T).
+    void selectAllFollowing();
+    void selectInsideCycle();
+    void selectEqualRegions();
+    void selectSameTracks();
+    void selectMutedRegions();
+    void invertSelectionCmd();
+    void selectRegionsUsingMedia(const std::string& mediaId);
+    std::function<void(const std::string& trackId, const std::string& clipId)> onOpenAudioEditor;
     // Tools (T opens the tool menu, Esc goes back to the Pointer).
     enum class Tool { Pointer, Pencil, Eraser, Scissors, Glue, Mute, Fade };
     static const char* toolName(Tool t);

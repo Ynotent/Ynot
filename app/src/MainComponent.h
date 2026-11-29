@@ -103,6 +103,7 @@ private:
     void showAudioSettings();
     void toggleRecording();
     void togglePlay();
+    void openProjectAudio();
     void shareSongFile();
     void shareSongFileNow();
     void confirmSunoSharing(const juce::String& action, std::function<void()> proceed);

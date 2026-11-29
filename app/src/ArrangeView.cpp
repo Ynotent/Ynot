@@ -15,6 +15,7 @@
 #include "ynot/sampler.hpp"
 #include "ynot/effects.hpp"
 #include "ynot/regions.hpp"
+#include "ynot/project_tools.hpp"
 
 namespace ynotapp {
 
@@ -591,7 +592,10 @@ public:
         // Like Logic: double-click a MIDI region to edit its notes (drum patterns open in the
         // step sequencer); double-click empty space on an instrument track for a new region.
         if (auto hit = clipAt(e.position)) {
-            if (hit->audio) return;
+            if (hit->audio) {  // like Logic: the audio editor for this region
+                if (owner_.onOpenAudioEditor) owner_.onOpenAudioEditor(hit->trackId, hit->clipId);
+                return;
+            }
             if (const auto* t = owner_.session_.project().findTrack(hit->trackId))
                 for (const auto& c : t->midiClips)
                     if (c.id == hit->clipId) {
@@ -1997,6 +2001,31 @@ void ArrangeView::selectAdjacentRegion(int dir) {
     repaint();
 }
 
+void ArrangeView::selectAllFollowing() {
+    const auto ref = selected_.clipId.empty() ? session_.positionTick()
+                                               : clipStartTick(selected_.trackId, selected_.clipId);
+    setSelection(ynot::selectAllFollowing(session_.project(), ref));
+}
+void ArrangeView::selectInsideCycle() { setSelection(ynot::selectInsideCycle(session_.project())); }
+void ArrangeView::selectEqualRegions() {
+    if (!selected_.clipId.empty())
+        setSelection(ynot::selectEqualRegions(session_.project(), {selected_.trackId, selected_.clipId}));
+}
+void ArrangeView::selectSameTracks() {
+    auto refs = selectionRefs();
+    if (refs.empty() && !focusedTrackId().empty()) refs.push_back({focusedTrackId(), ""});
+    setSelection(ynot::selectSameTracks(session_.project(), refs));
+}
+void ArrangeView::selectMutedRegions() { setSelection(ynot::selectMuted(session_.project())); }
+void ArrangeView::invertSelectionCmd() { setSelection(ynot::invertSelection(session_.project(), selectionRefs())); }
+void ArrangeView::selectRegionsUsingMedia(const std::string& mediaId) {
+    std::vector<ynot::ClipRef> refs;
+    for (const auto& t : session_.project().tracks)
+        for (const auto& c : t.audioClips)
+            if (c.mediaId == mediaId) refs.push_back({t.id, c.id});
+    setSelection(refs);
+}
+
 bool ArrangeView::keyPressed(const juce::KeyPress& key) {
     // Logic-style key commands for the arrangement (the transport keys live in the main window).
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) return deleteSelected();
@@ -2029,6 +2058,16 @@ bool ArrangeView::keyPressed(const juce::KeyPress& key) {
     if (key == juce::KeyPress(juce::KeyPress::leftKey, 0, 0)) return selectAdjacentRegion(-1), true;
     if (key == juce::KeyPress(juce::KeyPress::rightKey, 0, 0)) return selectAdjacentRegion(1), true;
     if (musicalTyping_ || mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
+    if (mods.isShiftDown()) {  // Logic's selection commands
+        switch (juce::CharacterFunctions::toUpperCase(key.getTextCharacter())) {
+            case 'F': return selectAllFollowing(), true;
+            case 'I': return selectInsideCycle(), true;
+            case 'E': return selectEqualRegions(), true;
+            case 'M': return selectMutedRegions(), true;
+            case 'T': return invertSelectionCmd(), true;
+            default: break;
+        }
+    }
     switch (juce::CharacterFunctions::toLowerCase(key.getTextCharacter())) {
         case 'q': return quantizeSelection();
         case 'z': return zoomToSelection(), true;

@@ -3,6 +3,7 @@
 #include "AiPanel.h"
 #include "CreatorPanels.h"
 #include "SunoFolder.h"
+#include "ProjectEditors.h"
 #include "VideoEditor.h"
 #include "MixAssistantPanel.h"
 #include "CollabPanel.h"
@@ -160,6 +161,9 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     keyboard_.setLowestVisibleKey(48);
     keysButton_.setClickingTogglesState(true);
     keysButton_.onClick = [this] { showKeyboard(keysButton_.getToggleState()); };
+    arrange_.onOpenAudioEditor = [this](const std::string& trackId, const std::string& clipId) {
+        ProjectEditors::showAudioEditor(session_, theme_, trackId, clipId);
+    };
     arrange_.onMessage = [this](const juce::String& text) {
         note_ = text;
         noteUntil_ = juce::Time::getMillisecondCounter() + 4000;
@@ -541,7 +545,17 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         }
         if (ch == ',') return handleTransport(TransportCommand::Rewind), true;
         if (ch == '.') return handleTransport(TransportCommand::FastForward), true;
-        if (ch == 'e') return togglePianoRoll(), true;  // the editor for the selected region
+        if (ch == 'e') {  // the editor for the selected region: Piano Roll (MIDI) or Audio File Editor
+            if (arrange_.hasSelection() && !arrange_.selectedIsMidi())
+                return ProjectEditors::showAudioEditor(session_, theme_, arrange_.selectedTrackId(), arrange_.selectedClipId()), true;
+            return togglePianoRoll(), true;
+        }
+        if (ch == 'd') {  // Event List for the selected MIDI region
+            if (arrange_.hasSelection() && arrange_.selectedIsMidi())
+                ProjectEditors::showEventList(session_, theme_, arrange_.selectedTrackId(), arrange_.selectedClipId());
+            return true;
+        }
+        if (ch == 'f') return openProjectAudio(), true;
     }
     if (!keyboard_.isVisible() && !key.getModifiers().isAnyModifierKeyDown() &&
         (key.getTextCharacter() == 'i' || key.getTextCharacter() == 'I')) {
@@ -736,6 +750,14 @@ void MainComponent::offerRecovery() {
     });
 }
 
+void MainComponent::openProjectAudio() {
+    if (!session_.hasProject()) return;
+    juce::Component::SafePointer<MainComponent> safe(this);
+    ProjectEditors::showProjectAudio(session_, theme_, [safe](const std::string& mediaId) {
+        if (safe) safe->arrange_.selectRegionsUsingMedia(mediaId);
+    });
+}
+
 void MainComponent::togglePlay() {
     if (session_.isRecording()) toggleRecording();
     else if (session_.isPlaying()) session_.stop();
@@ -915,6 +937,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Redo", shift + cmd + "Z", session_.canRedo(), false, [this] { session_.redo(); });
             m.addSeparator();
             const bool sel = arrange_.hasSelection();
+            const bool sel_ = sel;
             add("Cut", cmd + "X", sel, false, [this] { arrange_.cutSelection(); });
             add("Copy", cmd + "C", sel, false, [this] { arrange_.copySelection(); });
             add("Paste at Playhead", cmd + "V", hasSong, false, [this] { arrange_.paste(); });
@@ -946,6 +969,23 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                     tools.addItem(std::move(item));
                 }
                 m.addSubMenu("Tool (T)", tools);
+            }
+            {
+                juce::PopupMenu selectMenu;
+                auto sel = [&selectMenu](const juce::String& text, const juce::String& keys, bool enabled, std::function<void()> fn) {
+                    juce::PopupMenu::Item item(text);
+                    item.shortcutKeyDescription = keys;
+                    item.isEnabled = enabled;
+                    item.action = std::move(fn);
+                    selectMenu.addItem(std::move(item));
+                };
+                sel("All Following", shift + "F", hasSong, [this] { arrange_.selectAllFollowing(); });
+                sel("Inside Cycle", shift + "I", hasSong && session_.project().loop.valid(), [this] { arrange_.selectInsideCycle(); });
+                sel("Equal Regions", shift + "E", sel_, [this] { arrange_.selectEqualRegions(); });
+                sel("All on the Same Track(s)", {}, hasSong, [this] { arrange_.selectSameTracks(); });
+                sel("Muted Regions", shift + "M", hasSong, [this] { arrange_.selectMutedRegions(); });
+                sel("Invert Selection", shift + "T", hasSong, [this] { arrange_.invertSelectionCmd(); });
+                m.addSubMenu("Select", selectMenu);
             }
             add("Zoom to Selection / Whole Song", "Z", hasSong, false, [this] { arrange_.zoomToSelection(); });
             add("Set Cycle to Selection", "U", sel, false, [this] { arrange_.setLocatorsBySelection(); refresh(); });
@@ -1004,6 +1044,13 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Mixer", "X", true, mixer_.isVisible(), [this] { toggleMixer(); });
             add("Step Sequencer", "B", true, steps_.isVisible(), [this] { toggleSteps(); });
             add("Piano Roll", "P", true, pianoRoll_.isVisible(), [this] { togglePianoRoll(); });
+            add("Event List (selected MIDI region)", "D", arrange_.hasSelection() && arrange_.selectedIsMidi(), false, [this] {
+                ProjectEditors::showEventList(session_, theme_, arrange_.selectedTrackId(), arrange_.selectedClipId());
+            });
+            add("Audio File Editor (selected audio region)", "E", arrange_.hasSelection() && !arrange_.selectedIsMidi(), false, [this] {
+                ProjectEditors::showAudioEditor(session_, theme_, arrange_.selectedTrackId(), arrange_.selectedClipId());
+            });
+            add("Project Audio (every recording)", "F", session_.hasProject(), false, [this] { openProjectAudio(); });
             add("Sampler", "Shift+P", true, sampler_.isVisible(), [this] { toggleSampler(); });
             add("On-screen Keyboard", {}, true, keyboard_.isVisible(), [this] { showKeyboard(!keyboard_.isVisible()); });
             add("Inspector", "I", true, inspectorVisible_, [this] {

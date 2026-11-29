@@ -55,6 +55,35 @@ Help > Keyboard Shortcuts.
 
 Edit menu also has: Fades..., Reverse Audio, Normalize Audio (sets region gain so the peak is 0 dBFS).
 
+## Select (like Logic)
+| Keys | Selects |
+|---|---|
+| Shift+F | All regions following (from the selected region, or the playhead) |
+| Shift+I | Regions inside the cycle |
+| Shift+E | Equal regions (same recording/notes and length); in the Piano Roll, notes of the same pitch |
+| Shift+M | Muted regions |
+| Shift+T | Invert the selection |
+| Shift+V (Piano Roll) | Notes at or above the selection's velocity |
+
+Edit > Select also has "All on the Same Track(s)".
+
+## Audio File Editor (E, or double-click an audio region)
+Sample-accurate editing of part of a region: drag to select (Shift-click extends; Cmd+wheel or
++/- zooms down to single samples), then **Silence**, **Gain...**, **Fade In**, **Fade Out**
+(equal-power), **Normalize** (-0.1 dBFS), **Reverse**, **Invert** (polarity). Edges are crossfaded so
+edits never click. Space plays the selection; Cmd+Z undoes. The original recording is kept, so
+other regions using it are untouched.
+
+## Event List (D)
+Every note, controller (CC) and pitch bend of the selected MIDI region with position
+(bar beat division tick), pitch or number, velocity or value, and length. Double-click a value to
+type a new one; Delete removes the selected events; + CC / + Bend add one at the playhead; the
+Notes / Control / Bend buttons filter.
+
+## Project Audio (F)
+Every recording in the song: length, format, size, and which tracks use it. Preview it, select
+the regions using it, or **Delete Unused** to free space (can't be undone).
+
 ## Tools (T)
 | Keys | Tool | Click does |
 |---|---|---|
@@ -73,7 +102,10 @@ Edit menu also has: Fades..., Reverse Audio, Normalize Audio (sets region gain s
 | Cmd+Left / Right, Cmd+- / Cmd+= | Zoom out / in |
 | A | Automation lanes |
 | X | Mixer |
-| P or E | Piano Roll for the selected MIDI region |
+| E | Editor for the selected region: Piano Roll (MIDI) or Audio File Editor (audio) |
+| P | Piano Roll |
+| D | Event List: every note, controller and pitch bend of the selected MIDI region, editable |
+| F | Project Audio: every recording in the song, where it's used, preview, delete unused |
 | B | Step sequencer (drums) |
 | Shift+P | Sampler |
 | I | Inspector |
