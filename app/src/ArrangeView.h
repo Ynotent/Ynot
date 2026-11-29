@@ -139,7 +139,8 @@ public:
     void setAutomationTarget(const std::string& trackId, const std::string& target);
     juce::String automationTargetName(const std::string& trackId, const std::string& target) const;
     void showAutomationMenu(const std::string& trackId);
-    std::function<void(const juce::String&)> onMessage;  // short status note for the user
+    std::function<void(const juce::String&)> onMessage;
+    std::function<void()> onLoopChanged;  // the loop was drawn, moved or switched in the ruler  // short status note for the user
 
     // While the on-screen keyboard is open, letter keys play notes instead of editing.
     void setMusicalTyping(bool on) { musicalTyping_ = on; }

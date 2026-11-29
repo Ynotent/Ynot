@@ -128,14 +128,28 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         addTimeSignatureItems(m);
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(timeSigButton_));
     };
-    loopButton_.setTooltip("Loop a section (L). Option/Alt-drag in the ruler to set it. Recording with the loop on "
-                           "records a take on every pass.");
+    loopButton_.setTooltip("Loop on/off (C). Drag in the top strip of the ruler to highlight what to loop; right-click "
+                           "for loop lengths. Recording with the loop on records a take on every pass.");
     loopButton_.setColour(juce::TextButton::buttonOnColourId, theme_.secondary);
+    // Click: loop on/off (C or L). Right-click: loop lengths and ranges. Drag in the top strip of
+    // the ruler to highlight what to loop.
     loopButton_.onClick = [this] {
-        juce::PopupMenu m;
-        addLoopItems(m);
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(loopButton_));
+        if (!session_.hasProject() || session_.isRecording()) return;
+        if (juce::ModifierKeys::currentModifiers.isPopupMenu()) {
+            juce::PopupMenu m;
+            addLoopItems(m);
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(loopButton_));
+            return;
+        }
+        if (!session_.project().loop.valid()) {  // nothing highlighted yet: the 4 bars from the playhead's bar
+            const auto& p = session_.project();
+            const int64_t bar = session_.positionTick() / p.barTicks() * p.barTicks();
+            session_.setLoopRange(bar, bar + 4 * p.barTicks());
+        }
+        session_.setLoopEnabled(!session_.loopEnabled());
+        refresh();
     };
+    arrange_.onLoopChanged = [this] { loopButton_.setToggleState(session_.loopEnabled(), juce::dontSendNotification); };
     helpButton_.setClickingTogglesState(true);
     helpButton_.setTooltip("Quick Help: point at anything to see what it does. Click again to hide.");
     helpButton_.setColour(juce::TextButton::buttonOnColourId, theme_.accent);
@@ -1932,6 +1946,14 @@ void MainComponent::toggleRecording() {
         if (msg.isNotEmpty())
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Recording", msg);
     } else {
+        // Nothing armed: record on the selected track (like a pro DAW), arming it first.
+        bool anyArmed = false;
+        for (const auto& t : session_.project().tracks) anyArmed = anyArmed || t.armed;
+        if (!anyArmed) {
+            const auto id = arrange_.focusedTrackId();
+            if (const auto* t = session_.project().findTrack(id); t && t->kind != ynot::TrackKind::Bus && !t->frozen)
+                session_.edit([&](ynot::Project& p) { p.findTrack(id)->armed = true; });
+        }
         std::string error;
         if (!session_.startRecording(error))
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Can't record yet", error);

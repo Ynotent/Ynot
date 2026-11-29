@@ -22,7 +22,8 @@
 namespace ynotapp {
 
 namespace {
-constexpr int kRulerHeight = 30;
+constexpr int kRulerHeight = 42;
+constexpr int kCycleStrip = 13;  // top of the ruler: drag here to set the loop
 constexpr int kChordRowHeight = 18;  // detected chords, above the bar numbers
 constexpr int kStackBelowWidth = 560;
 constexpr double kMinPixelsPerBeat = 8, kMaxPixelsPerBeat = 1200;
@@ -261,6 +262,30 @@ public:
             g.setOrigin(0, kChordRowHeight);
             rh -= kChordRowHeight;
         }
+        // Cycle strip along the top: the loop range, drawn like a pro DAW's cycle area.
+        {
+            g.setColour(th.background.withAlpha(0.6f));
+            g.fillRect(juce::Rectangle<float>(static_cast<float>(owner_.laneX0()), 0.f,
+                                              static_cast<float>(getWidth() - owner_.laneX0()), static_cast<float>(kCycleStrip)));
+            if (p.loop.valid()) {
+                const float x0 = std::max(static_cast<float>(owner_.tickToX(p.loop.startTick)), static_cast<float>(owner_.laneX0()));
+                const float x1 = static_cast<float>(owner_.tickToX(p.loop.endTick));
+                if (x1 > x0) {
+                    const bool on = session.loopEnabled();
+                    const auto box = juce::Rectangle<float>(x0, 1.f, x1 - x0, static_cast<float>(kCycleStrip - 2));
+                    g.setColour(on ? th.accent.withAlpha(0.85f) : th.textMuted.withAlpha(0.3f));
+                    g.fillRoundedRectangle(box, 3.f);
+                    g.setColour(on ? th.accent.brighter(0.3f) : th.textMuted);
+                    g.drawRoundedRectangle(box, 3.f, 1.f);
+                }
+            } else {
+                g.setColour(th.textMuted.withAlpha(0.6f));
+                g.setFont(juce::FontOptions(th.bodySize - 3.f));
+                g.drawText("drag here to loop", owner_.laneX0() + 6, 0, 140, kCycleStrip, juce::Justification::centredLeft);
+            }
+            g.setOrigin(0, kCycleStrip);
+            rh -= kCycleStrip;
+        }
         // Punch range: red band along the bottom of the ruler (dim when punch is off).
         {
             const float x0 = static_cast<float>(owner_.tickToX(session.punchIn()));
@@ -269,15 +294,6 @@ public:
                 const float l = std::max(x0, static_cast<float>(owner_.laneX0()));
                 g.setColour(th.record.withAlpha(session.punchEnabled() ? 0.85f : 0.25f));
                 g.fillRect(juce::Rectangle<float>(l, static_cast<float>(rh - 7), x1 - l, 7.f));
-            }
-        }
-        // Loop: a band along the top of the ruler (dim when the loop is off).
-        if (p.loop.valid()) {
-            const float x0 = std::max(static_cast<float>(owner_.tickToX(p.loop.startTick)), static_cast<float>(owner_.laneX0()));
-            const float x1 = static_cast<float>(owner_.tickToX(p.loop.endTick));
-            if (x1 > x0) {
-                g.setColour(th.secondary.withAlpha(session.loopEnabled() ? 0.9f : 0.25f));
-                g.fillRoundedRectangle(juce::Rectangle<float>(x0, 0.f, x1 - x0, 5.f), 2.f);
             }
         }
         const int beatsPerBar = std::max(1, p.timeSigNumerator);
@@ -322,20 +338,87 @@ public:
         }
     }
 
-    // Click/drag: move the playhead. Shift+drag: set the punch range (and turn punch on).
-    // Option/Alt+drag: draw the loop (and turn it on).
+    // Cycle strip (top): drag to draw the loop (it turns on), drag inside it to move it, drag
+    // its edges to resize, click it to turn the loop on or off. Below: click/drag moves the
+    // playhead; Shift+drag sets the punch range; Option/Alt+drag also draws the loop.
+    int cycleBottom() const { return kCycleStrip + (owner_.session_.shownChords().empty() ? 0 : kChordRowHeight); }
+    enum class CycleDrag { None, New, Move, Start, End };
+    void mouseMove(const juce::MouseEvent& e) override {
+        auto cursor = juce::MouseCursor::NormalCursor;
+        if (e.y < cycleBottom() && e.x >= owner_.laneX0()) {
+            const auto zone = cycleZone(e.x);
+            cursor = zone == CycleDrag::Start || zone == CycleDrag::End ? juce::MouseCursor::LeftRightResizeCursor
+                     : zone == CycleDrag::Move                         ? juce::MouseCursor::DraggingHandCursor
+                                                                        : juce::MouseCursor::CrosshairCursor;
+        }
+        setMouseCursor(cursor);
+    }
+    CycleDrag cycleZone(int x) const {
+        const auto& loop = owner_.session_.project().loop;
+        if (!loop.valid()) return CycleDrag::New;
+        const float x0 = static_cast<float>(owner_.tickToX(loop.startTick)), x1 = static_cast<float>(owner_.tickToX(loop.endTick));
+        const float fx = static_cast<float>(x);
+        if (std::abs(fx - x0) <= 6.f) return CycleDrag::Start;
+        if (std::abs(fx - x1) <= 6.f) return CycleDrag::End;
+        if (fx > x0 && fx < x1) return CycleDrag::Move;
+        return CycleDrag::New;
+    }
     void mouseDown(const juce::MouseEvent& e) override {
+        cycle_ = CycleDrag::None;
+        cycleMoved_ = false;
+        if (owner_.session_.isRecording()) return;
+        if (e.y < cycleBottom() && e.x >= owner_.laneX0() && !e.mods.isPopupMenu()) {
+            cycle_ = cycleZone(e.x);
+            punchAnchor_ = snapped(e.x);
+            const auto& loop = owner_.session_.project().loop;
+            loopStart_ = loop.startTick;
+            loopEnd_ = loop.endTick;
+            return;
+        }
         loopDrag_ = e.mods.isAltDown();
         punchDrag_ = !loopDrag_ && e.mods.isShiftDown();
         if (punchDrag_ || loopDrag_) punchAnchor_ = snapped(e.x);
         else seek(e);
     }
+    void mouseUp(const juce::MouseEvent&) override {
+        if (cycle_ != CycleDrag::None && !cycleMoved_ && cycle_ != CycleDrag::New) {
+            owner_.session_.setLoopEnabled(!owner_.session_.loopEnabled());  // click the cycle: on/off
+            if (owner_.onLoopChanged) owner_.onLoopChanged();
+        }
+        cycle_ = CycleDrag::None;
+        owner_.repaint();
+    }
     void mouseDrag(const juce::MouseEvent& e) override {
+        if (cycle_ != CycleDrag::None) {
+            if (!cycleMoved_ && e.getDistanceFromDragStartX() == 0) return;
+            cycleMoved_ = true;
+            const int64_t at = snapped(e.x), grid = std::max<int64_t>(owner_.gridTicks(), ynot::kMinClipTicks);
+            int64_t a = loopStart_, b = loopEnd_;
+            switch (cycle_) {
+                case CycleDrag::New: a = std::min(punchAnchor_, at), b = std::max(punchAnchor_, at); break;
+                case CycleDrag::Move: {
+                    const int64_t d = std::max<int64_t>(at - punchAnchor_, -loopStart_);
+                    a = loopStart_ + d, b = loopEnd_ + d;
+                    break;
+                }
+                case CycleDrag::Start: a = std::min(at, loopEnd_ - grid); break;
+                case CycleDrag::End: b = std::max(at, loopStart_ + grid); break;
+                case CycleDrag::None: break;
+            }
+            if (b > a) {
+                owner_.session_.setLoopRange(std::max<int64_t>(0, a), b);
+                owner_.session_.setLoopEnabled(true);
+                if (owner_.onLoopChanged) owner_.onLoopChanged();
+            }
+            owner_.repaint();
+            return;
+        }
         if (loopDrag_) {
             const int64_t a = punchAnchor_, b = snapped(e.x);
             if (b != a) {
                 owner_.session_.setLoopRange(std::min(a, b), std::max(a, b));
                 owner_.session_.setLoopEnabled(true);
+                if (owner_.onLoopChanged) owner_.onLoopChanged();
             }
             owner_.repaint();
             return;
@@ -354,8 +437,9 @@ private:
         owner_.repaint();
     }
     ArrangeView& owner_;
-    bool punchDrag_ = false, loopDrag_ = false;
-    int64_t punchAnchor_ = 0;
+    bool punchDrag_ = false, loopDrag_ = false, cycleMoved_ = false;
+    CycleDrag cycle_ = CycleDrag::None;
+    int64_t punchAnchor_ = 0, loopStart_ = 0, loopEnd_ = 0;
 };
 
 // ============================================================== lanes
@@ -429,6 +513,13 @@ public:
                 g.setColour(b % beatsPerBar == 0 ? th.border : th.border.withAlpha(0.4f));
                 g.drawVerticalLine(static_cast<int>(owner_.tickToX(b * beatTicks)),
                                    static_cast<float>(lane.getY()), static_cast<float>(lane.getBottom()));
+            }
+            // Loop range: a light wash over the tracks while the loop is on.
+            if (owner_.session_.loopEnabled() && p.loop.valid()) {
+                const float lx0 = static_cast<float>(owner_.tickToX(p.loop.startTick));
+                const float lx1 = static_cast<float>(owner_.tickToX(p.loop.endTick));
+                g.setColour(th.accent.withAlpha(0.07f));
+                g.fillRect(juce::Rectangle<float>(lx0, static_cast<float>(lane.getY()), lx1 - lx0, static_cast<float>(lane.getHeight())));
             }
             // Punch range: faint red wash on armed tracks so you can see what will be replaced.
             if (owner_.session_.punchEnabled() && row.track->armed) {

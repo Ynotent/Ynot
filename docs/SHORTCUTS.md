@@ -8,6 +8,10 @@ Help > Keyboard Shortcuts.
 ## Transport
 | Keys | Does |
 |---|---|
+| R | Record (with no track armed, the selected track is armed and records) |
+| Return | Back to the start |
+| C (or L) | Loop on/off; also the Loop button (right-click it for loop lengths) |
+| Drag in the ruler's top strip | Highlight what to loop (turns the loop on); drag inside it to move it, drag its edges to resize, click it to turn the loop on/off |
 | Space | Play / stop |
 | Return | Go to the start |
 | R | Record (again to stop) |
