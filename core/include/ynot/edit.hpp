@@ -129,6 +129,9 @@ bool moveClips(Project& p, const std::vector<ClipRef>& clips, int64_t deltaTicks
 // on a track of another kind (audio on an instrument track), they stay on their own tracks.
 // `clips` is updated to the clips' new tracks.
 bool moveClipsAcross(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks, int trackShift);
+// Option-drag (copy): the same, but copies are placed and the originals stay. `clips` becomes
+// the copies.
+bool copyClipsAcross(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks, int trackShift);
 // Reorders tracks: the given tracks (kept in their current order relative to each other) are
 // moved together so the first lands at `toIndex` among the remaining tracks (0 = top).
 bool moveTracks(Project& p, const std::vector<std::string>& trackIds, int toIndex);

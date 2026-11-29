@@ -400,3 +400,6 @@ Ynot Drums has two kits (Kit menu in its window, or pick **Ynot '80s Drum Machin
 - **Width** and **Height** sliders (top right of the tracks): drag Width to zoom time in/out, Height to size every track (bigger waveforms). Double-click Width for the normal zoom. They follow Cmd+scroll, pinch and Z.
 - **Right-click empty space** in the tracks: Move playhead here, Paste here, Create MIDI region here (instrument tracks), Import audio file here (audio tracks), Loop Browser, New track, Loop this bar, Select (all, following, inside loop, muted), Snap, Tools, and **View**.
 - **View** (also in the View menu as "Arrangement view"): Arrangement look (Compact, Standard, Large, Detail), Track height for all tracks, Zoom (in, out, fit the song, to selection), Automation, Follow playhead, Waveform colour, and showing the Inspector, Mixer, Step sequencer, Piano Roll, Keyboard, Controller view and Mood light.
+
+## Copy by dragging (Option)
+Drag a region (or several selected regions) and hold **Option (Alt)**: a green "+ Copy" outline shows where the copy goes. Let go of the mouse while still holding Option and it's a copy (the original stays; the copies are selected). Let go of Option first and it's a move. It works across tracks of the same kind, and the same way for notes in the Piano Roll.

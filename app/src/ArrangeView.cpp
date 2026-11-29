@@ -723,8 +723,12 @@ public:
         } else if (drag_.mode != DragMode::None && drag_.mode != DragMode::Pinch && drag_.mode != DragMode::Marquee &&
                    drag_.mode != DragMode::Fade) {
             if (auto g2 = ghostRect()) {
-                g.setColour(th.text.withAlpha(0.9f));
+                g.setColour((copying_ ? th.secondary : th.text).withAlpha(0.9f));
                 g.drawRoundedRectangle(g2->toFloat().reduced(1.f), 4.f, 2.f);
+                if (copying_) {
+                    g.setFont(juce::FontOptions(12.f, juce::Font::bold));
+                    g.drawText("+ Copy", g2->reduced(6, 4), juce::Justification::topLeft);
+                }
             }
         }
         if (owner_.trackDropY_ >= 0) {  // where dragged track names will land
@@ -832,6 +836,7 @@ public:
             return;
         }
         if (drag_.mode == DragMode::None) return;
+        if (drag_.mode == DragMode::Move) showCopyCursor(e.mods.isAltDown());
         // A region dragged out of the window: hand it to Finder / Explorer / another app as a
         // file (audio as WAV, MIDI as .mid), like a pro DAW.
         if (drag_.mode == DragMode::Move && !drag_.clip.clipId.empty()) {
@@ -877,9 +882,17 @@ public:
         else if (drag_.mode == DragMode::Move && regionOverPanel_ && owner_.onRegionDroppedAt) {
             regionOverPanel_ = false;
             owner_.onRegionDroppedAt(e.getScreenPosition(), drag_.clip.trackId, drag_.clip.clipId);  // e.g. into the Sampler
-        } else if (drag_.mode != DragMode::None && drag_.moved) commitDrag();
+        } else if (drag_.mode != DragMode::None && drag_.moved) {
+            // Like Logic: still holding Option when you let go = a copy; let go of Option
+            // first = a move.
+            commitDrag(drag_.mode == DragMode::Move && e.mods.isAltDown());
+        }
         regionOverPanel_ = false;
         drag_ = {};
+        if (copying_) {
+            copying_ = false;
+            setMouseCursor(juce::MouseCursor::NormalCursor);
+        }
         repaint();
     }
 
@@ -1354,6 +1367,18 @@ private:
         return drag_.clip.trackId;
     }
 
+    // Option held while dragging a region: the copy cursor ("+"), and the ghost says Copy.
+    void showCopyCursor(bool copy) {
+        if (copy == copying_) return;
+        copying_ = copy;
+        setMouseCursor(copy ? juce::MouseCursor::CopyingCursor : juce::MouseCursor::DraggingHandCursor);
+        repaint();
+    }
+    void modifierKeysChanged(const juce::ModifierKeys& m) override {
+        if (drag_.mode == DragMode::Move && drag_.moved) showCopyCursor(m.isAltDown());
+    }
+    bool copying_ = false;
+
     std::optional<juce::Rectangle<int>> ghostRect() const {
         if (!drag_.moved) return std::nullopt;
         const int64_t grid = owner_.gridTicks();
@@ -1418,10 +1443,19 @@ private:
         owner_.setSelection(refs);
     }
 
-    void commitDrag() {
+    void commitDrag(bool copy = false) {
         const auto c = drag_.clip;
         const int64_t grid = owner_.gridTicks();
         const int64_t delta = dragDeltaTicks();
+        if (copy) {  // Option-drag: copies land there, the originals stay
+            auto refs = groupMove() ? owner_.selectionRefs() : std::vector<ynot::ClipRef>{{c.trackId, c.clipId}};
+            const int64_t d = groupDelta();
+            const int shift = groupRowShift();
+            owner_.session_.edit([&](ynot::Project& p) { ynot::copyClipsAcross(p, refs, d, shift); });
+            owner_.setSelection(refs);  // the copies are selected, as in Logic
+            if (owner_.onMessage) owner_.onMessage(refs.size() == 1 ? "Copied the region" : "Copied " + juce::String(static_cast<int>(refs.size())) + " regions");
+            return;
+        }
         if (drag_.mode == DragMode::Move && groupMove()) {
             const int64_t d = groupDelta();
             const int shift = groupRowShift();

@@ -399,3 +399,33 @@ TEST("edit: MIDI recording modes: merge into the region, replace the span, or a 
     placeRecordedMidi(layered, rec, MidiRecordMode::NewRegion);
     CHECK(layered.midiClips.size() == 2 && layered.midiClips[0].notes.size() == 3);
 }
+
+TEST("edit: Option-drag copies regions (originals stay; the copies move by the drag, across tracks)") {
+    Project p;
+    for (const char* id : {"a", "b"}) {
+        Track t;
+        t.id = id;
+        t.kind = TrackKind::Instrument;
+        t.order = id[0] == 'a' ? 0 : 1;
+        p.tracks.push_back(t);
+    }
+    MidiClip c;
+    c.id = "c1";
+    c.startTick = 0;
+    c.lengthTick = 960 * 4;
+    c.notes.push_back({0, 480, 60, 100});
+    p.tracks[0].midiClips.push_back(c);
+    std::vector<ClipRef> refs{{"a", "c1"}};
+    CHECK(copyClipsAcross(p, refs, 960 * 4, 1));
+    CHECK_EQ(p.tracks[0].midiClips.size(), size_t(1));           // the original stays
+    CHECK_EQ(p.tracks[0].midiClips[0].startTick, int64_t(0));
+    CHECK_EQ(p.tracks[1].midiClips.size(), size_t(1));           // the copy is on track b, a bar later
+    CHECK_EQ(p.tracks[1].midiClips[0].startTick, int64_t(960 * 4));
+    CHECK(p.tracks[1].midiClips[0].id != "c1");
+    CHECK(refs.size() == 1 && refs[0].trackId == "b" && refs[0].clipId == p.tracks[1].midiClips[0].id);
+    CHECK_EQ(p.tracks[1].midiClips[0].notes.size(), size_t(1));
+    // Copy in place (no move) still makes a copy.
+    std::vector<ClipRef> again{{"a", "c1"}};
+    CHECK(copyClipsAcross(p, again, 0, 0));
+    CHECK_EQ(p.tracks[0].midiClips.size(), size_t(2));
+}

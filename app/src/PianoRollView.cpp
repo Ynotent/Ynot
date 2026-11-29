@@ -396,6 +396,10 @@ void PianoRollView::mouseDown(const juce::MouseEvent& e) {
 
 void PianoRollView::mouseDrag(const juce::MouseEvent& e) {
     dragNow_ = e.position;
+    if (drag_ == Drag::Move && copyDrag_ != e.mods.isAltDown()) {  // Option pressed or let go mid-drag
+        copyDrag_ = e.mods.isAltDown();
+        setMouseCursor(copyDrag_ ? juce::MouseCursor::CopyingCursor : juce::MouseCursor::NormalCursor);
+    }
     const auto* c = clip();
     if (!c) return;
     if (keysArea_.contains(e.getPosition()) && drag_ == Drag::None) {
@@ -424,6 +428,7 @@ void PianoRollView::mouseDrag(const juce::MouseEvent& e) {
 
 void PianoRollView::mouseUp(const juce::MouseEvent& e) {
     dragNow_ = e.position;
+    if (drag_ == Drag::Move) copyDrag_ = e.mods.isAltDown();  // like Logic: Option held at release = copy
     const auto* c = clip();
     const auto d = drag_;
     drag_ = Drag::None;

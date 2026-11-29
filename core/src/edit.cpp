@@ -283,7 +283,20 @@ bool moveClips(Project& p, const std::vector<ClipRef>& clips, int64_t deltaTicks
     return true;
 }
 
+namespace {
+bool shiftClips(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks, int trackShift, bool copy);
+}
+
 bool moveClipsAcross(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks, int trackShift) {
+    return shiftClips(p, clips, deltaTicks, trackShift, false);
+}
+
+bool copyClipsAcross(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks, int trackShift) {
+    return shiftClips(p, clips, deltaTicks, trackShift, true);
+}
+
+namespace {
+bool shiftClips(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks, int trackShift, bool copy) {
     auto items = copyClips(p, clips);
     if (items.empty()) return false;
     const auto ordered = p.orderedTracks();
@@ -311,12 +324,13 @@ bool moveClipsAcross(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks
     int64_t earliest = startOf(items.front());
     for (const auto& i : items) earliest = std::min(earliest, startOf(i));
     deltaTicks = std::max(deltaTicks, -earliest);
-    if (deltaTicks == 0 && trackShift == 0) return true;
+    if (deltaTicks == 0 && trackShift == 0 && !copy) return true;
     for (auto& i : items) i.trackId = ordered[static_cast<size_t>(indexOf(i.trackId) + trackShift)]->id;
-    deleteClips(p, clips);
-    clips = place(p, std::move(items), deltaTicks, false);
+    if (!copy) deleteClips(p, clips);
+    clips = place(p, std::move(items), deltaTicks, copy);  // a copy gets new ids (the originals stay)
     return true;
 }
+}  // namespace
 
 bool moveTracks(Project& p, const std::vector<std::string>& trackIds, int toIndex) {
     const auto ordered = p.orderedTracks();
