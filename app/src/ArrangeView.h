@@ -57,6 +57,11 @@ public:
     // Audio import hooks (set by the main window).
     std::function<void(const juce::Array<juce::File>&, const std::string& trackId, int64_t startTick)> onImportFiles;
     std::function<void(const std::string& trackId)> onImportRequest;
+    // A .mid file: its parts become regions at `tick` (on `ontoTrackId` if it's one part
+    // dropped on an instrument track, else new instrument tracks).
+    bool importMidiFile(const juce::File& f, const std::string& ontoTrackId, int64_t tick);
+    // A region as a file to drag out (audio: 24-bit WAV, MIDI: .mid); invalid on failure.
+    juce::File regionToFile(const std::string& trackId, const std::string& clipId);
     // The track shown in the inspector: the last clicked track or clip (else the first track).
     std::string focusedTrackId() const;
     void focusTrack(const std::string& trackId);

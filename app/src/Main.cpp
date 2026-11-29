@@ -1645,6 +1645,26 @@ public:
                     expect(panel.getWidth() > 600, "Expand makes the controls bigger");
                     closeAllPluginWindows();
                 }
+                {  // Drag regions out (files) and MIDI files back in
+                    const auto mid = av.regionToFile(kid, keys()->midiClips[0].id);
+                    const size_t notes = keys()->midiClips[0].notes.size();
+                    expect(mid.existsAsFile() && mid.getFileExtension() == ".mid", "a MIDI region drags out as a .mid file");
+                    const size_t tracksBefore = s.project().tracks.size();
+                    expect(av.importMidiFile(mid, {}, 8 * s.project().barTicks()), "dropping a .mid file imports it");
+                    bool same = false;
+                    if (s.project().tracks.size() == tracksBefore + 1)
+                        for (const auto& t : s.project().tracks)
+                            if (!t.midiClips.empty() && t.midiClips[0].startTick == 8 * s.project().barTicks()) same = t.midiClips[0].notes.size() == notes;
+                    expect(same, "on a new instrument track, with the same notes, where it was dropped");
+                    std::string audioTrack, audioClip;
+                    for (const auto& t : s.project().tracks)
+                        if (!t.audioClips.empty()) audioTrack = t.id, audioClip = t.audioClips[0].id;
+                    if (!audioTrack.empty()) {
+                        const auto wav = av.regionToFile(audioTrack, audioClip);
+                        expect(wav.existsAsFile() && wav.getSize() > 1000, "an audio region drags out as a WAV file");
+                    }
+                    s.undo();
+                }
                 {  // Bounce in Place
                     const size_t tracksBefore = s.project().tracks.size();
                     s.edit([&](ynot::Project& p) { p.findTrack(kid)->mutedClips.clear(); });  // muted by Ctrl+M above

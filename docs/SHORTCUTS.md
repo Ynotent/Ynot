@@ -292,3 +292,10 @@ developers also ship VST3/AU versions of those.
 - The selected instrument track plays from your MIDI keyboard without arming it.
 - R with nothing armed arms the selected track for that take and disarms it afterwards.
 - View > Follow Playhead: Scroll with the music (default), Page by page, or Off.
+
+## Drag and drop
+- Drop audio files (WAV, AIFF, MP3, M4A, FLAC...) on the tracks: onto an audio track, or new tracks.
+- Drop MIDI files (.mid): each part becomes a region where you drop it, on new instrument tracks
+  (or onto the instrument track you drop a single part on).
+- Drag a region out of Ynot's window to Finder, the desktop or another app: audio regions become
+  24-bit WAV files, MIDI regions .mid files.

@@ -560,6 +560,32 @@ bool isBusId(const Project& p, const std::string& id) {
 }
 }  // namespace
 
+std::vector<std::string> placeMidiParts(Project& p, const std::vector<MidiPart>& parts, int64_t atTick,
+                                        const std::string& ontoTrackId) {
+    std::vector<std::string> out;
+    atTick = std::max<int64_t>(0, atTick);
+    const Track* onto = p.findTrack(ontoTrackId);
+    const bool useOnto = onto && onto->kind == TrackKind::Instrument && parts.size() == 1;
+    for (const auto& part : parts) {
+        if (part.notes.empty()) continue;
+        int64_t end = 0;
+        for (const auto& n : part.notes) end = std::max(end, n.tick + n.lengthTick);
+        const int64_t bar = std::max<int64_t>(1, p.barTicks());
+        MidiClip c;
+        c.id = newId();
+        c.startTick = atTick;
+        c.lengthTick = std::max(bar, (end + bar - 1) / bar * bar);  // whole bars
+        c.notes = part.notes;
+        c.controls = part.controls;
+        const std::string tid = useOnto ? ontoTrackId : addTrack(p, TrackKind::Instrument, part.name.empty() ? std::string() : part.name);
+        Track* t = p.findTrack(tid);
+        t->midiClips.push_back(std::move(c));
+        std::sort(t->midiClips.begin(), t->midiClips.end(), [](const MidiClip& a, const MidiClip& b) { return a.startTick < b.startTick; });
+        out.push_back(tid);
+    }
+    return out;
+}
+
 std::string hardwareOutputId(int pair) { return "out:" + std::to_string(std::max(0, pair)); }
 
 int hardwareOutputPair(const std::string& id) {

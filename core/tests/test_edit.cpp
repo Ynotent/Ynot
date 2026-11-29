@@ -359,3 +359,22 @@ TEST("edit: several tracks move up or down as a block") {
     CHECK(!nudgeTracks(p, {b}, 1));  // already at the bottom
     (void)d;
 }
+
+TEST("edit: MIDI file parts become regions: new instrument tracks, or onto the track they were dropped on") {
+    Project p;
+    p.id = "p";
+    const auto keys = addTrack(p, TrackKind::Instrument, "Keys");
+    MidiPart bass{"Bass", {{0, 480, 36, 100}, {1920, 480, 38, 90}}, {}};
+    MidiPart drums{"Drums", {{0, 120, 36, 120}}, {}};
+    MidiPart empty{"Empty", {}, {}};
+    const auto made = placeMidiParts(p, {bass, drums, empty}, 3840);
+    CHECK_EQ(made.size(), size_t(2));
+    CHECK_EQ(p.findTrack(made[0])->name, std::string("Bass"));
+    const auto& clip = p.findTrack(made[0])->midiClips.at(0);
+    CHECK_EQ(clip.startTick, int64_t(3840));
+    CHECK_EQ(clip.lengthTick, p.barTicks());  // rounded up to whole bars
+    CHECK_EQ(clip.notes.size(), size_t(2));
+    const auto onto = placeMidiParts(p, {bass}, 0, keys);
+    CHECK(onto.size() == 1 && onto[0] == keys);
+    CHECK_EQ(p.findTrack(keys)->midiClips.size(), size_t(1));
+}

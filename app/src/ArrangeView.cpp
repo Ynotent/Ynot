@@ -2,6 +2,7 @@
 
 #include "PluginWindow.h"
 #include "MoodLight.h"
+#include "MidiFileIO.h"
 
 #include "PluginSelector.h"
 
@@ -782,6 +783,18 @@ public:
             return;
         }
         if (drag_.mode == DragMode::None) return;
+        // A region dragged out of the window: hand it to Finder / Explorer / another app as a
+        // file (audio as WAV, MIDI as .mid), like a pro DAW.
+        if (drag_.mode == DragMode::Move && !drag_.clip.clipId.empty()) {
+            if (auto* top = getTopLevelComponent(); top && !top->getScreenBounds().contains(e.getScreenPosition())) {
+                const auto file = owner_.regionToFile(drag_.clip.trackId, drag_.clip.clipId);
+                drag_ = {};
+                repaint();
+                if (file.existsAsFile())
+                    juce::DragAndDropContainer::performExternalDragDropOfFiles({file.getFullPathName()}, false, this);
+                return;
+            }
+        }
         drag_.current = e.position;
         drag_.moved = drag_.moved || e.getDistanceFromDragStart() > 3;
         if (drag_.mode == DragMode::Marquee && drag_.moved) updateMarquee();
@@ -860,7 +873,7 @@ public:
     // point; anywhere else = a new track per file.
     bool isInterestedInFileDrag(const juce::StringArray& files) override {
         for (auto& f : files)
-            if (looksLikeImportableFile(juce::File(f))) return true;
+            if (looksLikeImportableFile(juce::File(f)) || isMidiFile(juce::File(f))) return true;
         return false;
     }
     void fileDragMove(const juce::StringArray&, int x, int y) override {
@@ -874,14 +887,20 @@ public:
     void filesDropped(const juce::StringArray& paths, int x, int y) override {
         dropHint_.reset();
         repaint();
-        juce::Array<juce::File> files;
-        for (auto& p : paths)
-            if (looksLikeImportableFile(juce::File(p))) files.add(juce::File(p));
-        std::string trackId;
-        if (auto row = laneAt({static_cast<float>(x), static_cast<float>(y)}))
+        juce::Array<juce::File> files, midi;
+        for (auto& p : paths) {
+            const juce::File f(p);
+            if (isMidiFile(f)) midi.add(f);
+            else if (looksLikeImportableFile(f)) files.add(f);
+        }
+        std::string trackId, midiTrackId;
+        if (auto row = laneAt({static_cast<float>(x), static_cast<float>(y)})) {
             if (row->track->kind == ynot::TrackKind::Audio && files.size() == 1) trackId = row->track->id;
+            if (row->track->kind == ynot::TrackKind::Instrument && midi.size() == 1) midiTrackId = row->track->id;
+        }
         const int64_t tick = ynot::snapTick(owner_.xToTick(std::max(x, owner_.laneX0())), owner_.gridTicks());
-        if (owner_.onImportFiles) owner_.onImportFiles(files, trackId, tick);
+        if (!files.isEmpty() && owner_.onImportFiles) owner_.onImportFiles(files, trackId, tick);
+        for (const auto& f : midi) owner_.importMidiFile(f, midiTrackId, tick);
     }
 
     void mouseMove(const juce::MouseEvent& e) override {
@@ -1959,6 +1978,53 @@ void ArrangeView::setMood(const std::optional<ynot::MoodFrame>& frame) {
     const bool was = mood_.has_value();
     mood_ = frame;
     if (frame || was) lanes_->repaint();
+}
+
+juce::File ArrangeView::regionToFile(const std::string& trackId, const std::string& clipId) {
+    const auto& p = session_.project();
+    const auto* t = p.findTrack(trackId);
+    if (!t) return {};
+    const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("Ynot Regions");
+    dir.createDirectory();
+    const auto base = juce::File::createLegalFileName(juce::String(t->name) + " " + juce::String(p.name));
+    for (const auto& c : t->midiClips)
+        if (c.id == clipId) {
+            const auto out = dir.getNonexistentChildFile(base, ".mid");
+            return writeMidiFile(c, p.tempoAt(c.startTick), out) ? out : juce::File();
+        }
+    auto* media = session_.mediaProvider();
+    if (!media) return {};
+    const auto audio = ynot::regionAudio(p, *media, trackId, clipId);
+    if (!audio || audio->frames() <= 0) return {};
+    const auto out = dir.getNonexistentChildFile(base, ".wav");
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> os(new juce::FileOutputStream(out));
+    std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(os.get(), audio->sampleRate, static_cast<unsigned>(audio->channels), 24, {}, 0));
+    if (!w) return {};
+    os.release();
+    juce::AudioBuffer<float> buf(audio->channels, static_cast<int>(audio->frames()));
+    for (int ch = 0; ch < audio->channels; ++ch)
+        for (int64_t i = 0; i < audio->frames(); ++i)
+            buf.setSample(ch, static_cast<int>(i), audio->samples[static_cast<size_t>(i * audio->channels + ch)]);
+    w->writeFromAudioSampleBuffer(buf, 0, buf.getNumSamples());
+    return out;
+}
+
+bool ArrangeView::importMidiFile(const juce::File& f, const std::string& ontoTrackId, int64_t tick) {
+    double bpm = 0;
+    juce::String err;
+    const auto parts = readMidiFile(f, bpm, err);
+    if (parts.empty()) {
+        if (onMessage) onMessage(err);
+        return false;
+    }
+    std::vector<std::string> made;
+    session_.edit([&](ynot::Project& p) { made = ynot::placeMidiParts(p, parts, tick, ontoTrackId); });
+    if (onMessage)
+        onMessage("Imported " + f.getFileName() + ": " + juce::String(static_cast<int>(made.size())) +
+                  (made.size() == 1 ? " region" : " regions") + (bpm > 0 ? " (the file is at " + juce::String(bpm, 1) + " BPM)" : juce::String()));
+    if (!made.empty()) focusTrack(made.front());
+    return !made.empty();
 }
 
 void ArrangeView::focusTrack(const std::string& trackId) {

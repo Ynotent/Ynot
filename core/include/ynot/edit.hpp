@@ -66,6 +66,17 @@ bool setSend(Project& p, const std::string& trackId, const std::string& busId, d
 bool removeSend(Project& p, const std::string& trackId, const std::string& busId);
 // Route a track into a bus instead of the master (empty busId = master).
 bool setTrackOutput(Project& p, const std::string& trackId, const std::string& busId);
+// MIDI file import: each named part (a track of the file) becomes a region at `atTick`. One
+// part dropped on an instrument track goes onto that track; otherwise each part gets a new
+// instrument track named after it. Returns the tracks that received regions.
+struct MidiPart {
+    std::string name;
+    std::vector<MidiNote> notes;     // ticks at 960 PPQ, from the start of the part
+    std::vector<MidiControl> controls;
+};
+std::vector<std::string> placeMidiParts(Project& p, const std::vector<MidiPart>& parts, int64_t atTick,
+                                        const std::string& ontoTrackId = {});
+
 // A channel can also go straight to an audio interface output pair (bypassing the master,
 // like a pro DAW's direct outs): outputBusId "out:N" = outputs 2N+1 / 2N+2.
 std::string hardwareOutputId(int pair);
