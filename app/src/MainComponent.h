@@ -13,6 +13,7 @@
 #include "SamplerView.h"
 #include "PianoRollView.h"
 #include "CollabSession.h"
+#include "DragValueButton.h"
 #include "Session.h"
 #include "TutorialPanel.h"
 #include "ynot/library_folder.hpp"
@@ -164,7 +165,14 @@ private:
         recordButton_{IconButton::Icon::Record};
     juce::TextButton clickButton_{"Click"};
     juce::TextButton countInButton_{"Count-in"}, monitorButton_{"Monitor"};
-    juce::TextButton quantizeButton_{"Quantize"}, punchButton_{"Punch"}, timeSigButton_{"4/4"}, rateButton_{"48 kHz"}, tempoButton_{"120 BPM"}, loopButton_{"Loop"}, mixerButton_{"Mixer"}, exportButton_{"Export"}, stepsButton_{"Steps"}, samplerButton_{"Sampler"}, aiButton_{"AI"}, liveButton_{"Collaborate"}, lowLatButton_{"Low Latency"};
+    DragValueButton tempoButton_{"120 BPM"};
+    // Quick Help: "?" in the toolbar; while on, a panel explains whatever the mouse is over.
+    juce::TextButton helpButton_{"?"}, snapButton_{"Snap: Smart"};
+    juce::Label quickHelp_;
+    juce::Component* lastHelpTarget_ = nullptr;
+    void updateQuickHelp();  // click: tempo menu; drag up/down: change the tempo
+    double tempoDragStart_ = 120;
+    juce::TextButton quantizeButton_{"Quantize"}, punchButton_{"Punch"}, timeSigButton_{"4/4"}, rateButton_{"48 kHz"}, loopButton_{"Loop"}, mixerButton_{"Mixer"}, exportButton_{"Export"}, stepsButton_{"Steps"}, samplerButton_{"Sampler"}, aiButton_{"AI"}, liveButton_{"Collaborate"}, lowLatButton_{"Low Latency"};
     juce::TextButton addTrackButton_{"+ Track"};
     juce::TextButton undoButton_{"Undo"}, redoButton_{"Redo"}, keysButton_{"Keys"};
     // File/device actions: toolbar on larger screens, "More" menu on phones.

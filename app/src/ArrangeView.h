@@ -90,6 +90,16 @@ public:
     void invertSelectionCmd();
     void selectRegionsUsingMedia(const std::string& mediaId);
     std::function<void(const std::string& trackId, const std::string& clipId)> onOpenAudioEditor;
+    // Snap / grid, like a pro DAW's Snap menu: 0 = Smart (follows the zoom), -1 = Off, else
+    // a fixed value in ticks (a bar, a beat, 1/8, 1/16, triplets...). Hold Shift while dragging
+    // to place anything off the grid.
+    void setSnap(int64_t ticks);
+    int64_t snap() const { return snap_; }
+    static juce::String snapName(int64_t ticks, const ynot::Project& p);
+    // Waveform colour: 0 track colour, 1 white, 2 black, 3 contrast (complementary colour).
+    void setWaveformColour(int mode) { waveColour_ = mode; repaint(); }
+    int waveformColour() const { return waveColour_; }
+
     // Tools (T opens the tool menu, Esc goes back to the Pointer).
     enum class Tool { Pointer, Pencil, Eraser, Scissors, Glue, Mute, Fade };
     static const char* toolName(Tool t);
@@ -153,6 +163,8 @@ private:
     std::vector<ynot::ClipboardItem> clipboard_;
     bool musicalTyping_ = false;
     Tool tool_ = Tool::Pointer;
+    int64_t snap_ = 0;
+    int waveColour_ = 0;
     bool showAutomation_ = false;
     std::map<std::string, std::string> autoTarget_;
     std::string focusTrack_;

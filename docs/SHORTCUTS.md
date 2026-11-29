@@ -156,6 +156,14 @@ From a mixer send slot or a track's Sends menu: Reverb Aux, Delay Aux, **Paralle
 Aux** (hard, fast compression blended under the dry track: punch and density, transients kept),
 **Parallel Saturation Aux**, or an Empty Aux.
 
+## Quick Help, tempo, snap
+- **?** (toolbar, or the ? key): Quick Help. Point at anything and a panel explains it.
+- **Tempo**: drag the tempo display up or down to change it (Shift: 0.1 BPM steps); click it for
+  exact values and tempo changes.
+- **Snap** (toolbar): Smart (follows the zoom), Bar, Beat, 1/8, 1/16, 1/32, triplets, or Off; hold
+  Shift while dragging to place anything off the grid. Also **Waveform colour** (track colour,
+  white, black, contrasting). Track colours: click a track's name > Colour.
+
 ## Track buttons
 R arm, M mute, S solo, **L Low Latency** (while playing/recording this track, its effects that add
 delay are skipped; exports still use everything), Freeze.

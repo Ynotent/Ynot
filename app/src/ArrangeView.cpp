@@ -907,6 +907,15 @@ private:
         });
     }
 
+    juce::Colour waveColourFor(juce::Colour region) const {
+        switch (owner_.waveColour_) {
+            case 1: return juce::Colours::white.withAlpha(0.9f);
+            case 2: return juce::Colours::black.withAlpha(0.85f);
+            case 3: return region.withRotatedHue(0.5f).withSaturation(0.8f).withBrightness(0.95f);
+            default: return region.brighter(0.4f);
+        }
+    }
+
     void drawClip(juce::Graphics& g, const ynot::Track& t, const std::string& clipId, int64_t start, int64_t len,
                   juce::Rectangle<int> lane, juce::Colour color, const ynot::AudioClip* audio,
                   const ynot::MidiClip* midi) {
@@ -925,7 +934,8 @@ private:
         g.setColour(selected ? th.text : color);
         g.drawRoundedRectangle(r.reduced(0.5f), 4.f, selected ? 2.f : 1.f);
         auto inner = r.reduced(2.f, 4.f);
-        g.setColour(color.brighter(0.4f));
+        const juce::Colour waveCol = waveColourFor(color);
+        g.setColour(waveCol);
         if (audio) {
             const auto* peaks = owner_.peaksFor(audio->mediaId);
             const auto* m = owner_.session_.project().findMedia(audio->mediaId);
@@ -987,7 +997,7 @@ private:
                     p.closeSubPath();
                     g.fillPath(p);
                 }
-                g.setColour(color.brighter(0.4f));
+                g.setColour(waveCol);
             }
             if (const auto mode = ynot::clipStretchMode(*audio)) {  // e.g. "150% Poly"
                 const auto label = juce::String(static_cast<int>(std::lround(ynot::clipStretchRatio(*audio) * 100))) +
@@ -1331,8 +1341,28 @@ int64_t ArrangeView::xToTick(double x) const {
     return std::max<int64_t>(0, static_cast<int64_t>(std::llround(beat * ynot::kTicksPerQuarter)));
 }
 
+void ArrangeView::setSnap(int64_t ticks) {
+    snap_ = ticks;
+    repaint();
+}
+
+juce::String ArrangeView::snapName(int64_t t, const ynot::Project& p) {
+    if (t == 0) return "Smart";
+    if (t < 0) return "Off";
+    if (t == p.barTicks()) return "Bar";
+    if (t == p.beatTicks()) return "Beat";
+    const int64_t q = ynot::kTicksPerQuarter;
+    if (t * 3 == q * 2) return "1/4T";
+    if (t * 3 == q) return "1/8T";
+    if (t * 6 == q) return "1/16T";
+    if (t > 0 && (q * 4) % t == 0) return "1/" + juce::String(q * 4 / t);
+    return juce::String(t) + " ticks";
+}
+
 int64_t ArrangeView::gridTicks() const {
-    // Finest musical grid whose lines stay at least ~12 px apart.
+    if (snap_ < 0) return 0;  // Snap off
+    if (snap_ > 0) return snap_;
+    // Smart: the finest musical grid whose lines stay at least ~12 px apart.
     for (int64_t div : {16, 8, 4, 2, 1}) {
         const double px = pixelsPerBeat_ / static_cast<double>(div);
         if (px >= 12) return ynot::kTicksPerQuarter / div;
@@ -1509,6 +1539,21 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
                   [safe = juce::Component::SafePointer<TrackHeader>(header)] {
                       if (safe) safe->triggerFreeze();
                   });
+    {
+        juce::PopupMenu colours;
+        for (const auto& hex : ynot::trackPalette()) {
+            const auto c = Theme::hex(hex);
+            juce::PopupMenu::Item item("   ");
+            item.colour = c;
+            item.isTicked = track.color == hex;
+            item.action = [&session, tid = track.id, hex] {
+                session.edit([&](ynot::Project& p) { if (auto* t2 = p.findTrack(tid)) t2->color = hex; });
+            };
+            item.text = juce::String(juce::CharPointer_UTF8("\xe2\x96\xa0\xe2\x96\xa0\xe2\x96\xa0  ")) + juce::String(hex);
+            colours.addItem(std::move(item));
+        }
+        m.addSubMenu("Colour", colours);
+    }
     m.addItem("Rename...", [this, tid = track.id, name = track.name] { renameTrackDialog(tid, name); });
     m.addItem("Delete track", [&session, tid = track.id] {
         session.edit([&](ynot::Project& p) { ynot::removeTrack(p, tid); });

@@ -132,7 +132,68 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         addLoopItems(m);
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(loopButton_));
     };
-    tempoButton_.setTooltip("Tempo at the playhead. Click to change it or add tempo changes.");
+    helpButton_.setClickingTogglesState(true);
+    helpButton_.setTooltip("Quick Help: point at anything to see what it does. Click again to hide.");
+    helpButton_.setColour(juce::TextButton::buttonOnColourId, theme_.accent);
+    helpButton_.onClick = [this] {
+        quickHelp_.setVisible(helpButton_.getToggleState());
+        lastHelpTarget_ = nullptr;
+        updateQuickHelp();
+        resized();
+    };
+    addAndMakeVisible(helpButton_);
+    snapButton_.setTooltip("Snap: what regions, notes and the playhead lock to (Smart follows the zoom). "
+                           "Hold Shift while dragging to place anything off the grid.");
+    snapButton_.onClick = [this] {
+        if (!session_.hasProject()) return;
+        const auto& p = session_.project();
+        juce::PopupMenu m;
+        m.addSectionHeader("Snap to");
+        const int64_t q = ynot::kTicksPerQuarter;
+        for (int64_t t : {int64_t(0), p.barTicks(), p.beatTicks(), q / 2, q / 4, q / 8, q * 2 / 3, q / 3, q / 6, int64_t(-1)})
+            m.addItem(ArrangeView::snapName(t, p), true, arrange_.snap() == t, [this, t] {
+                arrange_.setSnap(t);
+                snapButton_.setButtonText("Snap: " + ArrangeView::snapName(t, session_.project()));
+            });
+        m.addSeparator();
+        juce::PopupMenu wave;
+        const char* names[] = {"Track colour", "White", "Black", "Contrasting colour"};
+        for (int i = 0; i < 4; ++i)
+            wave.addItem(names[i], true, arrange_.waveformColour() == i, [this, i] { arrange_.setWaveformColour(i); });
+        m.addSubMenu("Waveform colour", wave);
+        m.addItem("Track colours: click a track's name > Colour", false, false, [] {});
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(snapButton_));
+    };
+    addAndMakeVisible(snapButton_);
+    quickHelp_.setColour(juce::Label::backgroundColourId, theme_.surfaceRaised.withAlpha(0.97f));
+    quickHelp_.setColour(juce::Label::outlineColourId, theme_.accent);
+    quickHelp_.setColour(juce::Label::textColourId, theme_.text);
+    quickHelp_.setJustificationType(juce::Justification::topLeft);
+    quickHelp_.setInterceptsMouseClicks(false, false);
+    quickHelp_.setBorderSize(juce::BorderSize<int>(8));
+    addChildComponent(quickHelp_);
+    tempoButton_.setTooltip("Tempo at the playhead. Drag up or down to change it (Shift: fine, 0.1 BPM); "
+                            "click for exact values and tempo changes.");
+    // Drag the tempo: changes the tempo in effect at the playhead (the song's tempo, or the
+    // tempo change it's under). One undo step per drag.
+    tempoButton_.onDragStart = [this] {
+        if (!session_.hasProject()) return;
+        tempoDragStart_ = session_.project().tempoAt(session_.positionTick());
+        session_.recordUndoStep();
+    };
+    tempoButton_.onDrag = [this](double steps, bool fine) {
+        if (!session_.hasProject()) return;
+        const double bpm = std::clamp(std::round((tempoDragStart_ + steps * (fine ? 0.1 : 1.0)) * 10.0) / 10.0, 20.0, 300.0);
+        const int64_t pos = session_.positionTick();
+        session_.edit([&](ynot::Project& p) {
+            int64_t changeAt = -1;
+            for (const auto& c : p.tempoChanges)
+                if (c.tick <= pos && c.tick > changeAt) changeAt = c.tick;
+            if (changeAt > 0) ynot::setTempoChange(p, changeAt, bpm);
+            else ynot::setTempo(p, bpm);
+        }, false);
+        tempoButton_.setButtonText(bpmText(bpm) + " BPM");
+    };
     tempoButton_.onClick = [this] {
         juce::PopupMenu m;
         addTempoItems(m);
@@ -310,6 +371,7 @@ void MainComponent::layoutDesktop() {
     for (auto* b : {&loopButton_, &clickButton_, &countInButton_, &punchButton_, &monitorButton_}) place(row1, *b, 82);
     place(row1, lowLatButton_, 104);
     place(row1, saveButton_, 96, true);
+    place(row1, helpButton_, 40, true);
     compatSummary_.setVisible(!compatPanelVisible_);
     if (!compatPanelVisible_ && row1.getWidth() > 160) place(row1, compatSummary_, std::min(300, row1.getWidth()), true);
     else if (!compatPanelVisible_) compatSummary_.setVisible(false);
@@ -319,6 +381,7 @@ void MainComponent::layoutDesktop() {
     auto row2 = r.removeFromTop(30);
     place(row2, addTrackButton_, 90);
     place(row2, tempoButton_, 96);
+    place(row2, snapButton_, 110);
     place(row2, timeSigButton_, 60);
     place(row2, rateButton_, 82);
     place(row2, quantizeButton_, 112);
@@ -376,6 +439,9 @@ void MainComponent::layoutDesktop() {
 }
 
 void MainComponent::resized() {
+    // Quick Help floats at the bottom right, over whatever is there.
+    quickHelp_.setBounds(getLocalBounds().removeFromBottom(140).removeFromRight(420).reduced(12));
+    quickHelp_.toFront(false);
     layout_ = ynot::decideLayout({layoutPlatformOverride.value_or(ynot::currentPlatform()),
                                   static_cast<double>(getWidth()), static_cast<double>(getHeight()),
                                   hasPrecisePointer(), hasPrecisePointer()});
@@ -400,7 +466,7 @@ void MainComponent::resized() {
     std::vector<juce::TextButton*> toolbar{&playButton_, &recordButton_, &clickButton_};
     countInButton_.setVisible(!compact());
     monitorButton_.setVisible(!compact());
-    for (auto* b : {&quantizeButton_, &punchButton_, &timeSigButton_, &tempoButton_, &rateButton_, &addTrackButton_})
+    for (auto* b : {&quantizeButton_, &punchButton_, &timeSigButton_, static_cast<juce::TextButton*>(&tempoButton_), &rateButton_, &addTrackButton_})
         b->setVisible(!compact());
     toolbar.push_back(&loopButton_);  // phones too: looping is part of playing
     toolbar.push_back(&mixerButton_);
@@ -410,7 +476,7 @@ void MainComponent::resized() {
     toolbar.push_back(&liveButton_);
     if (!compact()) {
         for (auto* b : {&countInButton_, &monitorButton_, &punchButton_, &quantizeButton_, &timeSigButton_,
-                        &tempoButton_, &rateButton_, &addTrackButton_})
+                        static_cast<juce::TextButton*>(&tempoButton_), &rateButton_, &addTrackButton_})
             toolbar.push_back(b);
     }
     for (auto* b : {&keysButton_, &undoButton_, &redoButton_}) toolbar.push_back(b);
@@ -516,6 +582,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     if (key == juce::KeyPress('n', cmd, 0)) return newSong(), true;
     if (key == juce::KeyPress('o', cmd, 0)) return openProject(), true;
     if (key == juce::KeyPress('i', cmd, 0)) return importAudio({}), true;
+    if (key.getTextCharacter() == '?') return helpButton_.triggerClick(), true;  // Quick Help
     // Logic-style key commands.
     if (key == juce::KeyPress('b', cmd, 0)) return ExportPanel::show(session_, theme_), true;  // bounce
     if (key == juce::KeyPress('k', cmd, 0)) {  // musical typing
@@ -585,7 +652,42 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     return arrange_.keyPressed(key);
 }
 
+namespace {
+// Plain-language names for short labels, for Quick Help when a control has no tooltip.
+juce::String quickHelpFallback(const juce::String& text) {
+    if (text == "M") return "Mute: silence this track (or channel).";
+    if (text == "S") return "Solo: hear only this track (and other soloed ones).";
+    if (text == "R") return "Record arm: this track records (audio) or plays live (instruments) when you press Record.";
+    if (text == "L") return "Low Latency for this track while you play or record it.";
+    if (text == "+") return "Add an effect (plugin selector).";
+    if (text.startsWith("In ")) return "The audio input this track records from.";
+    if (text == "Freeze" || text == "Unfreeze") return "Freeze: render the track to audio to save CPU (Unfreeze to edit it again).";
+    return {};
+}
+}  // namespace
+
+void MainComponent::updateQuickHelp() {
+    if (!quickHelp_.isVisible()) return;
+    auto* c = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
+    if (c == lastHelpTarget_ || c == &quickHelp_) return;
+    lastHelpTarget_ = c;
+    juce::String title, text;
+    for (auto* p = c; p != nullptr && text.isEmpty(); p = p->getParentComponent()) {
+        if (auto* tc = dynamic_cast<juce::TooltipClient*>(p)) text = tc->getTooltip();
+        if (auto* b = dynamic_cast<juce::Button*>(p)) {
+            if (title.isEmpty()) title = b->getButtonText();
+            if (text.isEmpty()) text = quickHelpFallback(b->getButtonText());
+        }
+        if (title.isEmpty() && p->getName().isNotEmpty()) title = p->getName();
+    }
+    if (text.isEmpty())
+        text = "Point at a button, slider or region to see what it does. Right-click most things for more options; "
+               "Help > Keyboard Shortcuts lists every key.";
+    quickHelp_.setText((title.isNotEmpty() ? title + "\n" : juce::String()) + text, juce::dontSendNotification);
+}
+
 void MainComponent::timerCallback() {
+    updateQuickHelp();
     // Save state: the Save button lights up when there are unsaved changes.
     if (session_.hasProject()) {
         const bool modified = session_.isModified();
