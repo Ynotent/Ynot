@@ -159,6 +159,8 @@ public:
     int trackHeight(const std::string& id) const;
     void setTrackHeight(const std::string& id, int h);
     void setAllTrackHeights(int h);
+    double pixelsPerBeat() const { return pixelsPerBeat_; }
+    juce::Slider& zoomSliderForTesting(bool vertical) { return vertical ? zoomV_ : zoomH_; }
     void scrollTracks(int dir);  // the up/down arrows: one track's worth
     bool sliceAtPlayheadOnTheFly();
     // A region dragged onto another panel (e.g. the Sampler) instead of the tracks.
@@ -228,6 +230,10 @@ private:
     std::vector<std::string> selectedTracks_;
     std::optional<ynot::MoodFrame> mood_;
     std::map<std::string, int> trackHeights_;
+    // Zoom sliders (top right, like a pro DAW): horizontal = time zoom, vertical = track height.
+    juce::Slider zoomH_, zoomV_;
+    juce::Label zoomHIcon_, zoomVIcon_;
+    void syncZoomSliders();
     juce::ArrowButton scrollUp_{"Scroll up", 0.75f, juce::Colour(0xffb8b8c8)}, scrollDown_{"Scroll down", 0.25f, juce::Colour(0xffb8b8c8)};
     FollowMode follow_ = FollowMode::Continuous;
     double userScrolledAt_ = -1e9;

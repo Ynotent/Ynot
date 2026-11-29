@@ -1838,6 +1838,17 @@ public:
                 expect(av.automationVisible(), "A shows automation");
                 press('a', 0, 'a');
                 expect(!av.automationVisible(), "A again hides it");
+                {   // Zoom sliders: Width zooms time, Height sizes every track.
+                    const double ppb = av.pixelsPerBeat();
+                    auto& zh = av.zoomSliderForTesting(false);
+                    zh.setValue(zh.getValue() + 0.7, juce::sendNotificationSync);  // about 2x
+                    const int h0 = av.trackHeight(kid);
+                    av.zoomSliderForTesting(true).setValue(h0 + 60, juce::sendNotificationSync);
+                    expect(av.pixelsPerBeat() > ppb * 1.8 && av.trackHeight(kid) == h0 + 60,
+                           "Width and Height sliders zoom time and track height");
+                    zh.setValue(std::log(ppb), juce::sendNotificationSync);
+                    av.zoomSliderForTesting(true).setValue(h0, juce::sendNotificationSync);
+                }
             }
             std::cout << (failures ? "KEYS TEST FAILED" : "keys test passed") << std::endl;
             setApplicationReturnValue(failures ? 1 : 0);

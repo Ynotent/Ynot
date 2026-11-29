@@ -1648,6 +1648,36 @@ ArrangeView::ArrangeView(Session& session, JucePluginHost& host, const Theme& th
     }
     scrollUp_.setTooltip("Scroll up");
     scrollDown_.setTooltip("Scroll down");
+    // Zoom sliders.
+    for (auto* z : {&zoomH_, &zoomV_}) {
+        z->setSliderStyle(juce::Slider::LinearHorizontal);
+        z->setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        z->setMouseClickGrabsKeyboardFocus(false);
+        z->setWantsKeyboardFocus(false);
+        z->setColour(juce::Slider::trackColourId, theme_.primary.withAlpha(0.6f));
+        z->setColour(juce::Slider::thumbColourId, theme_.text);
+        z->setColour(juce::Slider::backgroundColourId, theme_.surfaceRaised);
+        addAndMakeVisible(*z);
+    }
+    zoomH_.setRange(std::log(kMinPixelsPerBeat), std::log(kMaxPixelsPerBeat), 0.001);
+    zoomH_.setTooltip("Horizontal zoom (time): drag right to zoom in. Also Cmd+scroll or pinch");
+    zoomH_.onValueChange = [this] {
+        const double want = std::exp(zoomH_.getValue());
+        if (std::abs(want - pixelsPerBeat_) > 1e-6) zoomAround(laneX0(), want / pixelsPerBeat_);
+    };
+    zoomH_.setDoubleClickReturnValue(true, std::log(60.0));
+    zoomV_.setRange(kMinTrackHeight, kMaxTrackHeight, 1);
+    zoomV_.setTooltip("Vertical zoom: every track's height (bigger waveforms). Drag a track's bottom edge for just one");
+    zoomV_.onValueChange = [this] { setAllTrackHeights(static_cast<int>(zoomV_.getValue())); };
+    for (auto [l, t] : {std::pair<juce::Label*, const char*>{&zoomHIcon_, "Width"}, {&zoomVIcon_, "Height"}}) {
+        l->setText(t, juce::dontSendNotification);
+        l->setFont(juce::FontOptions(11.f));
+        l->setJustificationType(juce::Justification::centred);
+        l->setColour(juce::Label::textColourId, theme_.textMuted);
+        l->setInterceptsMouseClicks(false, false);
+        addAndMakeVisible(*l);
+    }
+    syncZoomSliders();
     scrollUp_.onClick = [this] { scrollTracks(-1); };
     scrollDown_.onClick = [this] { scrollTracks(1); };
     setWantsKeyboardFocus(true);
@@ -1792,12 +1822,31 @@ void ArrangeView::resized() {
     scrollDown_.setBounds(scrollUp_.getX(), r.getBottom() - aw - 2, aw, aw);
     scrollUp_.toFront(false);
     scrollDown_.toFront(false);
+    // Zoom sliders: top right, over the ruler's empty end.
+    auto z = ruler_->getBounds().removeFromRight(2 * (44 + 110) + 10).removeFromTop(22).translated(-8, 1);
+    zoomHIcon_.setBounds(z.removeFromLeft(44));
+    zoomH_.setBounds(z.removeFromLeft(110));
+    z.removeFromLeft(10);
+    zoomVIcon_.setBounds(z.removeFromLeft(44));
+    zoomV_.setBounds(z.removeFromLeft(110));
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&zoomHIcon_, &zoomH_, &zoomVIcon_, &zoomV_}) c->toFront(false);
+    syncZoomSliders();
+}
+
+void ArrangeView::syncZoomSliders() {
+    if (!zoomH_.isMouseButtonDown()) zoomH_.setValue(std::log(pixelsPerBeat_), juce::dontSendNotification);
+    if (!zoomV_.isMouseButtonDown()) {
+        int h = rowHeight_;
+        if (session_.hasProject() && !session_.project().tracks.empty()) h = trackHeight(session_.project().tracks.front().id);
+        zoomV_.setValue(h, juce::dontSendNotification);
+    }
 }
 
 void ArrangeView::paint(juce::Graphics& g) { g.fillAll(theme_.background); }
 
 void ArrangeView::timerCallback() {
     if (!session_.hasProject()) return;
+    syncZoomSliders();  // pinch, Cmd+scroll and Z zoom move the sliders too
     // Follow the playhead while playing (paused for 3 s after the user scrolls by hand).
     const bool userRecently = juce::Time::getMillisecondCounterHiRes() - userScrolledAt_ < 3000;
     if (session_.isPlaying() && follow_ != FollowMode::Off && !userRecently) {
