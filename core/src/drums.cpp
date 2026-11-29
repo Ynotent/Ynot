@@ -279,7 +279,11 @@ std::string addDrumTrack(Project& p, int64_t startTick, int bars) {
 int stepVelocity(const MidiClip& c, int note, int step) {
     const StepPattern s = c.steps.value_or(StepPattern{});
     for (const auto& n : c.notes)
-        if (n.pitch == note && stepOf(s, n.tick) == step) return n.velocity;
+        if (n.pitch == note) {
+            // The step's window: a nudged-early hit up to its last repeat (see inStep).
+            const int64_t base = stepTick(s, step);
+            if (n.tick >= base - s.stepTicks / 5 && n.tick < base + s.stepTicks - s.stepTicks / 5) return n.velocity;
+        }
     return 0;
 }
 
@@ -287,8 +291,12 @@ bool setStep(Project& p, const std::string& trackId, const std::string& clipId, 
     MidiClip* c = findPattern(p, trackId, clipId);
     if (!c || step < 0 || step >= stepCount(*c->steps, c->lengthTick)) return false;
     auto& s = *c->steps;
+    // Everything in the step goes: its repeats and a nudged hit too.
+    const int64_t base = stepTick(s, step);
     c->notes.erase(std::remove_if(c->notes.begin(), c->notes.end(),
-                                  [&](const MidiNote& n) { return n.pitch == note && stepOf(s, n.tick) == step; }),
+                                  [&](const MidiNote& n) {
+                                      return n.pitch == note && n.tick >= base - s.stepTicks / 5 && n.tick < base + s.stepTicks - s.stepTicks / 5;
+                                  }),
                    c->notes.end());
     if (velocity > 0) {
         c->notes.push_back({stepTick(s, step), std::max<int64_t>(1, s.stepTicks / 2), note, std::clamp(velocity, 1, 127)});
@@ -357,6 +365,142 @@ bool clearPatternRow(Project& p, const std::string& trackId, const std::string& 
     if (!c) return false;
     c->notes.erase(std::remove_if(c->notes.begin(), c->notes.end(), [&](const MidiNote& n) { return n.pitch == note; }),
                    c->notes.end());
+    return true;
+}
+
+namespace {
+// A note belongs to step k when it starts within the step's window: a fifth of a step before
+// (a nudged-early hit) to the end of the step (repeats and late nudges).
+bool inStep(const StepPattern& s, int64_t tick, int k) {
+    const int64_t base = stepTick(s, k);
+    return tick >= base - s.stepTicks / 5 && tick < base + s.stepTicks - s.stepTicks / 5;
+}
+std::vector<MidiNote*> stepNotes(MidiClip& c, int note, int step) {
+    std::vector<MidiNote*> v;
+    for (auto& n : c.notes)
+        if (n.pitch == note && inStep(*c.steps, n.tick, step)) v.push_back(&n);
+    std::sort(v.begin(), v.end(), [](const MidiNote* a, const MidiNote* b) { return a->tick < b->tick; });
+    return v;
+}
+void removeStepNotes(MidiClip& c, int note, int step) {
+    const auto& s = *c.steps;
+    c.notes.erase(std::remove_if(c.notes.begin(), c.notes.end(),
+                                 [&](const MidiNote& n) { return n.pitch == note && inStep(s, n.tick, step); }),
+                  c.notes.end());
+}
+}  // namespace
+
+int stepRepeats(const MidiClip& c, int note, int step) {
+    if (!c.steps) return 0;
+    int n = 0;
+    for (const auto& x : c.notes) n += x.pitch == note && inStep(*c.steps, x.tick, step) ? 1 : 0;
+    return n;
+}
+
+bool setStepRepeats(Project& p, const std::string& trackId, const std::string& clipId, int note, int step, int count) {
+    MidiClip* c = findPattern(p, trackId, clipId);
+    if (!c || step < 0 || step >= stepCount(*c->steps, c->lengthTick)) return false;
+    count = std::clamp(count, 1, 4);
+    auto notes = stepNotes(*c, note, step);
+    const int velocity = notes.empty() ? 100 : notes.front()->velocity;
+    const int64_t first = notes.empty() ? stepTick(*c->steps, step) : notes.front()->tick;
+    removeStepNotes(*c, note, step);
+    const int64_t gap = c->steps->stepTicks / count;
+    for (int i = 0; i < count; ++i)
+        c->notes.push_back({first + gap * i, std::max<int64_t>(1, gap / 2), note,
+                            std::clamp(static_cast<int>(std::lround(velocity * (1.0 - 0.12 * i))), 1, 127)});
+    sortNotes(*c);
+    return true;
+}
+
+int64_t stepNudge(const MidiClip& c, int note, int step) {
+    if (!c.steps) return 0;
+    for (const auto& x : c.notes)
+        if (x.pitch == note && inStep(*c.steps, x.tick, step)) return x.tick - stepTick(*c.steps, step);
+    return 0;
+}
+
+bool setStepNudge(Project& p, const std::string& trackId, const std::string& clipId, int note, int step, int64_t ticks) {
+    MidiClip* c = findPattern(p, trackId, clipId);
+    if (!c) return false;
+    auto notes = stepNotes(*c, note, step);
+    if (notes.empty()) return false;
+    const int64_t limit = c->steps->stepTicks / 5;
+    ticks = std::clamp<int64_t>(ticks, -limit, limit);
+    const int64_t delta = stepTick(*c->steps, step) + ticks - notes.front()->tick;
+    for (auto* n : notes) n->tick = std::max<int64_t>(0, n->tick + delta);
+    sortNotes(*c);
+    return true;
+}
+
+bool fillRow(Project& p, const std::string& trackId, const std::string& clipId, int note, int every, int offset, int velocity) {
+    MidiClip* c = findPattern(p, trackId, clipId);
+    if (!c || every < 1) return false;
+    const int n = stepCount(*c->steps, c->lengthTick);
+    for (int k = 0; k < n; ++k) {
+        removeStepNotes(*c, note, k);
+        if ((k - offset) % every == 0 && k >= offset)
+            c->notes.push_back({stepTick(*c->steps, k), std::max<int64_t>(1, c->steps->stepTicks / 2), note, std::clamp(velocity, 1, 127)});
+    }
+    if (std::find(c->steps->rows.begin(), c->steps->rows.end(), note) == c->steps->rows.end()) c->steps->rows.push_back(note);
+    sortNotes(*c);
+    return true;
+}
+
+bool shiftRow(Project& p, const std::string& trackId, const std::string& clipId, int note, int steps) {
+    MidiClip* c = findPattern(p, trackId, clipId);
+    if (!c) return false;
+    const int n = stepCount(*c->steps, c->lengthTick);
+    if (n <= 0) return false;
+    std::vector<std::vector<MidiNote>> row(static_cast<size_t>(n));
+    for (int k = 0; k < n; ++k)
+        for (auto* x : stepNotes(*c, note, k)) {
+            MidiNote m = *x;
+            m.tick -= stepTick(*c->steps, k);  // relative to its step
+            row[static_cast<size_t>(k)].push_back(m);
+        }
+    for (int k = 0; k < n; ++k) removeStepNotes(*c, note, k);
+    for (int k = 0; k < n; ++k) {
+        const int to = ((k + steps) % n + n) % n;
+        for (auto m : row[static_cast<size_t>(k)]) {
+            m.tick += stepTick(*c->steps, to);
+            c->notes.push_back(m);
+        }
+    }
+    sortNotes(*c);
+    return true;
+}
+
+bool isRowMuted(const MidiClip& c, int note) {
+    return c.steps && std::find(c.steps->mutedRows.begin(), c.steps->mutedRows.end(), note) != c.steps->mutedRows.end();
+}
+
+bool setRowMuted(Project& p, const std::string& trackId, const std::string& clipId, int note, bool muted) {
+    MidiClip* c = findPattern(p, trackId, clipId);
+    if (!c) return false;
+    auto& m = c->steps->mutedRows;
+    m.erase(std::remove(m.begin(), m.end(), note), m.end());
+    if (muted) m.push_back(note);
+    return true;
+}
+
+bool humanizePattern(Project& p, const std::string& trackId, const std::string& clipId, int velocityRange,
+                     int64_t timingTicks, uint32_t seed) {
+    MidiClip* c = findPattern(p, trackId, clipId);
+    if (!c) return false;
+    uint32_t r = seed * 2654435761u + 1;
+    auto next = [&] {  // -1..1
+        r ^= r << 13;
+        r ^= r >> 17;
+        r ^= r << 5;
+        return static_cast<double>(r & 0xFFFF) / 32767.5 - 1.0;
+    };
+    timingTicks = std::clamp<int64_t>(timingTicks, 0, c->steps->stepTicks / 8);
+    for (auto& n : c->notes) {
+        n.velocity = std::clamp(n.velocity + static_cast<int>(std::lround(next() * velocityRange)), 1, 127);
+        n.tick = std::max<int64_t>(0, n.tick + static_cast<int64_t>(std::llround(next() * static_cast<double>(timingTicks))));
+    }
+    sortNotes(*c);
     return true;
 }
 

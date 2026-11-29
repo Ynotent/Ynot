@@ -51,4 +51,23 @@ bool setPatternStepTicks(Project& p, const std::string& trackId, const std::stri
 bool setPatternBars(Project& p, const std::string& trackId, const std::string& clipId, int bars);
 bool clearPatternRow(Project& p, const std::string& trackId, const std::string& clipId, int note);
 
+// ---- channel-rack style tools
+// Repeats (ratchets/rolls): the step plays 1-4 times, evenly inside the step, each repeat a
+// little softer. Turning a step off removes its repeats.
+int stepRepeats(const MidiClip& c, int note, int step);
+bool setStepRepeats(Project& p, const std::string& trackId, const std::string& clipId, int note, int step, int count);
+// Nudge: plays the step slightly early (-) or late (+), at most a fifth of a step, in ticks.
+int64_t stepNudge(const MidiClip& c, int note, int step);
+bool setStepNudge(Project& p, const std::string& trackId, const std::string& clipId, int note, int step, int64_t ticks);
+// Fill every N steps from `offset` (the rest of the row is cleared), at `velocity`.
+bool fillRow(Project& p, const std::string& trackId, const std::string& clipId, int note, int every, int offset, int velocity);
+// Rotates the row by `steps` (+ later, - earlier), wrapping round the pattern.
+bool shiftRow(Project& p, const std::string& trackId, const std::string& clipId, int note, int steps);
+bool setRowMuted(Project& p, const std::string& trackId, const std::string& clipId, int note, bool muted);
+bool isRowMuted(const MidiClip& c, int note);
+// Small random changes so the beat feels played: velocity +/- `velocityRange`, timing
+// +/- `timingTicks` (kept inside each step). Same seed, same result.
+bool humanizePattern(Project& p, const std::string& trackId, const std::string& clipId, int velocityRange,
+                     int64_t timingTicks, uint32_t seed);
+
 }  // namespace ynot

@@ -89,6 +89,7 @@ struct StepPattern {
     int64_t stepTicks = kTicksPerQuarter / 4;  // 1/16
     double swingPercent = 50.0;                // 50 = straight
     std::vector<int> rows;                     // note numbers, top to bottom
+    std::vector<int> mutedRows;                // rows that don't play (still shown)
 };
 
 struct MidiClip {

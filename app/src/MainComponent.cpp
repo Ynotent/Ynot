@@ -587,7 +587,7 @@ void MainComponent::layoutDesktop() {
                              : audioEditorShown()     ? audioEditor_.get()
                                                       : nullptr;
     if (panel) {
-        const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : panel == &pianoRoll_ || panel == audioEditor_.get() ? 420 : 340;
+        const int want = panel == &steps_ ? 60 + 26 * 11 + 60 : panel == &sampler_ ? 330 : panel == &pianoRoll_ || panel == audioEditor_.get() ? 420 : 340;
         panel->setBounds(r.removeFromBottom(std::min(want, r.getHeight() / 2)));
         r.removeFromBottom(8);
     }
@@ -704,7 +704,7 @@ void MainComponent::resized() {
                                                       : nullptr;
     if (panel) {
         if (r.getHeight() >= 620 && !compact()) {
-            const int want = panel == &steps_ ? 60 + 26 * 11 : panel == &sampler_ ? 330 : panel == &pianoRoll_ || panel == audioEditor_.get() ? 420 : 340;
+            const int want = panel == &steps_ ? 60 + 26 * 11 + 60 : panel == &sampler_ ? 330 : panel == &pianoRoll_ || panel == audioEditor_.get() ? 420 : 340;
             panel->setBounds(r.removeFromBottom(std::min(want, r.getHeight() / 2)));
             r.removeFromBottom(8);
         } else {

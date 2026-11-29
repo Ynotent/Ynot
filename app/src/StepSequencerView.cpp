@@ -80,8 +80,14 @@ StepSequencerView::StepSequencerView(Session& session, const Theme& theme) : ses
         session_.edit([&](ynot::Project& p) { id = ynot::addDrumTrack(p, bar, 1); });
         if (const auto* t = session_.project().findTrack(id); t && !t->midiClips.empty()) open(id, t->midiClips[0].id);
     };
+    humanize_.setTooltip("Small random changes in velocity and timing so the beat feels played (Cmd+Z undoes it)");
+    humanize_.onClick = [this] {
+        if (!hasPattern()) return;
+        const auto seed = static_cast<uint32_t>(juce::Time::getMillisecondCounter());
+        session_.edit([this, seed](ynot::Project& p) { ynot::humanizePattern(p, trackId_, clipId_, 10, 12, seed); });
+    };
     for (juce::Component* c : std::initializer_list<juce::Component*>{&bars_, &grid_, &swing_, &swingLabel_, &play_,
-                                                                       &clear_, &newDrums_}) {
+                                                                       &clear_, &newDrums_, &humanize_}) {
         c->setMouseClickGrabsKeyboardFocus(false);
         addAndMakeVisible(*c);
     }
@@ -160,7 +166,7 @@ void StepSequencerView::refresh() {
         title_.setText("No pattern open. Add a drum track, or double-click a pattern in the arrangement.",
                        juce::dontSendNotification);
     }
-    for (juce::Component* x : std::initializer_list<juce::Component*>{&bars_, &grid_, &swing_, &play_, &clear_})
+    for (juce::Component* x : std::initializer_list<juce::Component*>{&bars_, &grid_, &swing_, &play_, &clear_, &humanize_})
         x->setEnabled(c != nullptr);
     resized();
     repaint();
@@ -195,9 +201,17 @@ void StepSequencerView::setStep(int note, int step, int velocity, bool undoStep)
 
 void StepSequencerView::mouseDown(const juce::MouseEvent& e) {
     const auto r = rows();
-    for (int i = 0; i < static_cast<int>(r.size()); ++i)  // click a name: hear the sound
+    if (velocityArea_.contains(e.getPosition())) {  // the velocity graph: drag to shape the hits
+        velocityDrag_ = true;
+        velocityAt(e.getPosition(), true);
+        return;
+    }
+    for (int i = 0; i < static_cast<int>(r.size()); ++i)  // click a name: hear it (right-click: row tools)
         if (nameBounds(i).contains(e.getPosition())) {
-            session_.auditionNote(r[static_cast<size_t>(i)], kDefaultVelocity);
+            selectedRow_ = i;
+            repaint();
+            if (e.mods.isPopupMenu()) rowMenu(r[static_cast<size_t>(i)]);
+            else session_.auditionNote(r[static_cast<size_t>(i)], kDefaultVelocity);
             return;
         }
     const auto cell = cellAt(e.getPosition());
@@ -212,6 +226,28 @@ void StepSequencerView::mouseDown(const juce::MouseEvent& e) {
                   [this, note, s = cell.step] { setStep(note, s, kDefaultVelocity, true); });
         m.addItem("Soft (60)", true, current == kSoft, [this, note, s = cell.step] { setStep(note, s, kSoft, true); });
         m.addItem("Off", current > 0, false, [this, note, s = cell.step] { setStep(note, s, 0, true); });
+        // Repeats (rolls) and nudge, like a channel rack's step tools.
+        juce::PopupMenu rep, nudge;
+        const int reps = ynot::stepRepeats(*c, note, cell.step);
+        for (int k = 1; k <= 4; ++k)
+            rep.addItem(juce::String(k) + "x" + (k == 1 ? "  (single hit)" : k == 2 ? "  (double)" : k == 3 ? "  (triplet roll)" : "  (roll)"),
+                        true, reps == k, [this, note, st = cell.step, k] {
+                            session_.edit([&](ynot::Project& p) {
+                                if (ynot::stepVelocity(*clip(), note, st) <= 0) ynot::setStep(p, trackId_, clipId_, note, st, kDefaultVelocity);
+                                ynot::setStepRepeats(p, trackId_, clipId_, note, st, k);
+                            });
+                        });
+        const auto pat = c->steps.value_or(ynot::StepPattern{});
+        const int64_t now = ynot::stepNudge(*c, note, cell.step), lim = pat.stepTicks / 5;
+        const std::pair<const char*, int64_t> nudges[] = {{"Earlier", -lim}, {"A little earlier", -lim / 2}, {"On the grid", 0},
+                                                         {"A little later", lim / 2}, {"Later (laid back)", lim}};
+        for (const auto& [label, ticks] : nudges)
+            nudge.addItem(label, current > 0, now == ticks, [this, note, st = cell.step, t = ticks] {
+                session_.edit([&](ynot::Project& p) { ynot::setStepNudge(p, trackId_, clipId_, note, st, t); });
+            });
+        m.addSeparator();
+        m.addSubMenu("Repeat (roll)", rep);
+        m.addSubMenu("Nudge (timing)", nudge, current > 0);
         m.addSeparator();
         m.addItem("Clear this row", [this, note] {
             session_.edit([this, note](ynot::Project& p) { ynot::clearPatternRow(p, trackId_, clipId_, note); });
@@ -223,11 +259,16 @@ void StepSequencerView::mouseDown(const juce::MouseEvent& e) {
     paintVelocity_ = current > 0 ? 0 : e.mods.isShiftDown() ? kAccent : e.mods.isAltDown() ? kSoft : kDefaultVelocity;
     lastPaintedRow_ = cell.row;
     lastPaintedStep_ = cell.step;
+    selectedRow_ = cell.row;
     setStep(note, cell.step, paintVelocity_, true);  // one undo step for the whole drag
     if (paintVelocity_ > 0 && !session_.isPlaying()) session_.auditionNote(note, paintVelocity_);
 }
 
 void StepSequencerView::mouseDrag(const juce::MouseEvent& e) {
+    if (velocityDrag_) {
+        velocityAt(e.getPosition(), false);
+        return;
+    }
     if (paintVelocity_ < 0) return;
     const auto cell = cellAt(e.getPosition());
     if (cell.row < 0 || (cell.row == lastPaintedRow_ && cell.step == lastPaintedStep_)) return;
@@ -237,7 +278,63 @@ void StepSequencerView::mouseDrag(const juce::MouseEvent& e) {
     setStep(r[static_cast<size_t>(cell.row)], cell.step, paintVelocity_, false);
 }
 
-void StepSequencerView::mouseUp(const juce::MouseEvent&) { paintVelocity_ = -1; }
+void StepSequencerView::mouseUp(const juce::MouseEvent&) {
+    paintVelocity_ = -1;
+    velocityDrag_ = false;
+}
+
+void StepSequencerView::velocityAt(juce::Point<int> pt, bool undoStep) {
+    const auto* c = clip();
+    const auto r = rows();
+    if (!c || r.empty()) return;
+    const int row = std::clamp(selectedRow_, 0, static_cast<int>(r.size()) - 1);
+    const int n = std::max(1, steps());
+    const float w = static_cast<float>(velocityArea_.getWidth() - kNameW) / static_cast<float>(n);
+    const int step = static_cast<int>(static_cast<float>(pt.x - velocityArea_.getX() - kNameW) / w);
+    if (step < 0 || step >= n) return;
+    const int note = r[static_cast<size_t>(row)];
+    if (ynot::stepVelocity(*c, note, step) <= 0) return;  // only lit steps
+    const float frac = 1.f - static_cast<float>(pt.y - velocityArea_.getY()) / static_cast<float>(std::max(1, velocityArea_.getHeight()));
+    const int v = std::clamp(static_cast<int>(std::lround(frac * 127.f)), 1, 127);
+    const int reps = ynot::stepRepeats(*c, note, step);
+    const auto nudge = ynot::stepNudge(*c, note, step);
+    session_.edit([&](ynot::Project& p) {
+        ynot::setStep(p, trackId_, clipId_, note, step, v);
+        if (reps > 1) ynot::setStepRepeats(p, trackId_, clipId_, note, step, reps);
+        if (nudge != 0) ynot::setStepNudge(p, trackId_, clipId_, note, step, nudge);
+    }, undoStep);
+}
+
+void StepSequencerView::rowMenu(int note) {
+    const auto* c = clip();
+    if (!c) return;
+    juce::PopupMenu m;
+    m.addSectionHeader(noteName(note));
+    auto fill = [this, note](int every, int offset) {
+        session_.edit([&](ynot::Project& p) { ynot::fillRow(p, trackId_, clipId_, note, every, offset, kDefaultVelocity); });
+    };
+    m.addItem("Fill every step", [fill] { fill(1, 0); });
+    m.addItem("Fill every 2 steps", [fill] { fill(2, 0); });
+    m.addItem("Fill every 4 steps (on the beat)", [fill] { fill(4, 0); });
+    m.addItem("Fill every 4 steps, off-beat", [fill] { fill(4, 2); });
+    m.addItem("Fill every 8 steps", [fill] { fill(8, 0); });
+    m.addSeparator();
+    m.addItem("Shift left (earlier)", [this, note] {
+        session_.edit([&](ynot::Project& p) { ynot::shiftRow(p, trackId_, clipId_, note, -1); });
+    });
+    m.addItem("Shift right (later)", [this, note] {
+        session_.edit([&](ynot::Project& p) { ynot::shiftRow(p, trackId_, clipId_, note, 1); });
+    });
+    m.addSeparator();
+    const bool muted = ynot::isRowMuted(*c, note);
+    m.addItem("Mute this row", true, muted, [this, note, muted] {
+        session_.edit([&](ynot::Project& p) { ynot::setRowMuted(p, trackId_, clipId_, note, !muted); });
+    });
+    m.addItem("Clear this row", [this, note] {
+        session_.edit([this, note](ynot::Project& p) { ynot::clearPatternRow(p, trackId_, clipId_, note); });
+    });
+    m.showMenuAsync(juce::PopupMenu::Options());
+}
 
 void StepSequencerView::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) {
     // Wheel over a lit step: velocity up/down.
@@ -286,10 +383,11 @@ void StepSequencerView::paint(juce::Graphics& g) {
     for (int row = 0; row < static_cast<int>(r.size()); ++row) {
         auto nb = nameBounds(row);
         if (nb.getBottom() > gridArea_.getBottom()) break;
-        g.setColour(theme_.surfaceRaised.withAlpha(0.7f));
+        const bool muted = ynot::isRowMuted(*c, r[static_cast<size_t>(row)]);
+        g.setColour(row == selectedRow_ ? theme_.primary.withAlpha(0.35f) : theme_.surfaceRaised.withAlpha(0.7f));
         g.fillRoundedRectangle(nb.toFloat(), 4.f);
-        g.setColour(theme_.text);
-        g.drawText(noteName(r[static_cast<size_t>(row)]), nb.reduced(8, 0), juce::Justification::centredLeft, true);
+        g.setColour(muted ? theme_.textMuted : theme_.text);
+        g.drawText(noteName(r[static_cast<size_t>(row)]) + (muted ? "  (muted)" : ""), nb.reduced(8, 0), juce::Justification::centredLeft, true);
         for (int s = 0; s < n; ++s) {
             const auto cb = cellBounds(row, s).toFloat();
             // Alternate shading by beat, so the grid reads in beats whatever the step size.
@@ -298,8 +396,20 @@ void StepSequencerView::paint(juce::Graphics& g) {
             g.fillRoundedRectangle(cb, 3.f);
             const int v = ynot::stepVelocity(*c, r[static_cast<size_t>(row)], s);
             if (v > 0) {
-                g.setColour(color.withAlpha(0.35f + 0.65f * static_cast<float>(v) / 127.f));
+                g.setColour(color.withAlpha((muted ? 0.15f : 0.35f) + (muted ? 0.2f : 0.65f) * static_cast<float>(v) / 127.f));
                 g.fillRoundedRectangle(cb.reduced(1.5f), 3.f);
+                const int reps = ynot::stepRepeats(*c, r[static_cast<size_t>(row)], s);
+                if (reps > 1) {  // a roll: little bars for each repeat
+                    g.setColour(theme_.text.withAlpha(0.85f));
+                    const float bw = (cb.getWidth() - 6.f) / static_cast<float>(reps);
+                    for (int k = 0; k < reps; ++k)
+                        g.fillRect(cb.getX() + 3.f + bw * static_cast<float>(k) + 1.f, cb.getBottom() - 6.f, bw - 2.f, 3.f);
+                }
+                if (const auto nd = ynot::stepNudge(*c, r[static_cast<size_t>(row)], s); nd != 0) {  // nudged: a tick early/late
+                    g.setColour(theme_.accent);
+                    const float x = cb.getCentreX() + cb.getWidth() * 0.4f * static_cast<float>(nd) / static_cast<float>(std::max<int64_t>(1, pat.stepTicks / 5));
+                    g.fillRect(x - 1.f, cb.getY() + 2.f, 2.f, 5.f);
+                }
                 if (v >= kAccent) {
                     g.setColour(theme_.text);
                     g.fillEllipse(cb.withSizeKeepingCentre(5.f, 5.f));
@@ -311,6 +421,24 @@ void StepSequencerView::paint(juce::Graphics& g) {
             }
         }
     }
+    // The velocity graph for the selected row.
+    if (!velocityArea_.isEmpty() && !r.empty()) {
+        const int row = std::clamp(selectedRow_, 0, static_cast<int>(r.size()) - 1);
+        const int note = r[static_cast<size_t>(row)];
+        g.setColour(theme_.surfaceRaised.withAlpha(0.5f));
+        g.fillRoundedRectangle(velocityArea_.toFloat(), 4.f);
+        g.setColour(theme_.textMuted);
+        g.drawText("Velocity: " + noteName(note), velocityArea_.withWidth(kNameW - 8).reduced(8, 0), juce::Justification::centredLeft, true);
+        const float w = static_cast<float>(velocityArea_.getWidth() - kNameW) / static_cast<float>(std::max(1, n));
+        for (int s2 = 0; s2 < n; ++s2) {
+            const int v = ynot::stepVelocity(*c, note, s2);
+            if (v <= 0) continue;
+            const float h = static_cast<float>(velocityArea_.getHeight() - 4) * static_cast<float>(v) / 127.f;
+            const float x = static_cast<float>(velocityArea_.getX() + kNameW) + w * static_cast<float>(s2);
+            g.setColour(color.withAlpha(0.85f));
+            g.fillRect(x + w * 0.25f, static_cast<float>(velocityArea_.getBottom() - 2) - h, std::max(2.f, w * 0.5f), h);
+        }
+    }
 }
 
 void StepSequencerView::resized() {
@@ -319,6 +447,8 @@ void StepSequencerView::resized() {
     newDrums_.setBounds(header.removeFromRight(120));
     header.removeFromRight(6);
     clear_.setBounds(header.removeFromRight(70));
+    header.removeFromRight(6);
+    humanize_.setBounds(header.removeFromRight(90));
     header.removeFromRight(6);
     play_.setBounds(header.removeFromRight(110));
     header.removeFromRight(10);
@@ -332,6 +462,8 @@ void StepSequencerView::resized() {
     header.removeFromRight(8);
     title_.setBounds(header);
     r.removeFromTop(8);
+    velocityArea_ = r.getHeight() > kRowH * 6 + 60 ? r.removeFromBottom(54) : juce::Rectangle<int>();
+    if (!velocityArea_.isEmpty()) r.removeFromBottom(6);
     gridArea_ = r;
 }
 

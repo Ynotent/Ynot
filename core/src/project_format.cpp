@@ -205,6 +205,11 @@ Json trackToJson(const Track& t) {
             st["stepTicks"] = c.steps->stepTicks;
             st["swing"] = c.steps->swingPercent;
             for (int r : c.steps->rows) rows.push(Json(static_cast<int64_t>(r)));
+            if (!c.steps->mutedRows.empty()) {
+                Json muted = Json::array();
+                for (int r : c.steps->mutedRows) muted.push(Json(static_cast<int64_t>(r)));
+                st["muted"] = muted;
+            }
             st["rows"] = rows;
             cj["steps"] = st;
         }
@@ -320,6 +325,8 @@ Track trackFromJson(const Json& j) {
                 sp.swingPercent = std::clamp(st->getNumber("swing", 50.0), 50.0, 75.0);
                 if (auto* rows = st->find("rows"); rows && rows->isArray())
                     for (auto& r : rows->asArray()) sp.rows.push_back(static_cast<int>(r.asInt()));
+                if (auto* muted = st->find("muted"); muted && muted->isArray())
+                    for (auto& r : muted->asArray()) sp.mutedRows.push_back(static_cast<int>(r.asInt()));
                 c.steps = sp;
             }
             t.midiClips.push_back(c);

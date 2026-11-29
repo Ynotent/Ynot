@@ -299,3 +299,12 @@ developers also ship VST3/AU versions of those.
   (or onto the instrument track you drop a single part on).
 - Drag a region out of Ynot's window to Finder, the desktop or another app: audio regions become
   24-bit WAV files, MIDI regions .mid files.
+
+## Step sequencer (B): channel-rack tools
+- Click a step on/off, drag to paint, Shift-click accent, Option-click soft, wheel for velocity.
+- Right-click a step: velocity, **Repeat (roll)** 1x-4x, **Nudge** (earlier / on the grid / later).
+- Right-click a sound's name: **Fill every** step / 2 / 4 / 4 off-beat / 8, **Shift** left/right,
+  **Mute this row**, Clear.
+- The **velocity graph** under the grid shows the selected sound's hits: drag to shape them.
+- **Humanize**: small random velocity and timing changes (Cmd+Z undoes).
+- Swing 50-75%, grid 1/8 to 1/32 and triplets, 1-8 bars; timing is sample-accurate.

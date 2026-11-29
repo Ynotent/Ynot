@@ -413,6 +413,8 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             int64_t clipEnd = c.startTick + c.lengthTick;
             for (auto& n : c.notes) {
                 if (n.tick < 0) continue;  // hidden by a start trim (kept, not deleted)
+                if (c.steps && std::find(c.steps->mutedRows.begin(), c.steps->mutedRows.end(), n.pitch) != c.steps->mutedRows.end())
+                    continue;  // a muted row in the step sequencer
                 int64_t on = c.startTick + n.tick;
                 if (on >= clipEnd) continue;
                 int64_t off = std::min(on + n.lengthTick, clipEnd);

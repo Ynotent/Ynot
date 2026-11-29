@@ -51,8 +51,12 @@ private:
     juce::ComboBox bars_, grid_;
     juce::Slider swing_;
     juce::Label swingLabel_{{}, "Swing"};
-    juce::TextButton play_{"Play pattern"}, clear_{"Clear"}, newDrums_{"+ Drum track"};
-    juce::Rectangle<int> gridArea_;
+    juce::TextButton play_{"Play pattern"}, clear_{"Clear"}, newDrums_{"+ Drum track"}, humanize_{"Humanize"};
+    juce::Rectangle<int> gridArea_, velocityArea_;
+    int selectedRow_ = 0;      // the row the velocity graph shows
+    bool velocityDrag_ = false;
+    void rowMenu(int note);
+    void velocityAt(juce::Point<int> p, bool undoStep);
     int paintVelocity_ = -1;  // while dragging: velocity being painted (0 = erasing)
     int lastPaintedRow_ = -1, lastPaintedStep_ = -1;
     int playStep_ = -1;

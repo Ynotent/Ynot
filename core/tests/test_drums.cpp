@@ -139,3 +139,59 @@ TEST("step patterns: steps become notes that play in time; swing and grid edits 
     CHECK(projectToJson(q) == projectToJson(p));
     CHECK(q.findTrack(drums)->midiClips[0].steps.has_value());
 }
+
+TEST("drums: channel-rack tools: repeats, nudge, fill, shift, row mute, humanize") {
+    Project p;
+    p.id = "p";
+    const auto t = addDrumTrack(p, 0, 1);
+    const auto c = p.findTrack(t)->midiClips[0].id;
+    auto clip = [&]() -> const MidiClip& { return p.findTrack(t)->midiClips[0]; };
+    const int hat = 42, kick = 36;
+    // Fill every 2 steps: 8 hats in a 16-step bar.
+    CHECK(fillRow(p, t, c, hat, 2, 0, 90));
+    int on = 0;
+    for (int k = 0; k < 16; ++k) on += stepVelocity(clip(), hat, k) > 0;
+    CHECK_EQ(on, 8);
+    // A roll: step 14 plays 4 times, softer each time, inside the step.
+    CHECK(setStepRepeats(p, t, c, hat, 14, 4));
+    CHECK_EQ(stepRepeats(clip(), hat, 14), 4);
+    CHECK_EQ(stepRepeats(clip(), hat, 12), 1);
+    CHECK_EQ(stepVelocity(clip(), hat, 15), 0);  // the roll's last hit isn't the next step
+    // Turning the step off removes the whole roll.
+    CHECK(setStep(p, t, c, hat, 14, 0));
+    CHECK_EQ(stepRepeats(clip(), hat, 14), 0);
+    // Nudge: late by 20 ticks; clamped to a fifth of a step.
+    CHECK(setStep(p, t, c, kick, 0, 110));
+    CHECK(setStepNudge(p, t, c, kick, 0, 20));
+    CHECK_EQ(stepNudge(clip(), kick, 0), int64_t(20));
+    CHECK(setStepNudge(p, t, c, kick, 0, 1000));
+    CHECK_EQ(stepNudge(clip(), kick, 0), clip().steps->stepTicks / 5);
+    CHECK(stepVelocity(clip(), kick, 0) > 0 || stepRepeats(clip(), kick, 0) == 1);
+    // Shift the kick row 4 steps later.
+    CHECK(shiftRow(p, t, c, kick, 4));
+    CHECK_EQ(stepRepeats(clip(), kick, 0), 0);
+    CHECK_EQ(stepRepeats(clip(), kick, 4), 1);
+    // Mute the hat row: saved, and the engine skips it.
+    CHECK(setRowMuted(p, t, c, hat, true));
+    CHECK(isRowMuted(clip(), hat));
+    const auto dir = th::tempDir("drums-mute");
+    saveProjectPackage(p, dir);
+    CHECK(isRowMuted(loadProjectPackage(dir).findTrack(t)->midiClips[0], hat));
+    // Humanize: velocities change a little, the same way for the same seed.
+    Project q = p;
+    CHECK(humanizePattern(p, t, c, 10, 15, 7));
+    CHECK(humanizePattern(q, t, c, 10, 15, 7));
+    bool same = clip().notes.size() == q.findTrack(t)->midiClips[0].notes.size();
+    for (size_t i = 0; same && i < clip().notes.size(); ++i)
+        same = clip().notes[i].velocity == q.findTrack(t)->midiClips[0].notes[i].velocity &&
+               clip().notes[i].tick == q.findTrack(t)->midiClips[0].notes[i].tick;
+    CHECK(same);  // the same seed gives the same feel
+    Project r = loadProjectPackage(dir);
+    CHECK(humanizePattern(r, t, c, 10, 15, 7));
+    bool changed = false;
+    const Project saved = loadProjectPackage(dir);
+    const auto& before = saved.findTrack(t)->midiClips[0].notes;
+    for (size_t i = 0; i < before.size(); ++i)
+        changed = changed || before[i].velocity != r.findTrack(t)->midiClips[0].notes[i].velocity;
+    CHECK(changed);
+}
