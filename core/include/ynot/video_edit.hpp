@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ynot/json.hpp"
+#include "ynot/media.hpp"
 #include "ynot/video_look.hpp"
 
 namespace ynot {
@@ -51,7 +52,7 @@ private:
     bool neutral_;
 };
 
-enum class VideoClipKind { Photo, Visualizer, Title, Gradient };
+enum class VideoClipKind { Photo, Visualizer, Title, Gradient, Movie };
 const char* videoClipKindId(VideoClipKind k);
 
 struct CameraMove {  // start and end framing (zoom 1 = fill the frame; x/y = offset fraction)
@@ -73,6 +74,16 @@ struct VideoClip {
     std::string transition = "cut";  // into this clip: "cut", "cross", "flash", "zoom", "dip"
     double transitionSec = 0.3;
     float opacity = 1;
+    // Movie clips (imported video): where in the movie the clip starts, or, once synced to
+    // the song by its sound, the song time at the movie's first frame (lip sync stays locked
+    // however the clip is moved or trimmed).
+    double sourceIn = 0;
+    bool synced = false;
+    double syncSongTime = 0;
+    // Movie time shown at timeline time `t` (the clip covers t).
+    double movieTimeAt(double t, double songStart) const {
+        return synced ? songStart + t - syncSongTime : sourceIn + (t - start);
+    }
 };
 
 struct VideoEdit {
@@ -107,6 +118,16 @@ bool moveStorylineClip(VideoEdit& e, const std::string& clipId, int newIndex);
 std::string appendClip(VideoEdit& e, VideoClip c);               // end of the storyline (E)
 std::string insertClip(VideoEdit& e, VideoClip c, double atTime);  // at the playhead, splitting (W)
 std::string connectClip(VideoEdit& e, VideoClip c, double atTime); // above the storyline (Q)
+
+// Finds where `clip` (e.g. a phone video's sound of someone singing along) lines up with
+// `song`: the song time, in seconds, at the clip's first sample. Uses the loudness envelope
+// (robust to the phone mic, room echo and level), searching +-maxOffset around `guess`.
+// confidence (0..1) says how clearly one alignment won.
+struct AudioSyncResult {
+    double songTime = 0;
+    double confidence = 0;
+};
+AudioSyncResult findAudioSync(const AudioBuffer& clip, const AudioBuffer& song, double maxSeconds = 600);
 
 // Builds a first cut to the music: shots change on the bar (how often depends on the look),
 // photos cycle with alternating camera moves, a title opens the video. With no photos the

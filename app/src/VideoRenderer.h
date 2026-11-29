@@ -18,6 +18,7 @@ class VideoRenderer {
 public:
     // `mediaDir` holds the edit's photos (the song's video/ folder). `width`/`height` is the
     // output size (the viewer renders smaller with the same framing).
+    ~VideoRenderer();
     VideoRenderer(const ynot::VideoEdit& edit, const ynot::VisualAnalysis& analysis, const juce::File& mediaDir,
                   double barSeconds, int width, int height);
     // Frame `frame` (at the edit's fps) into `out` (width x height ARGB).
@@ -33,6 +34,9 @@ private:
     void drawClip(juce::Graphics& g, const ynot::VideoClip& c, double local, double t, int frame, float alpha,
                   float extraZoom);
     void drawPhoto(juce::Graphics& g, const ynot::VideoClip& c, double local, int frame, float extraZoom);
+    void drawCover(juce::Graphics& g, const juce::Image& img, const ynot::VideoClip& c, double local, int frame,
+                   float extraZoom);
+    void drawMovie(juce::Graphics& g, const ynot::VideoClip& c, double local, double t, int frame, float extraZoom);
     void drawVisualizer(juce::Graphics& g, juce::Rectangle<float> area, int style, int frame, float alpha);
     void drawGradient(juce::Graphics& g, const ynot::VideoClip& c, int frame);
     void drawTitle(juce::Graphics& g, const ynot::VideoClip& c, double local, float alpha);
@@ -47,6 +51,8 @@ private:
     ynot::VideoPalette pal_;
     ynot::FrameGrader grader_;
     std::map<std::string, juce::Image> photos_;
+    std::map<std::string, std::unique_ptr<class MovieReader>> movies_;
+    juce::Image movieFrame_;
     std::map<std::string, std::unique_ptr<ynot::ColorCorrector>> correctors_;
     juce::Image layer_;
     ynot::VisualFrame empty_;
@@ -55,5 +61,6 @@ private:
 
 // Photo formats the browser accepts.
 bool isVideoPhotoFile(const juce::File& f);
+bool isVideoMediaFile(const juce::File& f);  // photo or video
 
 }  // namespace ynotapp

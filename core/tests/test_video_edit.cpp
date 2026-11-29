@@ -138,3 +138,45 @@ TEST("video edit: three-minute videos and 4K, 5K and 6K frames are allowed") {
     CHECK_EQ(back.width, 6144);
     CHECK_EQ(back.height, 3456);
 }
+
+TEST("video edit: a phone clip of the performance is synced to the song by its sound") {
+    // The "song": 20 s of irregular hits. The "phone video": seconds 7.3..17.3 of it, quieter,
+    // with noise and a little echo (as a phone mic in a room would hear it).
+    AudioBuffer song;
+    song.sampleRate = 48000;
+    song.channels = 1;
+    song.samples.assign(20 * 48000, 0.f);
+    uint32_t rng = 7;
+    auto rnd = [&rng] { rng = rng * 1664525u + 1013904223u; return static_cast<float>(rng >> 8) / 16777216.f; };
+    for (double t = 0.2; t < 19.5; t += 0.18 + rnd() * 0.5) {
+        const auto at = static_cast<int64_t>(t * 48000);
+        for (int i = 0; i < 4000; ++i)
+            song.samples[static_cast<size_t>(at + i)] += 0.8f * std::exp(-i / 800.f) * std::sin(i * 0.05f + rnd());
+    }
+    AudioBuffer clip;
+    clip.sampleRate = 48000;
+    clip.channels = 1;
+    const auto from = static_cast<int64_t>(7.3 * 48000);
+    for (int64_t i = 0; i < 10 * 48000; ++i) {
+        float v = 0.3f * song.samples[static_cast<size_t>(from + i)];
+        if (i > 4800) v += 0.1f * song.samples[static_cast<size_t>(from + i - 4800)];  // echo
+        clip.samples.push_back(v + 0.01f * (rnd() - 0.5f));
+    }
+    const auto r = findAudioSync(clip, song);
+    CHECK_NEAR(r.songTime, 7.3, 0.011);  // within about a third of a frame at 30 fps
+    CHECK(r.confidence > 0.2);
+    // Synced movie clips stay locked to the song however they're moved.
+    VideoClip m;
+    m.kind = VideoClipKind::Movie;
+    m.synced = true;
+    m.syncSongTime = 7.3;
+    m.start = 2;
+    CHECK_NEAR(m.movieTimeAt(3.0, 10.0), 10.0 + 3.0 - 7.3, 1e-9);
+    m.start = 0.5;  // moved: still the same movie time at the same song time
+    CHECK_NEAR(m.movieTimeAt(3.0, 10.0), 10.0 + 3.0 - 7.3, 1e-9);
+    VideoEdit e;
+    appendClip(e, m);
+    const auto back = videoEditFromJson(Json::parse(videoEditToJson(e).dump()));
+    CHECK(back.clips[0].kind == VideoClipKind::Movie && back.clips[0].synced);
+    CHECK_NEAR(back.clips[0].syncSongTime, 7.3, 1e-9);
+}

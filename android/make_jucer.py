@@ -20,7 +20,7 @@ appdir = os.path.join(here, "Builds", "Android")  # Projucer prefixes "../" for 
 hdr = os.path.relpath(os.path.join(root, "core", "include"), appdir)
 
 # Desktop/Apple-only sources stay out.
-skip = {"MediaFoundationDecoder.cpp", "AppleAacEncoder.cpp", "VideoWriterWindows.cpp"}
+skip = {"MediaFoundationDecoder.cpp", "AppleAacEncoder.cpp", "VideoWriterWindows.cpp", "MovieReaderWindows.cpp"}
 app = sorted(p for p in glob.glob(os.path.join(root, "app/src/*.cpp")) if os.path.basename(p) not in skip)
 core = sorted(glob.glob(os.path.join(root, "core/src/*.cpp")))
 

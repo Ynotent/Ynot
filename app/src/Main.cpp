@@ -19,6 +19,7 @@
 #include "MixAssistantPanel.h"
 #include "MainComponent.h"
 #include "SunoFolder.h"
+#include "MovieReader.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
 #include "VideoRenderer.h"
@@ -1552,6 +1553,35 @@ public:
             expect(probe.ok && probe.width == 540 && probe.height == 960, "the video file opens: " + juce::String(probe.width) + "x" + juce::String(probe.height));
             expect(std::abs(probe.seconds - 4.0) < 0.2, "it is 4 seconds long (" + juce::String(probe.seconds, 2) + " s)");
             expect(probe.hasAudio, "it has the song's sound");
+#if JUCE_MAC || JUCE_WINDOWS
+            {  // Import: read the exported file back as footage, and lip-sync it to the song.
+                juce::String merr;
+                auto movie = openMovie(out, merr);
+                expect(movie != nullptr, "the exported video imports as footage" + (merr.isEmpty() ? juce::String() : ": " + merr));
+                if (movie) {
+                    juce::Image f1;
+                    expect(movie->frameAt(1.0, f1) && f1.getWidth() == 540 && f1.getHeight() == 960, "frames decode at full size");
+                    juce::Image f0;
+                    expect(movie->frameAt(0.2, f0) && f0.isValid(), "seeking back works");
+                    const auto snd = movie->readAudio(60);
+                    expect(snd.frames() > 3 * 48000, "its sound reads back");
+                    const auto r = ynot::findAudioSync(snd, section.audio, 10);
+                    expect(std::abs(r.songTime) < 0.03, "lip sync finds where it lines up (" + juce::String(r.songTime, 3) + " s)");
+                    // Footage in an edit renders.
+                    const auto stored = addVideoPhoto(*session_, out);
+                    ynot::VideoEdit fe = base;
+                    ynot::VideoClip m;
+                    m.kind = ynot::VideoClipKind::Movie;
+                    m.media = stored;
+                    m.duration = 3;
+                    m.synced = true;
+                    m.syncSongTime = 0;
+                    ynot::appendClip(fe, m);
+                    VideoRenderer vr(fe, section.analysis, videoMediaDir(*session_), section.barSeconds, 270, 480);
+                    expect(vr.render(30).getPixelAt(135, 240).getBrightness() > 0.02f, "an edit with imported footage renders");
+                }
+            }
+#endif
             std::cout << "  (" << videoCodecName(codec) << " -> " << videoFormatName() << ", " << out.getSize() / 1024 << " KB, rendered in " << secs << " s)" << std::endl;
             if (args.contains("--video-frames")) {  // a few frames as PNGs for a look
                 const juce::File dir(args[args.indexOf("--video-frames") + 1].unquoted());

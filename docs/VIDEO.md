@@ -10,6 +10,16 @@ vignette and fringing, handheld camera drift, zoom punches and flashes on the be
 It does not generate people or scenes (that needs very large AI models and paid cloud services);
 it makes polished visualizer, lyric-style and photo-montage videos from what you give it.
 
+## Your own video (import) and lip sync
+**Import Media...** takes photos and video files: MP4, MOV, M4V and the other formats your computer
+can play (Mac: H.264, HEVC, ProRes, MPEG-4 and more; Windows: the codecs Windows has, HEVC with
+"HEVC Video Extensions"). Phone videos shot sideways are turned the right way up.
+
+**Lip sync:** film yourself performing to the song, import it, add it to the timeline, then click
+**Sync to Song** in the inspector. Ynot listens to the video's own sound, finds where it is in your
+song and locks it there to the frame, and it stays locked when you move or trim the clip. Cut
+between several takes and they all stay in sync.
+
 ## Sizes and formats
 | Format | Size |
 |---|---|

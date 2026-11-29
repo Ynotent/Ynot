@@ -1,5 +1,6 @@
 #include "VideoEditor.h"
 
+#include "MovieReader.h"
 #include "VideoRenderer.h"
 #include "VideoWriter.h"
 #include "ynot/library_folder.hpp"
@@ -36,6 +37,8 @@ const FormatChoice kFormats[] = {
 juce::String clipLabel(const ynot::VideoClip& c) {
     switch (c.kind) {
         case ynot::VideoClipKind::Photo: return juce::File(juce::String(c.media)).getFileNameWithoutExtension();
+        case ynot::VideoClipKind::Movie:
+            return juce::File(juce::String(c.media)).getFileNameWithoutExtension() + (c.synced ? "  (synced)" : "");
         case ynot::VideoClipKind::Visualizer:
             return juce::String("Visualizer: ") + (c.style == 1 ? "Wave" : c.style == 2 ? "Ring" : "Bars");
         case ynot::VideoClipKind::Gradient: return "Gradient";
@@ -254,7 +257,7 @@ public:
     void refresh() {
         photos_.clear();
         for (const auto& f : videoMediaDir(owner_.session_).findChildFiles(juce::File::findFiles, false))
-            if (isVideoPhotoFile(f)) photos_.push_back(f);
+            if (isVideoMediaFile(f)) photos_.push_back(f);
         std::sort(photos_.begin(), photos_.end(), [](auto& a, auto& b) { return a.getFileName() < b.getFileName(); });
         thumbs_.clear();
         list_.updateContent();
@@ -285,10 +288,17 @@ public:
         } else {
             const auto& f = photos_[static_cast<size_t>(row - kGenerators)];
             name = f.getFileNameWithoutExtension();
-            info = "Photo";
+            const bool movie = isVideoFile(f);
+            info = movie ? "Video  " + juce::String(durationOf(f), 1) + " s" : juce::String("Photo");
             auto it = thumbs_.find(f.getFullPathName());
             if (it == thumbs_.end()) {
-                auto img = juce::ImageFileFormat::loadFrom(f);
+                juce::Image img;
+                if (movie) {
+                    juce::String err;
+                    if (auto r = openMovie(f, err)) r->frameAt(0.5, img);
+                } else {
+                    img = juce::ImageFileFormat::loadFrom(f);
+                }
                 if (img.isValid()) img = img.rescaled(thumb.getWidth(), thumb.getHeight(), juce::Graphics::mediumResamplingQuality);
                 it = thumbs_.emplace(f.getFullPathName(), img).first;
             }
@@ -319,6 +329,18 @@ private:
     juce::ListBox list_;
     juce::TextButton append_{"Append E"}, insert_{"Insert W"}, connect_{"Connect Q"};
     std::map<juce::String, juce::Image> thumbs_;
+    std::map<juce::String, double> durations_;
+
+public:
+    double durationOf(const juce::File& f) {
+        auto it = durations_.find(f.getFullPathName());
+        if (it == durations_.end()) {
+            juce::String err;
+            auto r = openMovie(f, err);
+            it = durations_.emplace(f.getFullPathName(), r ? r->duration : 0.0).first;
+        }
+        return it->second;
+    }
 };
 
 // ================================================================== viewer
@@ -388,6 +410,15 @@ public:
             c.move.startX = static_cast<float>(-v);
             c.move.endX = static_cast<float>(v);
         });
+        sync_.setWantsKeyboardFocus(false);
+        sync_.setTooltip("Lip sync: matches this video's own sound to the song, so the performance lines up "
+                         "frame-accurately and stays locked when you move or trim the clip.");
+        sync_.onClick = [this] { owner_.syncSelectedToSong(); };
+        content_.addAndMakeVisible(sync_);
+        setupSlider(sourceIn_, "Source start", 0, 600, 0.01, [](ynot::VideoClip& c, double v) {
+            c.sourceIn = v;
+            c.synced = false;  // set by hand: no longer locked to the song
+        }, " s");
         for (auto* t : {&text_, &subtext_}) {
             t->onTextChange = [this] {
                 if (updating_) return;
@@ -460,6 +491,12 @@ public:
             startZoom_.setValue(c->move.startZoom, juce::dontSendNotification);
             endZoom_.setValue(c->move.endZoom, juce::dontSendNotification);
             pan_.setValue(c->move.endX, juce::dontSendNotification);
+            const bool movie = c->kind == ynot::VideoClipKind::Movie;
+            sync_.setVisible(movie);
+            sourceIn_.setVisible(movie);
+            if (auto it = labelFor_.find(&sourceIn_); it != labelFor_.end()) it->second->setVisible(movie);
+            sync_.setButtonText(c->synced ? juce::String("Synced to the song - Sync again") : juce::String("Sync to Song (lip sync)"));
+            sourceIn_.setValue(c->sourceIn, juce::dontSendNotification);
             const bool title = c->kind == ynot::VideoClipKind::Title;
             text_.setVisible(title);
             subtext_.setVisible(title);
@@ -503,6 +540,10 @@ public:
         if (text_.isVisible()) {
             row(text_, 26);
             row(subtext_, 26);
+        }
+        if (sync_.isVisible()) {
+            row(sync_, 28);
+            row(sourceIn_, 24);
         }
         y += 6;
         row(colorHeader_, 24);
@@ -566,6 +607,8 @@ private:
     juce::ComboBox transition_;
     juce::Slider duration_, startZoom_, endZoom_, pan_;
     juce::TextEditor text_, subtext_;
+    juce::TextButton sync_{"Sync to Song (lip sync)"};
+    juce::Slider sourceIn_;
     ColorWheelControl shadows_, mids_, highs_, master_;
     juce::Slider exposure_, contrast_, saturation_, temperature_, tint_, highlights_, shadowsS_;
     CurveEditor curve_;
@@ -1206,8 +1249,16 @@ ynot::VideoClip VideoEditor::browserItemClip() const {
         c.style = 1;
         c.opacity = 0.8f;
     } else {
-        c.kind = ynot::VideoClipKind::Photo;
-        c.media = browser_->photos_[static_cast<size_t>(row - Browser::kGenerators)].getFileName().toStdString();
+        const auto& f = browser_->photos_[static_cast<size_t>(row - Browser::kGenerators)];
+        c.media = f.getFileName().toStdString();
+        if (isVideoFile(f)) {
+            c.kind = ynot::VideoClipKind::Movie;
+            const double d = browser_->durationOf(f);
+            c.duration = d > 0 ? std::min(d, edit_.duration) : c.duration;
+            c.move.startZoom = c.move.endZoom = 1.0f;  // footage keeps its framing
+        } else {
+            c.kind = ynot::VideoClipKind::Photo;
+        }
     }
     return c;
 }
@@ -1227,9 +1278,9 @@ void VideoEditor::autoEditToBeat() {
 }
 
 void VideoEditor::importPhotos() {
-    chooser_ = std::make_unique<juce::FileChooser>("Photos for the video (cover art, artist shots, behind the scenes...)",
-                                                   juce::File::getSpecialLocation(juce::File::userPicturesDirectory),
-                                                   "*.jpg;*.jpeg;*.png;*.gif");
+    chooser_ = std::make_unique<juce::FileChooser>("Photos and videos for the music video (performance footage, cover art...)",
+                                                   juce::File::getSpecialLocation(juce::File::userMoviesDirectory),
+                                                   "*.jpg;*.jpeg;*.png;*.gif;" + videoImportPatterns());
     juce::Component::SafePointer<VideoEditor> safe(this);
     chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles |
                               juce::FileBrowserComponent::canSelectMultipleItems,
@@ -1239,8 +1290,8 @@ void VideoEditor::importPhotos() {
                               for (const auto& f : fc.getResults()) n += addVideoPhoto(safe->session_, f).empty() ? 0 : 1;
                               safe->browser_->refresh();
                               if (n > 0)
-                                  safe->status_.setText("Added " + juce::String(n) + " photo(s). Click Auto Edit to the Beat, "
-                                                        "or select one and press E to append it.",
+                                  safe->status_.setText("Added " + juce::String(n) + " file(s). Select one and press E to append it "
+                                                        "(for performance footage, then click Sync to Song in the inspector).",
                                                         juce::dontSendNotification);
                           });
 }
@@ -1291,6 +1342,52 @@ void VideoEditor::exportVideo() {
                                   });
                               });
                           });
+}
+
+void VideoEditor::syncSelectedToSong() {
+    const auto* c = selected();
+    if (!c || c->kind != ynot::VideoClipKind::Movie || !section_) return;
+    const auto file = videoMediaDir(session_).getChildFile(c->media);
+    const auto id = c->id;
+    const auto section = section_;
+    status_.setText("Listening to the video to line it up with the song...", juce::dontSendNotification);
+    juce::Component::SafePointer<VideoEditor> safe(this);
+    std::weak_ptr<bool> alive = alive_;
+    juce::Thread::launch([file, id, section, safe, alive] {
+        juce::String err;
+        auto reader = openMovie(file, err);
+        ynot::AudioSyncResult r;
+        bool hasSound = false;
+        if (reader) {
+            const auto clipAudio = reader->readAudio(60.0);
+            hasSound = clipAudio.frames() > 48000;
+            if (hasSound) r = ynot::findAudioSync(clipAudio, section->audio, section->duration + 60.0);
+        }
+        juce::MessageManager::callAsync([safe, alive, id, r, hasSound, err, section] {
+            if (alive.expired() || !safe) return;
+            if (!hasSound) {
+                safe->status_.setText(err.isNotEmpty() ? err : juce::String("This video has no sound to sync with."),
+                                      juce::dontSendNotification);
+                return;
+            }
+            if (r.confidence < 0.08) {
+                safe->status_.setText("Couldn't find this performance in the part of the song the video uses. Check the "
+                                      "video's Start/Length covers it, or set Source start by hand.",
+                                      juce::dontSendNotification);
+                return;
+            }
+            safe->change([&](ynot::VideoEdit& e) {
+                if (auto* x = e.find(id)) {
+                    x->synced = true;
+                    x->syncSongTime = section->start + r.songTime;
+                }
+            });
+            safe->status_.setText("Synced: the video lines up with the song at " + juce::String(section->start + r.songTime, 2) +
+                                      " s (match " + juce::String(static_cast<int>(r.confidence * 100)) + "%). It stays locked "
+                                      "when you move or trim it.",
+                                  juce::dontSendNotification);
+        });
+    });
 }
 
 bool VideoEditor::keyPressed(const juce::KeyPress& key) {

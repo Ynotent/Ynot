@@ -16,7 +16,7 @@ juce::File videoMediaDir(const Session& s);   // <song>/video (photos), private 
 juce::File videoEditFile(const Session& s);   // <song>/video.json
 ynot::VideoEdit loadVideoEdit(const Session& s);
 void saveVideoEdit(const Session& s, const ynot::VideoEdit& e);
-// Copies a photo into the song's video folder (unique name); returns the stored name or "".
+// Copies a photo or video into the song's video folder (unique name); returns the stored name or "".
 std::string addVideoPhoto(const Session& s, const juce::File& photo);
 // Seconds per bar at a point in the song.
 double barSecondsAt(const ynot::Project& p, double songSeconds);

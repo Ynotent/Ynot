@@ -108,6 +108,7 @@ VideoClipKind kindFromId(const std::string& s) {
     if (s == "visualizer") return VideoClipKind::Visualizer;
     if (s == "title") return VideoClipKind::Title;
     if (s == "gradient") return VideoClipKind::Gradient;
+    if (s == "movie") return VideoClipKind::Movie;
     return VideoClipKind::Photo;
 }
 
@@ -119,6 +120,7 @@ const char* videoClipKindId(VideoClipKind k) {
         case VideoClipKind::Visualizer: return "visualizer";
         case VideoClipKind::Title: return "title";
         case VideoClipKind::Gradient: return "gradient";
+        case VideoClipKind::Movie: return "movie";
     }
     return "photo";
 }
@@ -460,6 +462,11 @@ Json videoEditToJson(const VideoEdit& e) {
         o["transition"] = c.transition;
         o["transitionSec"] = c.transitionSec;
         if (c.opacity != 1) o["opacity"] = static_cast<double>(c.opacity);
+        if (c.kind == VideoClipKind::Movie) {
+            o["sourceIn"] = c.sourceIn;
+            o["synced"] = c.synced;
+            o["syncSongTime"] = c.syncSongTime;
+        }
         clips.push(o);
     }
     j["clips"] = clips;
@@ -510,10 +517,79 @@ VideoEdit videoEditFromJson(const Json& j) {
             c.transition = o.getString("transition", "cut");
             c.transitionSec = std::clamp(o.getNumber("transitionSec", 0.3), 0.0, 3.0);
             c.opacity = static_cast<float>(std::clamp(o.getNumber("opacity", 1.0), 0.0, 1.0));
+            c.sourceIn = std::max(0.0, o.getNumber("sourceIn", 0));
+            c.synced = o.getBool("synced", false);
+            c.syncSongTime = o.getNumber("syncSongTime", 0);
             e.clips.push_back(std::move(c));
         }
     closeUpStoryline(e);
     return e;
+}
+
+namespace {
+// Loudness envelope at 200 Hz: log RMS per 5 ms, then high-passed (onset-like) so steady
+// levels don't dominate and the shape of the performance does.
+std::vector<float> syncEnvelope(const AudioBuffer& a) {
+    const int ch = std::max(1, a.channels);
+    const auto hop = static_cast<int64_t>(a.sampleRate / 200.0);
+    const int64_t n = a.frames() / std::max<int64_t>(1, hop);
+    std::vector<float> env(static_cast<size_t>(std::max<int64_t>(0, n)));
+    for (int64_t i = 0; i < n; ++i) {
+        double sum = 0;
+        for (int64_t k = i * hop; k < (i + 1) * hop; ++k)
+            for (int c = 0; c < ch; ++c) {
+                const double v = a.samples[static_cast<size_t>(k * ch + c)];
+                sum += v * v;
+            }
+        env[static_cast<size_t>(i)] = static_cast<float>(std::log10(sum / static_cast<double>(hop * ch) + 1e-9));
+    }
+    std::vector<float> out(env.size(), 0.f);
+    for (size_t i = 1; i < env.size(); ++i) out[i] = std::max(0.f, env[i] - env[i - 1]);  // rises only
+    // Normalise.
+    double mean = 0;
+    for (float v : out) mean += v;
+    mean /= std::max<size_t>(1, out.size());
+    double var = 0;
+    for (float v : out) var += (v - mean) * (v - mean);
+    const auto sd = static_cast<float>(std::sqrt(var / std::max<size_t>(1, out.size())) + 1e-9);
+    for (float& v : out) v = (v - static_cast<float>(mean)) / sd;
+    return out;
+}
+}  // namespace
+
+AudioSyncResult findAudioSync(const AudioBuffer& clip, const AudioBuffer& song, double maxSeconds) {
+    AudioSyncResult r;
+    const auto a = syncEnvelope(clip), b = syncEnvelope(song);
+    if (a.size() < 200 || b.size() < 50) return r;  // need at least a second of clip
+    // Compare the first (up to) 30 s of the clip against every offset in the song.
+    const size_t len = std::min<size_t>(a.size(), 200 * 30);
+    const auto maxLag = static_cast<int64_t>(std::min(maxSeconds * 200.0, static_cast<double>(b.size())));
+    // Offsets: clip starts at song lag L (L can be negative: the clip starts before the song).
+    double best = -1e18, second = -1e18;
+    int64_t bestLag = 0;
+    std::vector<double> scores;
+    for (int64_t lag = -static_cast<int64_t>(len) / 2; lag < maxLag; ++lag) {
+        double s = 0;
+        size_t used = 0;
+        for (size_t i = 0; i < len; ++i) {
+            const int64_t j = lag + static_cast<int64_t>(i);
+            if (j < 0 || j >= static_cast<int64_t>(b.size())) continue;
+            s += static_cast<double>(a[i]) * b[static_cast<size_t>(j)];
+            ++used;
+        }
+        if (used < len / 2) continue;
+        s /= static_cast<double>(used);
+        if (s > best) {
+            if (std::llabs(lag - bestLag) > 20) second = best;  // a different alignment (>100 ms away)
+            best = s;
+            bestLag = lag;
+        } else if (s > second && std::llabs(lag - bestLag) > 20) {
+            second = s;
+        }
+    }
+    r.songTime = static_cast<double>(bestLag) / 200.0;
+    r.confidence = best <= 0 ? 0 : std::clamp((best - std::max(0.0, second)) / best, 0.0, 1.0);
+    return r;
 }
 
 }  // namespace ynot

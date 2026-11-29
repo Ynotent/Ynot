@@ -66,6 +66,7 @@ private:
     void autoEditToBeat();
     void importPhotos();
     void exportVideo();
+    void syncSelectedToSong();  // lip sync: line the clip's sound up with the song
     void chooseStart();
     ynot::VideoClip browserItemClip() const;  // what the Browser's selection would add
     double frameDuration() const { return 1.0 / std::max(1, edit_.fps); }
@@ -90,7 +91,7 @@ private:
     bool previewDirty_ = true;
 
     juce::ComboBox look_, format_, fps_, codec_, cutSync_;
-    juce::TextButton start_, autoEdit_{"Auto Edit to the Beat"}, import_{"Import Photos..."}, selectTool_{"Select (A)"},
+    juce::TextButton start_, autoEdit_{"Auto Edit to the Beat"}, import_{"Import Media..."}, selectTool_{"Select (A)"},
         bladeTool_{"Blade (B)"}, share_{"Share..."};
     juce::Slider length_;
     juce::Label lengthLabel_, status_;

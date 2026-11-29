@@ -1,5 +1,7 @@
 #include "VideoRenderer.h"
 
+#include "MovieReader.h"
+
 #include <cmath>
 #include <mutex>
 
@@ -9,6 +11,8 @@ namespace {
 juce::Colour col(uint32_t argb) { return juce::Colour(argb); }
 float ease(float x) { return x * x * (3 - 2 * x); }
 }  // namespace
+
+bool isVideoMediaFile(const juce::File& f) { return isVideoPhotoFile(f) || isVideoFile(f); }
 
 bool isVideoPhotoFile(const juce::File& f) {
     return f.hasFileExtension("jpg;jpeg;png;gif") && f.existsAsFile();
@@ -75,12 +79,34 @@ const juce::Image* VideoRenderer::photo(const std::string& name) {
     return it->second.isValid() ? &it->second : nullptr;
 }
 
+VideoRenderer::~VideoRenderer() = default;
+
+void VideoRenderer::drawMovie(juce::Graphics& g, const ynot::VideoClip& c, double local, double t, int frame,
+                              float extraZoom) {
+    auto it = movies_.find(c.media);
+    if (it == movies_.end()) {
+        juce::String err;
+        it = movies_.emplace(c.media, openMovie(mediaDir_.getChildFile(c.media), err)).first;
+    }
+    if (!it->second || !it->second->frameAt(c.movieTimeAt(t, edit_.songStart), movieFrame_)) {
+        drawGradient(g, c, frame);
+        return;
+    }
+    drawCover(g, movieFrame_, c, local, frame, extraZoom);
+}
+
 void VideoRenderer::drawPhoto(juce::Graphics& g, const ynot::VideoClip& c, double local, int frame, float extraZoom) {
     const auto* img = photo(c.media);
     if (!img) {
         drawGradient(g, c, frame);
         return;
     }
+    drawCover(g, *img, c, local, frame, extraZoom);
+}
+
+void VideoRenderer::drawCover(juce::Graphics& g, const juce::Image& image, const ynot::VideoClip& c, double local,
+                              int frame, float extraZoom) {
+    const auto* img = &image;
     const float p = ease(static_cast<float>(std::clamp(local / std::max(1e-3, c.duration), 0.0, 1.0)));
     const auto& m = c.move;
     float zoom = m.startZoom + (m.endZoom - m.startZoom) * p;
@@ -194,7 +220,7 @@ void VideoRenderer::drawTitle(juce::Graphics& g, const ynot::VideoClip& c, doubl
     }
 }
 
-void VideoRenderer::drawClip(juce::Graphics& g, const ynot::VideoClip& c, double local, double, int frame,
+void VideoRenderer::drawClip(juce::Graphics& g, const ynot::VideoClip& c, double local, double t, int frame,
                              float alpha, float extraZoom) {
     if (alpha <= 0.001f) return;
     // Each clip draws into its own layer so its colour correction only touches it.
@@ -210,6 +236,7 @@ void VideoRenderer::drawClip(juce::Graphics& g, const ynot::VideoClip& c, double
     juce::Graphics& dg = layered ? *lg : g;
     switch (c.kind) {
         case ynot::VideoClipKind::Photo: drawPhoto(dg, c, local, frame, extraZoom); break;
+        case ynot::VideoClipKind::Movie: drawMovie(dg, c, local, t, frame, extraZoom); break;
         case ynot::VideoClipKind::Gradient: drawGradient(dg, c, frame); break;
         case ynot::VideoClipKind::Visualizer:
             if (c.lane == 0) drawGradient(dg, c, frame);
@@ -274,7 +301,7 @@ void VideoRenderer::render(int frame, juce::Image& out) {
             const double local = t - c->start;
             const float fade = c->kind == ynot::VideoClipKind::Title ? 1.f
                                : static_cast<float>(std::clamp(std::min(local, c->duration - local) / 0.25, 0.0, 1.0));
-            if (c->kind == ynot::VideoClipKind::Photo) {  // picture-in-picture, centred
+            if (c->kind == ynot::VideoClipKind::Photo || c->kind == ynot::VideoClipKind::Movie) {  // picture-in-picture
                 juce::Graphics::ScopedSaveState s(g);
                 g.reduceClipRegion(juce::Rectangle<int>(w_ / 5, h_ / 5, w_ * 3 / 5, h_ * 3 / 5));
                 g.addTransform(juce::AffineTransform::scale(0.6f, 0.6f, w_ / 2.f, h_ / 2.f));
