@@ -122,7 +122,8 @@ public:
         int64_t droppedMidiEvents = 0;
         std::string error;
     };
-    RecordResult stopRecording();
+    RecordResult stopRecording(bool keepPlaying = false);  // keepPlaying: punch out on the fly
+    bool recordingOnTheFly() const { return onTheFly_; }  // started while the song was playing
     bool isRecording() const { return recording_.load(); }
     // Live waveform of a recording in progress, for drawing while it records (message thread).
     // Peaks are min/max of the track's input over kLivePeakFrames each; firstFrame is the
@@ -494,6 +495,7 @@ private:
     double quantizeStrength_ = 1.0;
     bool punchEnabled_ = false;
     bool punchActive_ = false;
+    bool onTheFly_ = false;
     int64_t punchIn_ = ynot::kTicksPerQuarter * 4;   // bar 2
     int64_t punchOut_ = ynot::kTicksPerQuarter * 8;  // bar 3
     static constexpr int64_t kNoSeek = std::numeric_limits<int64_t>::min();

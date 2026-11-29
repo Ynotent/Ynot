@@ -138,6 +138,43 @@ static int runSmokeTest(const juce::File& dir) {
                          dir.getChildFile(m->fileName).existsAsFile();
     expect(takeOk, "count-in not recorded; take starts at the record point and is stored as media");
 
+    {   // Punch on the fly: Record while playing drops in right there (no count-in, no jump back);
+        // Record again drops out and the song keeps playing.
+        const auto clipsBefore = session.project().findTrack(vocalsId)->audioClips.size();
+        session.seekToTick(0);
+        session.play();
+        const int block = 256;
+        std::vector<float> tone(block), outL(block), outR(block);
+        const float* ins[2] = {tone.data(), tone.data()};
+        float* outs[2] = {outL.data(), outR.data()};
+        int64_t n = 0;
+        auto run = [&](int64_t frames) {
+            for (int64_t f = 0; f < frames; f += block) {
+                for (int i = 0; i < block; ++i) tone[static_cast<size_t>(i)] = 0.3f * std::sin(static_cast<float>(n++) * 0.0575f);
+                session.processForTesting(ins, 2, outs, 2, block);
+            }
+        };
+        run(48000);  // 1 s in
+        const double before = session.positionSeconds();
+        std::string err;
+        const bool started = session.startRecording(err);
+        expect(started && std::abs(session.positionSeconds() - before) < 1e-6 && session.recordingOnTheFly(),
+               "punch in on the fly: recording starts where the song is, no count-in or jump back");
+        run(48000);  // record 1 s
+        session.stopRecording(true);
+        const auto* v = session.project().findTrack(vocalsId);
+        bool placed = false;
+        if (v->audioClips.size() == clipsBefore + 1) {
+            const auto& c = v->audioClips.back();
+            const int64_t oneSec = ynot::kTicksPerQuarter * 2;  // 120 BPM
+            placed = std::abs(c.startTick - oneSec) < oneSec / 10 && std::abs(c.lengthTick - oneSec) < oneSec / 10;
+        }
+        expect(placed, "punch on the fly: the take sits where it was played (1 s in, 1 s long)");
+        expect(session.isPlaying() && !session.isRecording(), "punch out on the fly: the song keeps playing");
+        session.stop();
+        session.undo();  // the take
+    }
+
     {   // MIDI: play the on-screen keyboard into the armed Keys track while recording.
         std::string keysId;
         for (auto& t : session.project().tracks)

@@ -120,7 +120,7 @@ private:
     void saveAsChoose(bool folder);  // after the Package / Folder choice
     void openRecent(const juce::File& dir);
     void showAudioSettings();
-    void toggleRecording();
+    void toggleRecording(bool keepPlaying = false);  // keepPlaying: R / Record punches out, the song plays on
     void togglePlay();
     void openProjectAudio();
     void shareSongFile();

@@ -334,7 +334,11 @@ slot's arrow (or the track menu's effect) > Channels. The slot shows (mono) or (
 
 ## Recording modes
 - Punch: the Punch button (or Shift-drag in the ruler for the range); only the range is recorded,
-  with a pre-roll. Press R while the song plays to punch in right there (quick punch).
+  with a pre-roll. The red band in the ruler shows the range while Punch is on.
+- Punch on the fly: press R (or Record) while the song plays and recording starts right there,
+  with no count-in and no jump back; press R again to drop out and the song keeps playing. Do it
+  as many times as you like in one pass; each drop-in is its own take. With the loop on, a drop-in
+  ends at the loop end.
 - MIDI onto existing notes (Punch menu): **New region** (default, layered on top), **Merge**
   (overdub into the region that's there) or **Replace** (old notes in the take's span go).
   Inside a punch range the old notes are always replaced; with the loop on, every pass merges.

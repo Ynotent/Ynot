@@ -388,7 +388,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
 #elif !(JUCE_IOS || JUCE_ANDROID)
     addAndMakeVisible(menuBar_);
 #endif
-    recordButton_.onClick = [this] { toggleRecording(); };
+    recordButton_.onClick = [this] { toggleRecording(true); };  // while playing: punch in / out on the fly
     clickButton_.onClick = [this] { session_.setMetronome(clickButton_.getToggleState()); };
     countInButton_.setTooltip("Count-in before recording: how many bars of click (Off, 1, 2, 3 or 4)");
     countInButton_.onClick = [this] {
@@ -786,7 +786,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     if (!key.getModifiers().isCommandDown() && !key.getModifiers().isCtrlDown() && !key.getModifiers().isAltDown()) {
         const auto ch = key.getTextCharacter();
         if ((ch == 'o' || ch == 'O') && session_.hasProject()) return LoopBrowser::show(session_, theme_, true), true;
-        if (ch == 'r' || ch == '*') return session_.hasProject() ? (toggleRecording(), true) : false;
+        if (ch == 'r' || ch == '*') return session_.hasProject() ? (toggleRecording(true), true) : false;  // punch in/out on the fly
         if (ch == 'c' || ch == 'C' || ch == '/') {
             session_.setLoopEnabled(!session_.loopEnabled());
             refresh();
@@ -2156,9 +2156,9 @@ void MainComponent::showCompatibilityDialog() {
     o.launchAsync();
 }
 
-void MainComponent::toggleRecording() {
+void MainComponent::toggleRecording(bool keepPlaying) {
     if (session_.isRecording()) {
-        auto result = session_.stopRecording();
+        auto result = session_.stopRecording(keepPlaying && session_.isPlaying());
         if (!autoArmed_.empty()) {  // armed only for this take: back to normal playback
             const auto id = autoArmed_;
             autoArmed_.clear();

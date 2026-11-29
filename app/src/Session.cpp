@@ -939,22 +939,33 @@ bool Session::startRecording(std::string& error) {
     }
     // Count-in / punch pre-roll: start the transport early so the performer hears the lead-up,
     // but only record from the record point (the playhead, or punch-in).
-    const bool punch = punchEnabled_ && punchOut_ > punchIn_;
+    // Punch on the fly: Record while the song is playing drops into record right there, with no
+    // count-in and no jump back (the music keeps going); Record again drops out.
+    const bool onTheFly = playing_.load();
+    const int64_t now = std::max<int64_t>(0, position_.load());
+    bool punch = punchEnabled_ && punchOut_ > punchIn_;
+    if (onTheFly && punch && now >= ynot::tickToFrame(project_, punchOut_, sampleRate_)) punch = false;  // past it
     // Cycle recording: with the loop on (and punch off), record from the loop start, pass after pass.
-    const bool cycle = !punch && loopEnabled();
-    const int64_t recordStart = punch   ? ynot::tickToFrame(project_, punchIn_, sampleRate_)
-                                : cycle ? ynot::tickToFrame(project_, project_.loop.startTick, sampleRate_)
-                                        : std::max<int64_t>(0, position_.load());
-    const int64_t recordEnd = punch ? ynot::tickToFrame(project_, punchOut_, sampleRate_)
-                                    : std::numeric_limits<int64_t>::max();
-    const int64_t countIn = ynot::tickToFrame(project_, int64_t(countInBars_) * project_.barTicks(), sampleRate_);
-    // Punch always gets at least one bar of pre-roll so you can hear where you're coming in.
-    const int64_t preRoll = punch ? std::max(countIn, ynot::tickToFrame(project_, project_.barTicks(), sampleRate_))
-                                  : countIn;
+    const bool cycle = !punch && !onTheFly && loopEnabled();
+    int64_t recordStart = punch   ? ynot::tickToFrame(project_, punchIn_, sampleRate_)
+                          : cycle ? ynot::tickToFrame(project_, project_.loop.startTick, sampleRate_)
+                                  : now;
+    if (onTheFly) recordStart = std::max(recordStart, now);  // punching in late: from here
+    int64_t recordEnd = punch ? ynot::tickToFrame(project_, punchOut_, sampleRate_) : std::numeric_limits<int64_t>::max();
+    if (onTheFly && !punch && loopEnabled()) {  // dropped in inside the loop: the take ends at the loop end
+        const int64_t loopEnd = ynot::tickToFrame(project_, project_.loop.endTick, sampleRate_);
+        if (now < loopEnd) recordEnd = loopEnd;
+    }
+    const int64_t countIn = onTheFly ? 0 : ynot::tickToFrame(project_, int64_t(countInBars_) * project_.barTicks(), sampleRate_);
+    // Punch always gets at least one bar of pre-roll so you can hear where you're coming in
+    // (on the fly, the song is already playing up to it).
+    const int64_t preRoll = onTheFly ? recordStart - now
+                            : punch  ? std::max(countIn, ynot::tickToFrame(project_, project_.barTicks(), sampleRate_))
+                                     : countIn;
     const int latency = device_.manager().getCurrentAudioDevice() ? ynot::recordingOffsetFrames(device_) : 0;
     cfg.startAtFrame = recordStart;
     // Audio arrives `latency` frames late, so keep capturing that much past punch-out.
-    if (punch) cfg.stopAtFrame = recordEnd + latency;
+    if (recordEnd != std::numeric_limits<int64_t>::max()) cfg.stopAtFrame = recordEnd + latency;
     if (audioTargets && !recorder_.start(cfg)) {
         error = recorder_.error();
         return false;
@@ -965,6 +976,7 @@ bool Session::startRecording(std::string& error) {
     recordStart_ = recordStart;
     recordEnd_ = recordEnd;
     punchActive_ = punch;
+    onTheFly_ = onTheFly;
     cycleActive_ = cycle;
     recordClock_ = recordStart - preRoll;
     cycleLoopFrames_ = cycle ? ynot::tickToFrame(project_, project_.loop.endTick, sampleRate_) - recordStart : 0;
@@ -980,8 +992,10 @@ bool Session::startRecording(std::string& error) {
         livePeaks_.push_back(std::move(lp));
     }
     forcedClickUntil_ = countIn > 0 ? recordStart : std::numeric_limits<int64_t>::min();
-    position_ = recordStart - preRoll;
-    rebuild();  // engine starts at the pre-roll position with the count-in click
+    if (!onTheFly) {
+        position_ = recordStart - preRoll;
+        rebuild();  // engine starts at the pre-roll position with the count-in click
+    }
     draining_ = audioTargets;
     if (audioTargets) drainThread_ = std::thread([this] {
         while (draining_.load()) {
@@ -989,17 +1003,18 @@ bool Session::startRecording(std::string& error) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
     });
+    if (onTheFly) recordClock_ = position_.load();  // in step with the playing engine (no jump, no rebuild)
     recording_ = true;  // the audio callback starts capturing from its next block
     playing_ = true;
     if (onChange) onChange();
     return true;
 }
 
-Session::RecordResult Session::stopRecording() {
+Session::RecordResult Session::stopRecording(bool keepPlaying) {
     RecordResult result;
     if (!recording_) return result;
     recording_ = false;
-    playing_ = false;
+    if (!keepPlaying) playing_ = false;  // punch out on the fly: the song keeps playing
     // Make sure the audio thread has left capture() before the recorder is torn down.
     while (inCallback_.load()) std::this_thread::yield();
     draining_ = false;
