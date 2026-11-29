@@ -6,6 +6,10 @@ and **Alt** where it says **Option**; region mute is **Ctrl+Shift+M** there. In 
 Help > Keyboard Shortcuts.
 
 ## Transport
+The control bar along the top: To Start, Rewind (,), Forward (.), Stop (again: back to the
+start), Play (Space), Record (R); the clock (drag or double-click its BPM); Loop, Click,
+Count-in, Punch, Monitor, Low Latency; master volume and CPU load on wider windows.
+
 | Keys | Does |
 |---|---|
 | R | Record (with no track armed, the selected track is armed and records) |

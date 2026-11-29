@@ -302,6 +302,40 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         if (!session_.isRecording()) session_.seekToTick(0);
         arrange_.repaint();
     };
+    rewindButton_.setTooltip("Rewind one bar (,)");
+    rewindButton_.onClick = [this] { handleTransport(TransportCommand::Rewind); };
+    forwardButton_.setTooltip("Forward one bar (.)");
+    forwardButton_.onClick = [this] { handleTransport(TransportCommand::FastForward); };
+    stopButton_.setTooltip("Stop (press again to go back to the start)");
+    stopButton_.onClick = [this] { handleTransport(TransportCommand::Stop); arrange_.repaint(); };
+    masterVolume_.setSliderStyle(juce::Slider::LinearHorizontal);
+    masterVolume_.setRange(-60.0, 6.0, 0.1);
+    masterVolume_.setSkewFactorFromMidPoint(-12.0);
+    masterVolume_.setDoubleClickReturnValue(true, 0.0);
+    masterVolume_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 16);
+    masterVolume_.textFromValueFunction = [](double v) { return v <= -59.95 ? juce::String("-inf dB") : juce::String(v, 1) + " dB"; };
+    masterVolume_.setColour(juce::Slider::trackColourId, theme_.primary);
+    masterVolume_.updateText();
+    masterVolume_.setTooltip("Master volume (Stereo Out). Double-click for 0 dB.");
+    masterVolume_.onDragStart = [this] { masterDragging_ = true; session_.beginMixChange(); };
+    masterVolume_.onDragEnd = [this] { masterDragging_ = false; };
+    masterVolume_.onValueChange = [this] {
+        if (!session_.hasProject()) return;
+        if (!masterDragging_) session_.beginMixChange();
+        session_.setMasterGain(masterVolume_.getValue() <= -59.95 ? -96.0 : masterVolume_.getValue());
+    };
+    masterVolume_.setMouseClickGrabsKeyboardFocus(false);
+    masterLabel_.setFont(juce::FontOptions(theme_.bodySize - 3.f, juce::Font::bold));
+    masterLabel_.setColour(juce::Label::textColourId, theme_.textMuted);
+    masterLabel_.setJustificationType(juce::Justification::centred);
+    cpuLabel_.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), theme_.bodySize - 2.f, juce::Font::plain));
+    cpuLabel_.setColour(juce::Label::textColourId, theme_.textMuted);
+    cpuLabel_.setJustificationType(juce::Justification::centred);
+    cpuLabel_.setTooltip("How busy the audio engine is. Near 100%: raise the buffer size (Audio) or freeze tracks.");
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&rewindButton_, &forwardButton_, &stopButton_,
+                                                                      &masterVolume_, &masterLabel_, &cpuLabel_})
+        addChildComponent(*c);
+    for (auto* b : {&rewindButton_, &forwardButton_, &stopButton_}) b->setMouseClickGrabsKeyboardFocus(false);
     playButton_.setTooltip("Play / Stop (Space)");
     recordButton_.setTooltip("Record armed tracks");
     addAndMakeVisible(counter_);
@@ -418,20 +452,45 @@ void MainComponent::layoutDesktop() {
         c->setVisible(false);
 
     // Row 1: transport, counter, recording modes; save state and device check on the right.
-    auto row1 = r.removeFromTop(46);
-    place(row1, startButton_, 46);
-    place(row1, playButton_, 58);
-    place(row1, recordButton_, 58);
-    row1.removeFromLeft(6);
-    place(row1, counter_, 280);
-    row1.removeFromLeft(6);
-    for (auto* b : {&loopButton_, &clickButton_, &countInButton_, &punchButton_, &monitorButton_}) place(row1, *b, 82);
-    place(row1, lowLatButton_, 104);
-    place(row1, saveButton_, 96, true);
+    // The control bar: transport (To Start, Rewind, Forward, Stop, Play, Record), the clock,
+    // the modes (Loop, Click, Count-in, Punch, Monitor, Low Latency), master volume and CPU.
+    auto row1 = r.removeFromTop(52);
+    const bool roomy = row1.getWidth() >= 1380;
+    place(row1, startButton_, 48);
+    for (auto* b : {&rewindButton_, &forwardButton_}) {
+        b->setVisible(roomy);
+        if (roomy) place(row1, *b, 48);
+    }
+    place(row1, stopButton_, 52);
+    place(row1, playButton_, 62);
+    place(row1, recordButton_, 62);
+    row1.removeFromLeft(4);
+    place(row1, counter_, roomy ? 250 : 220);
+    row1.removeFromLeft(4);
+    for (auto* b : {&loopButton_, &clickButton_, &countInButton_, &punchButton_, &monitorButton_}) place(row1, *b, roomy ? 68 : 64);
+    place(row1, lowLatButton_, roomy ? 96 : 92);
+    place(row1, saveButton_, 76, true);
     place(row1, helpButton_, 40, true);
-    compatSummary_.setVisible(!compatPanelVisible_);
-    if (!compatPanelVisible_ && row1.getWidth() > 160) place(row1, compatSummary_, std::min(300, row1.getWidth()), true);
-    else if (!compatPanelVisible_) compatSummary_.setVisible(false);
+    // Compatibility issues are a warning: they keep their place; master volume and CPU fill
+    // the rest when there's room (CPU goes first).
+    const bool issues = !compatPanelVisible_ && !compatSummary_.getButtonText().startsWith("Compatible") &&
+                        !compatSummary_.getButtonText().startsWith("No project");
+    compatSummary_.setVisible(false);
+    if (!compatPanelVisible_ && (issues || row1.getWidth() > 400) && row1.getWidth() > 110)
+        place(row1, compatSummary_, issues && row1.getWidth() < 400 ? 110 : std::min(220, row1.getWidth() - 200), true);
+    const bool showCpu = row1.getWidth() >= 200, showMaster = row1.getWidth() >= 120;
+    masterVolume_.setVisible(showMaster);
+    masterLabel_.setVisible(showMaster);
+    cpuLabel_.setVisible(showCpu);
+    if (showCpu) {
+        cpuLabel_.setBounds(row1.removeFromRight(56));
+        row1.removeFromRight(4);
+    }
+    if (showMaster) {
+        auto vol = row1.removeFromRight(std::min(150, row1.getWidth()));
+        masterLabel_.setBounds(vol.removeFromTop(12));
+        masterVolume_.setBounds(vol);
+    }
 
     // Row 2: song settings and editing on the left, windows and panels on the right.
     r.removeFromTop(6);
@@ -511,6 +570,8 @@ void MainComponent::resized() {
     counter_.setVisible(false);
     inspector_.setVisible(false);
     startButton_.setVisible(false);
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&rewindButton_, &forwardButton_, &stopButton_, &masterVolume_, &masterLabel_, &cpuLabel_})
+        c->setVisible(false);
     target_.setVisible(true);
     auto r = getLocalBounds().reduced(12);
 #if !(JUCE_MAC || JUCE_IOS || JUCE_ANDROID)
@@ -756,6 +817,13 @@ void MainComponent::updateQuickHelp() {
 
 void MainComponent::timerCallback() {
     updateQuickHelp();
+    if (cpuLabel_.isVisible()) {
+        const double cpu = session_.device().manager().getCpuUsage() * 100.0;
+        cpuLabel_.setText("CPU\n" + juce::String(juce::roundToInt(cpu)) + "%", juce::dontSendNotification);
+        cpuLabel_.setColour(juce::Label::textColourId, cpu > 80 ? theme_.record : cpu > 60 ? theme_.accent : theme_.textMuted);
+    }
+    if (session_.hasProject() && !masterDragging_ && !masterVolume_.isMouseButtonDown())
+        masterVolume_.setValue(std::max(-60.0, session_.project().masterGainDb), juce::dontSendNotification);
     // Save state: the Save button lights up when there are unsaved changes.
     if (session_.hasProject()) {
         const bool modified = session_.isModified();

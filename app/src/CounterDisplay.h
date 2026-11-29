@@ -76,8 +76,9 @@ public:
         auto inner = getLocalBounds().reduced(10, 4);
         auto right = inner.removeFromRight(70);
         g.setColour(theme_.text);
-        g.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), static_cast<float>(inner.getHeight()) * 0.52f,
-                                    juce::Font::bold));
+        // As large as fits: the height, and the width (the bars line is about 13 characters).
+        const float big = std::min(static_cast<float>(inner.getHeight()) * 0.52f, static_cast<float>(inner.getWidth()) / 7.6f);
+        g.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), big, juce::Font::bold));
         g.drawText(barsFirst_ ? bars : time, inner.removeFromTop(inner.getHeight() * 3 / 5), juce::Justification::centredLeft);
         g.setColour(theme_.textMuted);
         g.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), static_cast<float>(inner.getHeight()) * 0.75f,

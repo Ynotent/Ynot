@@ -27,12 +27,13 @@ juce::File pluginCacheFile();  // device-local list of scanned plugins (Main.cpp
 // Transport button with a drawn icon (works the same in every font).
 class IconButton : public juce::TextButton {
 public:
-    enum class Icon { ToStart, Play, Record };
+    enum class Icon { ToStart, Play, Record, Rewind, FastForward, Stop };
     explicit IconButton(Icon icon) : juce::TextButton(juce::String()), icon_(icon) {}
     void paintButton(juce::Graphics& g, bool over, bool down) override {
         auto& lf = getLookAndFeel();
         lf.drawButtonBackground(g, *this, findColour(getToggleState() ? buttonOnColourId : buttonColourId), over, down);
-        auto r = getLocalBounds().toFloat().withSizeKeepingCentre(16.f, 16.f);
+        const float side = juce::jlimit(14.f, 22.f, static_cast<float>(getHeight()) * 0.42f);
+        auto r = getLocalBounds().toFloat().withSizeKeepingCentre(side, side);
         g.setColour(findColour(getToggleState() ? textColourOnId : textColourOffId));
         juce::Path p;
         switch (icon_) {
@@ -47,6 +48,17 @@ public:
             case Icon::Record:
                 g.setColour(getToggleState() ? juce::Colours::white : juce::Colour(0xffff4d5e));
                 p.addEllipse(r.reduced(1.f));
+                break;
+            case Icon::Stop:
+                p.addRectangle(r.reduced(1.5f));
+                break;
+            case Icon::Rewind:  // two triangles pointing left
+                p.addTriangle(r.getCentreX(), r.getY(), r.getCentreX(), r.getBottom(), r.getX(), r.getCentreY());
+                p.addTriangle(r.getRight(), r.getY(), r.getRight(), r.getBottom(), r.getCentreX(), r.getCentreY());
+                break;
+            case Icon::FastForward:
+                p.addTriangle(r.getX(), r.getY(), r.getX(), r.getBottom(), r.getCentreX(), r.getCentreY());
+                p.addTriangle(r.getCentreX(), r.getY(), r.getCentreX(), r.getBottom(), r.getRight(), r.getCentreY());
                 break;
         }
         g.fillPath(p);
@@ -165,7 +177,12 @@ private:
 
     // Transport and editing (always visible).
     IconButton startButton_{IconButton::Icon::ToStart}, playButton_{IconButton::Icon::Play},
-        recordButton_{IconButton::Icon::Record};
+        recordButton_{IconButton::Icon::Record}, rewindButton_{IconButton::Icon::Rewind},
+        forwardButton_{IconButton::Icon::FastForward}, stopButton_{IconButton::Icon::Stop};
+    // Control bar extras: master volume and CPU load, like a pro DAW's.
+    juce::Slider masterVolume_;
+    juce::Label masterLabel_{{}, "Master"}, cpuLabel_;
+    bool masterDragging_ = false;
     juce::TextButton clickButton_{"Click"};
     juce::TextButton countInButton_{"Count-in"}, monitorButton_{"Monitor"};
     DragValueButton tempoButton_{"120 BPM"};
