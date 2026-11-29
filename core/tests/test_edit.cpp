@@ -378,3 +378,24 @@ TEST("edit: MIDI file parts become regions: new instrument tracks, or onto the t
     CHECK(onto.size() == 1 && onto[0] == keys);
     CHECK_EQ(p.findTrack(keys)->midiClips.size(), size_t(1));
 }
+
+TEST("edit: MIDI recording modes: merge into the region, replace the span, or a new region") {
+    auto track = [] {
+        Track t;
+        t.id = "t";
+        t.kind = TrackKind::Instrument;
+        t.midiClips.push_back({"old", 0, 4 * 960, {{0, 480, 60, 100}, {960, 480, 62, 100}, {2880, 480, 64, 100}}, std::nullopt, {}});
+        return t;
+    };
+    const MidiClip rec{"", 960, 1920, {{0, 240, 67, 110}}, std::nullopt, {}};  // a take from beat 2 to beat 4
+    Track merge = track();
+    CHECK_EQ(placeRecordedMidi(merge, rec, MidiRecordMode::Merge), std::string("old"));
+    CHECK(merge.midiClips.size() == 1 && merge.midiClips[0].notes.size() == 4);
+    Track replace = track();
+    placeRecordedMidi(replace, rec, MidiRecordMode::Replace);
+    CHECK_EQ(replace.midiClips.size(), size_t(2));
+    CHECK_EQ(replace.midiClips[0].notes.size(), size_t(2));  // beat 2's note (in the span) is gone
+    Track layered = track();
+    placeRecordedMidi(layered, rec, MidiRecordMode::NewRegion);
+    CHECK(layered.midiClips.size() == 2 && layered.midiClips[0].notes.size() == 3);
+}

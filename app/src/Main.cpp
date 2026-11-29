@@ -152,6 +152,31 @@ static int runSmokeTest(const juce::File& dir) {
         if (keys->midiClips.size() == before + 1)
             for (auto& n : keys->midiClips.back().notes) noteOk |= n.pitch == 64 && n.lengthTick > 0;
         expect(res.newClips.size() == 1 && noteOk, "MIDI take committed with the played note");
+        {   // Merge mode: a second take joins that region instead of making another.
+            session.setMidiRecordMode(ynot::MidiRecordMode::Merge);
+            const size_t regions = session.project().findTrack(keysId)->midiClips.size();
+            const auto firstStart = session.project().findTrack(keysId)->midiClips.back().startTick;
+            auto count67 = [&] {
+                int n = 0;
+                for (const auto& c : session.project().findTrack(keysId)->midiClips)
+                    for (const auto& x : c.notes) n += x.pitch == 67;
+                return n;
+            };
+            const int before67 = count67();
+            session.seekToTick(firstStart);
+            std::string err2;
+            const bool started2 = session.startRecording(err2);
+            for (int b = 0; b < 30000 / block; ++b) {
+                if (b == 10) session.keyboardState().noteOn(1, 67, 0.8f);
+                if (b == 60) session.keyboardState().noteOff(1, 67, 0.f);
+                session.processForTesting(ins, 2, outs, 2, block);
+                juce::Thread::sleep(1);
+            }
+            session.stopRecording();
+            const bool merged = session.project().findTrack(keysId)->midiClips.size() == regions;
+            expect(merged && count67() == before67 + 1, "MIDI recording in Merge mode overdubs into the region that's there");
+            session.setMidiRecordMode(ynot::MidiRecordMode::NewRegion);
+        }
     }
 
     {   // Punch + quantize: only the punch range is recorded and replaced, notes land on the grid.

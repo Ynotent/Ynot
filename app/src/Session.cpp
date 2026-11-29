@@ -949,12 +949,13 @@ Session::RecordResult Session::stopRecording() {
                                                              stopFrame, sampleRate_, q)
                                   : ynot::buildMidiClip(project_, midiEvents, recordStart_, stopFrame, sampleRate_, q);
         if (auto clip = built) {
+            // Punch always replaces inside its range (done above); otherwise the chosen mode.
+            const auto mode = punchActive_ || cycleActive_ ? ynot::MidiRecordMode::NewRegion : midiRecordMode_;
             for (auto& t : project_.tracks)
                 if (t.armed && t.kind == ynot::TrackKind::Instrument) {
                     auto c = *clip;
                     c.id = ynot::newId();  // each armed instrument gets its own copy
-                    t.midiClips.push_back(c);
-                    result.newClips.push_back(c.id);
+                    result.newClips.push_back(ynot::placeRecordedMidi(t, c, mode));
                 }
         }
         result.droppedMidiEvents = midiRecorder_.droppedEvents();

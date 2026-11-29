@@ -190,7 +190,7 @@ private:
     juce::TextButton countInButton_{"Count-in"}, monitorButton_{"Monitor"};
     DragValueButton tempoButton_{"120 BPM"};
     // Quick Help: "?" in the toolbar; while on, a panel explains whatever the mouse is over.
-    juce::TextButton helpButton_{"?"}, snapButton_{"Snap: Smart"}, toolsButton_{juce::String(juce::CharPointer_UTF8("Pointer  \xe2\x96\xbe"))};
+    juce::TextButton helpButton_{"?"}, snapButton_{"Snap: Smart"}, toolsButton_{juce::String(juce::CharPointer_UTF8("Tools  \xe2\x96\xbe"))};
     juce::Label quickHelp_;
     juce::Component* lastHelpTarget_ = nullptr;
     void updateQuickHelp();  // click: tempo menu; drag up/down: change the tempo

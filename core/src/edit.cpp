@@ -560,6 +560,35 @@ bool isBusId(const Project& p, const std::string& id) {
 }
 }  // namespace
 
+std::string placeRecordedMidi(Track& t, MidiClip rec, MidiRecordMode mode) {
+    const int64_t in = rec.startTick, out = rec.startTick + rec.lengthTick;
+    if (mode == MidiRecordMode::Replace) {
+        for (auto& c : t.midiClips)
+            c.notes.erase(std::remove_if(c.notes.begin(), c.notes.end(),
+                                         [&](const MidiNote& n) {
+                                             const int64_t at = c.startTick + n.tick;
+                                             return at >= in && at < out;
+                                         }),
+                          c.notes.end());
+    }
+    if (mode == MidiRecordMode::Merge)
+        for (auto& c : t.midiClips)
+            if (c.startTick <= in && in < c.startTick + c.lengthTick && !c.steps) {
+                for (auto n : rec.notes) {
+                    n.tick += rec.startTick - c.startTick;
+                    c.notes.push_back(n);
+                }
+                c.lengthTick = std::max(c.lengthTick, out - c.startTick);
+                std::sort(c.notes.begin(), c.notes.end(), [](const MidiNote& a, const MidiNote& b) { return a.tick < b.tick; });
+                return c.id;
+            }
+    if (rec.id.empty()) rec.id = newId();
+    const auto id = rec.id;
+    t.midiClips.push_back(std::move(rec));
+    std::sort(t.midiClips.begin(), t.midiClips.end(), [](const MidiClip& a, const MidiClip& b) { return a.startTick < b.startTick; });
+    return id;
+}
+
 std::vector<std::string> placeMidiParts(Project& p, const std::vector<MidiPart>& parts, int64_t atTick,
                                         const std::string& ontoTrackId) {
     std::vector<std::string> out;

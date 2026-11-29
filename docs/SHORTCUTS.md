@@ -332,3 +332,11 @@ tape) and Granular (FX: a stuttery tape-chop texture).
 Every effect (on tracks, auxes and the Stereo Out) can run in **Stereo**, **Mono** (mono in and
 out) or **Mono -> Stereo** (mono in, stereo out, e.g. a stereo reverb on a mono vocal): click the
 slot's arrow (or the track menu's effect) > Channels. The slot shows (mono) or (m->s).
+
+## Recording modes
+- Punch: the Punch button (or Shift-drag in the ruler for the range); only the range is recorded,
+  with a pre-roll. Press R while the song plays to punch in right there (quick punch).
+- MIDI onto existing notes (Punch menu): **New region** (default, layered on top), **Merge**
+  (overdub into the region that's there) or **Replace** (old notes in the take's span go).
+  Inside a punch range the old notes are always replaced; with the loop on, every pass merges.
+- Audio: a new take covers what was under it; with the loop on, each pass is a take.

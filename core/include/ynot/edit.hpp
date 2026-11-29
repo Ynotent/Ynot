@@ -66,6 +66,16 @@ bool setSend(Project& p, const std::string& trackId, const std::string& busId, d
 bool removeSend(Project& p, const std::string& trackId, const std::string& busId);
 // Route a track into a bus instead of the master (empty busId = master).
 bool setTrackOutput(Project& p, const std::string& trackId, const std::string& busId);
+// MIDI recording modes (like a pro DAW): how a new take lands on a track that already has notes.
+enum class MidiRecordMode {
+    Merge,      // overdub: the new notes join the region already there (extended if needed)
+    Replace,    // the old notes in the recorded span are removed first, then the take is added
+    NewRegion,  // a new region on top, old notes kept as they are
+};
+// Puts a recorded clip (startTick/lengthTick/notes absolute to the song) on `t` in `mode`.
+// Returns the id of the region holding the new notes.
+std::string placeRecordedMidi(Track& t, MidiClip recorded, MidiRecordMode mode);
+
 // MIDI file import: each named part (a track of the file) becomes a region at `atTick`. One
 // part dropped on an instrument track goes onto that track; otherwise each part gets a new
 // instrument track named after it. Returns the tracks that received regions.

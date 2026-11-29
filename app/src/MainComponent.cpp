@@ -226,7 +226,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
                             "reverse, change tempo, bounce in place. T opens it at the mouse.");
     toolsButton_.onClick = [this] { arrange_.showToolMenu(&toolsButton_); };
     arrange_.onToolChanged = [this] {
-        toolsButton_.setButtonText(juce::String(ArrangeView::toolName(arrange_.tool())) + juce::String(juce::CharPointer_UTF8("  \xe2\x96\xbe")));
+        toolsButton_.setTooltip("Tools and region functions (now: " + juce::String(ArrangeView::toolName(arrange_.tool())) + " tool)");
     };
     addAndMakeVisible(toolsButton_);
     quickHelp_.setColour(juce::Label::backgroundColourId, theme_.surfaceRaised.withAlpha(0.97f));
@@ -1783,6 +1783,15 @@ void MainComponent::addPunchItems(juce::PopupMenu& m) {
         session_.setPunchEnabled(!session_.punchEnabled());
         refresh();
     });
+    m.addSeparator();
+    m.addSectionHeader("MIDI recording onto existing notes");
+    const auto mode = session_.midiRecordMode();
+    m.addItem("Merge (overdub into the region)", true, mode == ynot::MidiRecordMode::Merge,
+              [this] { session_.setMidiRecordMode(ynot::MidiRecordMode::Merge); });
+    m.addItem("Replace (old notes in the take's span go)", true, mode == ynot::MidiRecordMode::Replace,
+              [this] { session_.setMidiRecordMode(ynot::MidiRecordMode::Replace); });
+    m.addItem("New region (layered on top)", true, mode == ynot::MidiRecordMode::NewRegion,
+              [this] { session_.setMidiRecordMode(ynot::MidiRecordMode::NewRegion); });
     m.addSeparator();
     m.addItem("Set punch in at playhead", [this] {
         session_.setPunchRange(session_.positionTick(), std::max(session_.punchOut(), session_.positionTick() + 1));

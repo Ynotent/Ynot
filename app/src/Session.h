@@ -188,6 +188,9 @@ public:
 
     // Loop (cycle): playback repeats the loop; recording records a take per pass (audio) or
     // merges every pass (MIDI). Stored in the project. Takes effect immediately, no rebuild.
+    // How a MIDI take lands on existing notes (Merge = overdub, Replace, New region).
+    void setMidiRecordMode(ynot::MidiRecordMode m) { midiRecordMode_ = m; }
+    ynot::MidiRecordMode midiRecordMode() const { return midiRecordMode_; }
     void setLoopRange(int64_t startTick, int64_t endTick);
     void setLoopEnabled(bool on);
     bool loopEnabled() const { return project_.loop.enabled && project_.loop.valid(); }
@@ -473,6 +476,7 @@ private:
     std::atomic<int64_t> pendingSeek_{kNoSeek};
     int simulatedInputs_ = 0, simulatedOutputs_ = 2;
     std::string auditionTrack_, selectedTrack_;
+    ynot::MidiRecordMode midiRecordMode_ = ynot::MidiRecordMode::NewRegion;  // like a pro DAW: a new region
     static constexpr int kMaxMeteredInputs = 64;
     std::atomic<float> inputPeaks_[kMaxMeteredInputs] = {};
     std::atomic<int> mainOutputPair_{0};
