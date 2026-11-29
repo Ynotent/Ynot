@@ -245,3 +245,12 @@ Reverse, Change Tempo..., Normalize, Fades, Audio Editor, Bounce in Place, and S
 - Change Tempo...: Ynot detects the tempo the audio was recorded at; type the tempo you want.
   Keep the pitch (Monophonic, Polyphonic, Slicing or Rhythmic) or change speed and pitch
   together (Varispeed).
+
+## Mood light
+The **Mood** button (toolbar) turns on colour and light that move with your music; the arrow
+next to it (or View > Mood Light) chooses:
+- Motion: **Follow the beat** (a flash on every beat, strongest on the downbeat, colours change
+  each bar, brighter when the music is louder) or **Steady** (slow drifting colours).
+- Colours: Chill, Warm, Club, Sunset, Ocean, Forest, Neon.
+- Show: **Behind the tracks** (the light glows through the track lanes) or **Full screen** on
+  its own (Space plays/stops, Esc or double-click comes back).

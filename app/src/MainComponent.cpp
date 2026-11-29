@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 
 #include "NewSongPanel.h"
+#include "MoodLight.h"
 #include "ynot/song_templates.hpp"
 
 #include "AiPanel.h"
@@ -302,6 +303,27 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         if (!session_.isRecording()) session_.seekToTick(0);
         arrange_.repaint();
     };
+    // Mood light.
+    mood_ = std::make_unique<MoodController>(session_);
+    moodButton_.setTooltip("Mood light: colour and light that move with your music (the arrow next to it: beat or "
+                           "steady, colours, behind the tracks or full screen)");
+    moodButton_.setColour(juce::TextButton::buttonOnColourId, theme_.accent);
+    moodButton_.onClick = [this] {
+        mood_->settings.on = !mood_->settings.on;
+        mood_->apply();
+        updateMoodButton();
+    };
+    moodMenuButton_.setTooltip("Mood light options");
+    moodMenuButton_.onClick = [this] { mood_->menu().showMenuAsync(juce::PopupMenu::Options().withTargetComponent(moodMenuButton_)); };
+    mood_->onBackgroundFrame = [this](const std::optional<ynot::MoodFrame>& f) { arrange_.setMood(f); };
+    mood_->onSettingsChanged = [this] { updateMoodButton(); };
+    mood_->onTogglePlay = [this] { togglePlay(); };
+    for (auto* b : {&moodButton_, &moodMenuButton_}) {
+        b->setMouseClickGrabsKeyboardFocus(false);
+        addChildComponent(*b);
+    }
+    if (mood_->settings.on) mood_->apply();
+    updateMoodButton();
     rewindButton_.setTooltip("Rewind one bar (,)");
     rewindButton_.onClick = [this] { handleTransport(TransportCommand::Rewind); };
     forwardButton_.setTooltip("Forward one bar (.)");
@@ -421,6 +443,8 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
 }
 
 MainComponent::~MainComponent() {
+    if (mood_) mood_->onBackgroundFrame = nullptr, mood_->onSettingsChanged = nullptr, mood_->onTogglePlay = nullptr;
+    mood_.reset();  // its timer and full-screen view go before the tracks it paints into
 #if JUCE_MAC
     juce::MenuBarModel::setMacMainMenu(nullptr);
 #endif
@@ -505,6 +529,9 @@ void MainComponent::layoutDesktop() {
     place(row2, undoButton_, 64);
     place(row2, redoButton_, 64);
     place(row2, keysButton_, 64, true);
+    place(row2, moodMenuButton_, 26, true);
+    row2.setRight(row2.getRight() + 5);  // the arrow sits right against the Mood button
+    place(row2, moodButton_, 62, true);
     place(row2, liveButton_, 110, true);
     place(row2, aiButton_, 50, true);
     place(row2, samplerButton_, 80, true);
@@ -570,7 +597,8 @@ void MainComponent::resized() {
     counter_.setVisible(false);
     inspector_.setVisible(false);
     startButton_.setVisible(false);
-    for (juce::Component* c : std::initializer_list<juce::Component*>{&rewindButton_, &forwardButton_, &stopButton_, &masterVolume_, &masterLabel_, &cpuLabel_})
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&rewindButton_, &forwardButton_, &stopButton_, &masterVolume_, &masterLabel_, &cpuLabel_,
+                                                                      &moodButton_, &moodMenuButton_})
         c->setVisible(false);
     target_.setVisible(true);
     auto r = getLocalBounds().reduced(12);
@@ -1074,6 +1102,10 @@ void MainComponent::newDemo() {
     session_.newDemo(dir);
 }
 
+void MainComponent::updateMoodButton() {
+    moodButton_.setToggleState(mood_ && mood_->settings.on, juce::dontSendNotification);
+}
+
 void MainComponent::setTempoAtPlayhead(double bpm, bool undoStep) {
     if (!session_.hasProject()) return;
     bpm = std::clamp(bpm, 20.0, 300.0);
@@ -1357,6 +1389,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             break;
         case 5: {  // View
             add("Mixer", "X", true, mixer_.isVisible(), [this] { toggleMixer(); });
+            m.addSubMenu("Mood Light", mood_->menu());
             add("Step Sequencer", "B", true, steps_.isVisible(), [this] { toggleSteps(); });
             add("Piano Roll", "P", true, pianoRoll_.isVisible(), [this] { togglePianoRoll(); });
             add("Event List (selected MIDI region)", "D", arrange_.hasSelection() && arrange_.selectedIsMidi(), false, [this] {

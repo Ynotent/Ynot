@@ -195,6 +195,10 @@ private:
     juce::TextButton quantizeButton_{"Quantize"}, punchButton_{"Punch"}, timeSigButton_{"4/4"}, rateButton_{"48 kHz"}, loopButton_{"Loop"}, mixerButton_{"Mixer"}, exportButton_{"Export"}, stepsButton_{"Steps"}, samplerButton_{"Sampler"}, aiButton_{"AI"}, liveButton_{"Collaborate"}, lowLatButton_{"Low Latency"};
     juce::TextButton addTrackButton_{"+ Track"};
     juce::TextButton undoButton_{"Undo"}, redoButton_{"Redo"}, keysButton_{"Keys"};
+    // Mood light: on/off, and its options (motion, colours, behind the tracks or full screen).
+    juce::TextButton moodButton_{"Mood"}, moodMenuButton_{juce::String(juce::CharPointer_UTF8("\xe2\x96\xbe"))};
+    std::unique_ptr<class MoodController> mood_;
+    void updateMoodButton();
     // File/device actions: toolbar on larger screens, "More" menu on phones.
     juce::TextButton newButton_{"New Demo"}, openButton_{"Open"}, saveButton_{"Save"};
     juce::TextButton audioButton_{"Audio"}, scanButton_{"Scan Plugins"}, moreButton_{"More"};

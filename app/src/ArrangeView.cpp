@@ -1,6 +1,7 @@
 #include "ArrangeView.h"
 
 #include "PluginWindow.h"
+#include "MoodLight.h"
 
 #include "PluginSelector.h"
 
@@ -495,11 +496,12 @@ public:
     void paint(juce::Graphics& g) override {
         auto& th = owner_.theme_;
         g.fillAll(th.background);
+        if (owner_.mood_) paintMood(g, getLocalBounds().toFloat(), *owner_.mood_, 0.95f);  // Mood light behind the tracks
         const auto& p = owner_.session_.project();
         const int beatsPerBar = std::max(1, p.timeSigNumerator);
         for (auto& row : rows()) {
             auto lane = row.lane;
-            g.setColour(th.surface);
+            g.setColour(owner_.mood_ ? th.surface.withAlpha(0.4f) : th.surface);  // let the mood light through
             g.fillRect(lane);
             g.saveState();
             g.reduceClipRegion(lane);
@@ -1863,6 +1865,12 @@ bool ArrangeView::moveSelectionAcrossTracks(int rows) {
     session_.edit([&](ynot::Project& p) { ok = ynot::moveClipsAcross(p, refs, 0, rows); });
     setSelection(refs);
     return ok;
+}
+
+void ArrangeView::setMood(const std::optional<ynot::MoodFrame>& frame) {
+    const bool was = mood_.has_value();
+    mood_ = frame;
+    if (frame || was) lanes_->repaint();
 }
 
 void ArrangeView::focusTrack(const std::string& trackId) {

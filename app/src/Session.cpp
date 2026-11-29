@@ -1571,6 +1571,11 @@ void Session::audioCallback(const float* const* ins, int numIns, float* const* o
         previewPos_ = pos;
         if (pos >= pv->frames()) previewBuf_.compare_exchange_strong(pv, nullptr);
     }
+    {   // The music's level (RMS of what's playing), read by the Mood light without touching meters.
+        float sum = 0;
+        for (int i = 0; i < frames; ++i) sum += l[i] * l[i] + r[i] * r[i];
+        outputRms_.store(frames > 0 ? std::sqrt(sum / static_cast<float>(2 * frames)) : 0.f, std::memory_order_relaxed);
+    }
     for (int c = 0; c < numOuts; ++c)
         if (c != base && c != base + 1) juce::FloatVectorOperations::clear(outs[c], frames);
     inCallback_ = false;

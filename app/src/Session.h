@@ -180,6 +180,7 @@ public:
     void setMasterGain(double gainDb);
     struct Meter { float left = 0, right = 0; };
     Meter takeMeter(const std::string& trackId);  // empty id = master; peak since the last call
+    float outputLevel() const { return outputRms_.load(std::memory_order_relaxed); }  // RMS of the last block
 
     // Loop (cycle): playback repeats the loop; recording records a take per pass (audio) or
     // merges every pass (MIDI). Stored in the project. Takes effect immediately, no rebuild.
@@ -467,6 +468,7 @@ private:
     void saveIoSettings() const;
     bool lowLatency_ = false;
     int bufferBeforeLowLatency_ = 0;
+    std::atomic<float> outputRms_{0.f};
     int stretchJobs_ = 0;
     ynot::StretchMode defaultStretchMode_ = ynot::StretchMode::Poly;
 };

@@ -25,6 +25,7 @@
 #include "ProjectEditors.h"
 #include "PluginWindow.h"
 #include "NewSongPanel.h"
+#include "MoodLight.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
 #include "VideoRenderer.h"
@@ -1569,6 +1570,20 @@ public:
                         av.setSelectedTracks({});
                     }
                 }
+                {  // Mood light: on, behind the tracks, frames follow the song
+                    auto& mc2 = *mc;
+                    (void)mc2;
+                    MoodController moodTest(s);
+                    moodTest.settings.on = true;
+                    moodTest.settings.motion = ynot::MoodMotion::Beat;
+                    std::optional<ynot::MoodFrame> got;
+                    moodTest.onBackgroundFrame = [&](const std::optional<ynot::MoodFrame>& f) { got = f; };
+                    moodTest.apply();
+                    expect(got.has_value() && got->brightness > 0.f, "Mood light on: frames paint behind the tracks");
+                    moodTest.settings.on = false;
+                    moodTest.apply();
+                    expect(!got.has_value(), "Mood light off: the tracks are plain again");
+                }
                 {  // snap follows the time signature
                     av.setSnap(s.project().beatTicks());
                     s.setTimeSignature(6, 8);
@@ -1873,6 +1888,20 @@ public:
                     auto panel = std::make_unique<BuiltinPluginPanel>(*session_, panelTheme, pid);
                     panel->setExpanded(args.contains("--expanded"));
                     aiPanel_ = std::move(panel);
+                }
+                if (which == "mood") {  // the full-screen mood view at a beat (screenshots)
+                    struct MoodShot : juce::Component {
+                        ynot::MoodFrame f;
+                        void paint(juce::Graphics& g) override {
+                            g.fillAll(juce::Colours::black);
+                            paintMood(g, getLocalBounds().toFloat(), f, 1.f);
+                        }
+                    };
+                    auto shot = std::make_unique<MoodShot>();
+                    const auto style = args.contains("--club") ? ynot::MoodStyle::Club : ynot::MoodStyle::Sunset;
+                    shot->f = ynot::moodFrame(style, ynot::MoodMotion::Beat, 12.0, 8.05, 4, 0.6, true);
+                    shot->setSize(1280, 720);
+                    aiPanel_ = std::move(shot);
                 }
                 if (which == "newsong" || which == "newtracks")
                     aiPanel_ = std::make_unique<NewSongPanel>(panelTheme, which == "newsong", [](const NewSongChoice&) {});
