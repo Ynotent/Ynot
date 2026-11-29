@@ -22,4 +22,12 @@ inline juce::File bouncesFolder() {
     return f;
 }
 
+// Where a song's bounces go: its own Bounces folder when it was saved as a song folder
+// (<Name>/<Name>.ynot next to <Name>/Bounces), else Ynot's Bounces folder.
+inline juce::File bouncesFolderFor(const juce::File& songPackage) {
+    const auto own = songPackage.getParentDirectory().getChildFile("Bounces");
+    if (own.isDirectory() && songPackage.getParentDirectory() != ynotFolder()) return own;
+    return bouncesFolder();
+}
+
 }  // namespace ynotapp

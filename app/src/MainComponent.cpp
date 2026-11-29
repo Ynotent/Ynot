@@ -1229,19 +1229,43 @@ bool MainComponent::ensureSong() {
 
 void MainComponent::saveAs() {
     if (!session_.hasProject()) return;
-    chooser_ = std::make_unique<juce::FileChooser>(
-        "Save the song as", session_.packageDir().getParentDirectory().getNonexistentChildFile(
-                                juce::String(session_.project().name) + " copy", ".ynot"),
-        "*.ynot");
+    // Like a pro DAW: a package (one item) or a folder (the song plus its Bounces folder).
+    auto* w = new juce::AlertWindow("Save As", "How should this song be saved?", juce::MessageBoxIconType::NoIcon);
+    w->addComboBox("kind", {"Package: one item, with its recordings inside (opens with a double-click)",
+                            "Folder: a song folder with the song and its own Bounces folder inside"},
+                   "Save as");
+    w->getComboBoxComponent("kind")->setSelectedItemIndex(0);
+    w->addButton("Choose where...", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<MainComponent> safe(this);
+    w->enterModalState(true, juce::ModalCallbackFunction::create([safe, w](int r) {
+        if (r != 1 || !safe) return;
+        const bool folder = w->getComboBoxComponent("kind")->getSelectedItemIndex() == 1;
+        safe->saveAsChoose(folder);
+    }), true);
+}
+
+void MainComponent::saveAsChoose(bool folder) {
+    const auto name = juce::File::createLegalFileName(juce::String(session_.project().name) + " copy");
+    chooser_ = std::make_unique<juce::FileChooser>(folder ? "Save the song folder as" : "Save the song as",
+                                                   ynotFolder().getNonexistentChildFile(name, folder ? "" : ".ynot"),
+                                                   folder ? "*" : "*.ynot");
     chooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-                          [this](const juce::FileChooser& fc) {
+                          [this, folder](const juce::FileChooser& fc) {
                               auto dir = fc.getResult();
                               if (dir == juce::File()) return;
-                              if (dir.getFileExtension() != ".ynot") dir = dir.withFileExtension(".ynot");
+                              if (folder) {
+                                  // <Name>/<Name>.ynot and <Name>/Bounces
+                                  const auto base = dir.withFileExtension("");
+                                  base.createDirectory();
+                                  base.getChildFile("Bounces").createDirectory();
+                                  dir = base.getChildFile(base.getFileName() + ".ynot");
+                              } else if (dir.getFileExtension() != ".ynot") {
+                                  dir = dir.withFileExtension(".ynot");
+                              }
                               const auto err = session_.saveAs(dir);
                               if (err.isNotEmpty())
-                                  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-                                                                         "Save As", err);
+                                  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Save As", err);
                               refresh();
                           });
 }

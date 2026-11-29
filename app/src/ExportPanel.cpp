@@ -152,7 +152,7 @@ void ExportPanel::startExport() {
     const auto name = juce::File::createLegalFileName(juce::String(session_.project().name).isEmpty()
                                                           ? juce::String("Ynot song")
                                                           : juce::String(session_.project().name));
-    const auto start = bouncesFolder().getChildFile(name + (s.loopOnly ? " (loop)" : "") + formatExtension(s.format));
+    const auto start = bouncesFolderFor(session_.packageDir()).getChildFile(name + (s.loopOnly ? " (loop)" : "") + formatExtension(s.format));
     chooser_ = std::make_unique<juce::FileChooser>("Export as " + formatName(s.format), start,
                                                    "*" + formatExtension(s.format));
     auto& session = session_;

@@ -117,6 +117,7 @@ private:
     void newTracksDialog();  // Option+Cmd+N: several tracks at once
     bool ensureSong();  // makes a new song when none is open; false if that failed
     void saveAs();
+    void saveAsChoose(bool folder);  // after the Package / Folder choice
     void openRecent(const juce::File& dir);
     void showAudioSettings();
     void toggleRecording();

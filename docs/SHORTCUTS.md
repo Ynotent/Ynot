@@ -29,10 +29,9 @@ Count-in, Punch, Monitor, Low Latency; master volume and CPU load on wider windo
 |---|---|
 | Cmd+N | New Song: choose Empty Project, Basic, Beat Making, Songwriter, Band Recording or Voice/Podcast, and add any number of audio and software instrument tracks |
 | Option+Cmd+N | New Tracks: several audio or instrument tracks at once, with the instrument you pick, below the selected track |
-| Cmd+N | New song |
 | Cmd+O | Open (a song folder or a .ynotsong file) |
 | Cmd+S | Save |
-| Shift+Cmd+S | Save As |
+| Shift+Cmd+S | Save As: choose Package (one item in Finder, with its recordings inside) or Folder (a song folder holding the song and its own Bounces folder, where its bounces go) |
 | Cmd+B or Cmd+E | Bounce / export |
 | Cmd+I | Import audio |
 | Option+Cmd+A | New audio track |

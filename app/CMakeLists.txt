@@ -62,6 +62,23 @@ juce_add_gui_app(YnotApp
     IPHONE_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     DOCUMENT_EXTENSIONS ynot ynotsong
+    # A .ynot song is a package on the Mac: one item in Finder (like a pro DAW's project), with its
+    # recordings, autosave and video inside.
+    PLIST_TO_MERGE [[<plist><dict>
+      <key>UTExportedTypeDeclarations</key><array><dict>
+        <key>UTTypeIdentifier</key><string>com.ynot.song</string>
+        <key>UTTypeDescription</key><string>Ynot Song</string>
+        <key>UTTypeConformsTo</key><array><string>com.apple.package</string><string>public.composite-content</string></array>
+        <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>ynot</string></array></dict>
+      </dict></array>
+      <key>CFBundleDocumentTypes</key><array>
+        <dict><key>CFBundleTypeName</key><string>Ynot Song</string><key>CFBundleTypeRole</key><string>Editor</string>
+          <key>LSItemContentTypes</key><array><string>com.ynot.song</string></array>
+          <key>LSTypeIsPackage</key><true/><key>LSHandlerRank</key><string>Owner</string></dict>
+        <dict><key>CFBundleTypeName</key><string>Ynot Shared Song</string><key>CFBundleTypeRole</key><string>Editor</string>
+          <key>CFBundleTypeExtensions</key><array><string>ynotsong</string></array></dict>
+      </array>
+    </dict></plist>]]
     # Original Ynot icon (design/icon): JUCE makes the .icns / .ico / iOS sizes from it.
     ICON_BIG "${CMAKE_SOURCE_DIR}/design/icon/ynot-icon-1024.png"
     ICON_SMALL "${CMAKE_SOURCE_DIR}/design/icon/ynot-icon-256.png")
