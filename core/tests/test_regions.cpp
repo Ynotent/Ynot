@@ -156,7 +156,10 @@ TEST("regions: bounce in place renders the track's regions with effects to a new
     CHECK(!bt.empty());
     const Track* b = p.findTrack(bt);
     CHECK(b && b->kind == TrackKind::Audio && b->audioClips.size() == 1);
-    CHECK_EQ(b->order, p.findTrack(keys)->order + 1);
+    {
+        const auto ordered = p.orderedTracks();
+        CHECK(ordered.size() == 2 && ordered[0]->id == keys && ordered[1]->id == bt);
+    }
     CHECK(isRegionMuted(*p.findTrack(keys), "m1"));
     CHECK(!isRegionMuted(*p.findTrack(keys), "m2"));  // outside the range
     // The song sounds the same in that range: the bounce replaces the muted region.

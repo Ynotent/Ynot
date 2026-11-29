@@ -25,9 +25,11 @@ public:
     // Meter scale shared by strips (and tests): -60 dB..+6 dB mapped to 0..1.
     static float meterPosition(float linearPeak);
 
-private:
     class Meter;
     class Strip;
+
+private:
+    friend class ChannelStrip;
     void timerCallback() override;
 
     Session& session_;
@@ -36,6 +38,29 @@ private:
     juce::Component content_;
     std::vector<std::unique_ptr<Strip>> strips_;
     std::unique_ptr<Strip> master_;
+};
+
+// One channel strip on its own, exactly like the mixer's (the Inspector shows two side by side:
+// the selected track and where it goes). trackId "" = Stereo Out.
+class ChannelStrip : public juce::Component, private juce::Timer {
+public:
+    ChannelStrip(Session& session, const Theme& theme);
+    ~ChannelStrip() override;
+    void setTrack(const std::string& trackId);  // also refreshes
+    const std::string& trackId() const { return id_; }
+    bool hasStrip() const { return strip_ != nullptr; }
+    void update();
+    // A send's name was clicked: the Inspector shows that aux in its second strip.
+    std::function<void(const std::string& busId)> onSendClicked;
+    std::function<void()> onOpenAssistant;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+    Session& session_;
+    const Theme& theme_;
+    std::string id_ = "\x01";  // nothing yet
+    std::unique_ptr<MixerView::Strip> strip_;
 };
 
 }  // namespace ynotapp

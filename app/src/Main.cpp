@@ -23,6 +23,8 @@
 #include "LyricsRecognizer.h"
 #include "MovieReader.h"
 #include "ProjectEditors.h"
+#include "PluginWindow.h"
+#include "NewSongPanel.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
 #include "VideoRenderer.h"
@@ -988,6 +990,8 @@ static int runSmokeTest(const juce::File& dir) {
         std::cout << "  info low latency: buffer " << before << " -> " << session.bufferSize() << ", skipped "
                   << session.lowLatencyBypassed() << (err.isEmpty() ? "" : ", error: " + err.toStdString()) << std::endl;
         session.setLowLatency(false);
+        std::cout << "  info after off: low=" << session.lowLatency() << " buffer " << session.bufferSize() << " skipped "
+                  << session.lowLatencyBypassed() << std::endl;
         expect(on && !session.lowLatency() && session.bufferSize() == before && session.lowLatencyBypassed() == 0,
                "Low Latency Mode: smallest buffer and delay-adding effects skipped; turning it off restores both");
         session.undo();
@@ -1543,6 +1547,30 @@ public:
                         av.setSelectedTracks({});
                     }
                 }
+                {  // plugin windows: adding a built-in effect opens its window; knobs change the song
+                    std::string pid;
+                    s.edit([&](ynot::Project& p) {
+                        auto fx = ynot::makeBuiltin(ynot::kBuiltinCompressor, "Ynot Compressor");
+                        pid = fx.id;
+                        ynot::addInsert(p, kid, fx);
+                    });
+                    static Theme t = Theme::load(true);
+                    expect(openPluginWindow(s, t, pid) && openBuiltinPluginWindows() == 1, "a built-in effect opens its window");
+                    expect(openPluginWindow(s, t, pid) && openBuiltinPluginWindows() == 1, "opening it again brings the same window forward");
+                    BuiltinPluginPanel panel(s, t, pid);
+                    panel.setControlForTesting("thresholdDb", -30);
+                    double thr = 0;
+                    for (const auto& fx : keys()->inserts)
+                        if (fx.id == pid) thr = fx.params.getNumber("thresholdDb", 0);
+                    expect(std::abs(thr + 30) < 1e-6, "turning a knob changes the plugin's setting");
+                    s.undo();
+                    for (const auto& fx : keys()->inserts)
+                        if (fx.id == pid) thr = fx.params.getNumber("thresholdDb", 0);
+                    expect(std::abs(thr + 30) > 1e-6, "Cmd+Z undoes the knob move");
+                    panel.setExpanded(true);
+                    expect(panel.getWidth() > 600, "Expand makes the controls bigger");
+                    closeAllPluginWindows();
+                }
                 {  // Bounce in Place
                     const size_t tracksBefore = s.project().tracks.size();
                     s.edit([&](ynot::Project& p) { p.findTrack(kid)->mutedClips.clear(); });  // muted by Ctrl+M above
@@ -1791,6 +1819,24 @@ public:
                         }
                     }
                 }
+                if (which.startsWith("plugin:")) {  // a built-in plugin's window, e.g. plugin:ynot.fx.compressor
+                    const std::string uid = which.fromFirstOccurrenceOf(":", false, false).toStdString();
+                    std::string pid;
+                    session_->edit([&](ynot::Project& p) {
+                        for (const auto* t : p.orderedTracks())
+                            if (t->kind == ynot::TrackKind::Audio || t->kind == ynot::TrackKind::Instrument) {
+                                auto fx = ynot::makeBuiltin(uid, uid);
+                                pid = fx.id;
+                                ynot::addInsert(p, t->id, fx);
+                                break;
+                            }
+                    });
+                    auto panel = std::make_unique<BuiltinPluginPanel>(*session_, panelTheme, pid);
+                    panel->setExpanded(args.contains("--expanded"));
+                    aiPanel_ = std::move(panel);
+                }
+                if (which == "newsong" || which == "newtracks")
+                    aiPanel_ = std::make_unique<NewSongPanel>(panelTheme, which == "newsong", [](const NewSongChoice&) {});
                 if (which == "projectaudio") aiPanel_.reset(ProjectEditors::makeProjectAudio(*session_, panelTheme));
                 if (which == "aivideo-setup") aiVideoPreviewState = 1;
                 if (which == "aivideo-ready") aiVideoPreviewState = 2;

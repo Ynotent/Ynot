@@ -35,6 +35,8 @@ set(YNOT_APP_SOURCES
     src/MainComponent.cpp
     src/ArrangeView.cpp
     src/MixerView.cpp
+    src/PluginWindow.cpp
+    src/NewSongPanel.cpp
     src/StepSequencerView.cpp
     src/TunePanel.cpp
     src/InspectorView.cpp

@@ -99,7 +99,9 @@ private:
     void layoutDesktop();
     void openProject();
     void newDemo();
-    void newSong();
+    void newSong(const std::function<void(ynot::Project&)>& setup = {});  // right away (Basic, unless `setup`)
+    void newSongDialog();    // Cmd+N: the template chooser
+    void newTracksDialog();  // Option+Cmd+N: several tracks at once
     bool ensureSong();  // makes a new song when none is open; false if that failed
     void saveAs();
     void openRecent(const juce::File& dir);
@@ -167,7 +169,7 @@ private:
     juce::TextButton countInButton_{"Count-in"}, monitorButton_{"Monitor"};
     DragValueButton tempoButton_{"120 BPM"};
     // Quick Help: "?" in the toolbar; while on, a panel explains whatever the mouse is over.
-    juce::TextButton helpButton_{"?"}, snapButton_{"Snap: Smart"};
+    juce::TextButton helpButton_{"?"}, snapButton_{"Snap: Smart"}, toolsButton_{juce::String(juce::CharPointer_UTF8("Pointer  \xe2\x96\xbe"))};
     juce::Label quickHelp_;
     juce::Component* lastHelpTarget_ = nullptr;
     void updateQuickHelp();  // click: tempo menu; drag up/down: change the tempo

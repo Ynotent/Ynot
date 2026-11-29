@@ -368,15 +368,15 @@ std::string bounceInPlace(Project& p, const std::string& packageDir, MediaProvid
     const Track* orig = p.findTrack(trackId);
     const std::string name = orig->name + " Bounce";
     const std::string color = orig->color;
-    const int order = orig->order;
+    const double order = orig->order;
+    double next = order + 2.0;  // the order of the track below, if any
+    for (const auto& x : p.tracks)
+        if (x.order > order) next = std::min(next, x.order);
     const std::string outBus = orig->outputBusId;
     const std::string newId = addTrack(p, TrackKind::Audio, name);
     Track* nt = p.findTrack(newId);
     nt->color = color;
-    // Just below the original.
-    for (auto& x : p.tracks)
-        if (x.order > order && x.id != newId) ++x.order;
-    nt->order = order + 1;
+    nt->order = (order + next) / 2.0;  // just below the original
     nt->outputBusId = outBus;
     AudioClip c;
     c.id = ynot::newId();

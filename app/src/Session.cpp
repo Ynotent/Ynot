@@ -58,7 +58,7 @@ void Session::newDemo(const juce::File& dir) {
     rebuild();
 }
 
-void Session::newSong(const juce::File& dir) {
+void Session::newSong(const juce::File& dir, const std::function<void(ynot::Project&)>& setup) {
     shownChords_.clear();
     dir.createDirectory();
     ynot::Project p;
@@ -66,8 +66,12 @@ void Session::newSong(const juce::File& dir) {
     p.name = dir.getFileNameWithoutExtension().toStdString();
     p.tempoBpm = 120;
     p.sampleRateHint = sampleRate_;
-    ynot::addTrack(p, ynot::TrackKind::Audio, "Audio 1");
-    ynot::addTrack(p, ynot::TrackKind::Instrument, "Instrument 1");
+    if (setup) {
+        setup(p);
+    } else {
+        ynot::addTrack(p, ynot::TrackKind::Audio, "Audio 1");
+        ynot::addTrack(p, ynot::TrackKind::Instrument, "Instrument 1");
+    }
     project_ = std::move(p);
     history_.clear();
     dir_ = dir;

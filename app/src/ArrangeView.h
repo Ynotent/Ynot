@@ -43,6 +43,9 @@ public:
     // Time stretch (ratio relative to the clip's original length); errors are shown in a dialog.
     void stretchClip(const std::string& trackId, const std::string& clipId, double ratio, ynot::StretchMode mode);
     int64_t clipStartTick(const std::string& trackId, const std::string& clipId) const;
+    // Change Tempo: the clip's own tempo (detected, editable) -> the tempo you want; the audio is
+    // time-stretched to it (pitch kept, or Varispeed like tape).
+    void changeTempoDialog(const std::string& trackId, const std::string& clipId);
     void matchTempoDialog(const std::string& trackId, const std::string& clipId, ynot::StretchMode mode);
     void customStretchDialog(const std::string& trackId, const std::string& clipId, ynot::StretchMode mode,
                              double currentRatio);
@@ -122,6 +125,8 @@ public:
     void setTool(Tool t);
     void showToolMenu(juce::Component* target = nullptr);
     std::function<void()> onToolChanged;
+    // Every tool and region function in one menu (the toolbar's Tools button).
+    juce::PopupMenu toolsAndFunctionsMenu();
     // Automation (A): each track's lane shows one parameter's curve over its regions.
     // Click to add a point, drag to move, Option/Alt-click to delete, right-click to choose
     // the parameter (Volume, Pan, or a plugin's).

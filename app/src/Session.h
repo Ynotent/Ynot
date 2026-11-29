@@ -48,7 +48,8 @@ public:
 
     // Project lifecycle.
     void newDemo(const juce::File& packageDir);
-    void newSong(const juce::File& packageDir);  // empty song: one audio and one instrument track
+    // New song: one audio and one instrument track, or what `setup` adds (a template).
+    void newSong(const juce::File& packageDir, const std::function<void(ynot::Project&)>& setup = {});
     void open(const juce::File& packageDir);
     void save();
     // Copies the whole project (with its recordings) to a new folder and continues there.

@@ -19,6 +19,8 @@ Help > Keyboard Shortcuts.
 ## Song
 | Keys | Does |
 |---|---|
+| Cmd+N | New Song: choose Empty Project, Basic, Beat Making, Songwriter, Band Recording or Voice/Podcast, and add any number of audio and software instrument tracks |
+| Option+Cmd+N | New Tracks: several audio or instrument tracks at once, with the instrument you pick, below the selected track |
 | Cmd+N | New song |
 | Cmd+O | Open (a song folder or a .ynotsong file) |
 | Cmd+S | Save |
@@ -203,3 +205,27 @@ delay are skipped; exports still use everything), Freeze.
 | Double-click an empty instrument lane | New MIDI region |
 | Right-click (long-press on touch) | Menu: takes, stretch, AI tools, send to sampler... |
 | Right-click a mixer fader or knob | MIDI Learn (control it from a hardware knob) |
+
+## Inspector (left of the tracks)
+The selected track's channel strip, with the strip it feeds next to it, like a pro DAW:
+Input (audio tracks: the interface input; auxes: what feeds them), Audio FX slots (click or
+double-click a plugin to open its window; adding one opens it straight away), Sends (drag the
+knob for the level; click the name to show that aux in the second strip and for options),
+Output, pan, fader and meter. The second strip shows the clicked send's aux, else the track's
+group bus, else Stereo Out.
+
+## Plugin windows
+Ynot's own effects and instruments open a window of knobs. Drag up/down (Shift for fine),
+double-click a knob for its default. Bypass, Reset, and Expand (bigger knobs); the window can
+also be resized. Every move can be undone.
+
+## Tools button (toolbar)
+Every editing tool (Pointer, Pencil, Eraser, Scissors, Glue, Mute, Fade) plus the region
+functions in one dropdown: split, join, repeat, mute, quantize, nudge, move between tracks,
+Reverse, Change Tempo..., Normalize, Fades, Audio Editor, Bounce in Place, and Select.
+
+## Audio regions (right-click)
+- Reverse: plays the region backwards.
+- Change Tempo...: Ynot detects the tempo the audio was recorded at; type the tempo you want.
+  Keep the pitch (Monophonic, Polyphonic, Slicing or Rhythmic) or change speed and pitch
+  together (Varispeed).

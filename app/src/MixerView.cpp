@@ -1,5 +1,7 @@
 #include "MixerView.h"
 
+#include "PluginWindow.h"
+
 #include "PluginSelector.h"
 #include "RoutingMenu.h"
 
@@ -153,6 +155,9 @@ public:
         } else if (onOpen) {
             onOpen();
         }
+    }
+    void mouseDoubleClick(const juce::MouseEvent& e) override {  // double-click: open the plugin window
+        if (!empty && !e.mods.isPopupMenu() && e.x <= getWidth() - 16 && onOpen) onOpen();
     }
 
 private:
@@ -374,6 +379,35 @@ public:
             route_.setMouseClickGrabsKeyboardFocus(false);
             addAndMakeVisible(route_);
         }
+        // Input slot (top of the strip): the interface input on audio tracks; on an aux, what
+        // feeds it (the tracks sending to it or routed into it).
+        input_.setMouseClickGrabsKeyboardFocus(false);
+        input_.onClick = [this] {
+            const auto* t = session_.project().findTrack(id_);
+            if (!t) return;
+            juce::PopupMenu m;
+            if (t->kind == ynot::TrackKind::Audio) {
+                m.addSectionHeader("Input");
+                const auto current = session_.inputFor(id_);
+                for (const auto& c : session_.inputChoices())
+                    m.addItem(c.label, !session_.isRecording(), c.channels == current,
+                              [this, ch = c.channels] { session_.setInput(id_, ch); update(); });
+            } else if (t->kind == ynot::TrackKind::Bus) {
+                m.addSectionHeader("Fed by");
+                bool any = false;
+                for (const auto* x : session_.project().orderedTracks()) {
+                    bool feeds = x->outputBusId == id_;
+                    for (const auto& snd : x->sends) feeds = feeds || snd.busId == id_;
+                    if (feeds) {
+                        m.addItem(x->name, false, false, [] {});
+                        any = true;
+                    }
+                }
+                if (!any) m.addItem("Nothing yet: add a send on a track", false, false, [] {});
+            }
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(input_));
+        };
+        if (!id_.empty()) addAndMakeVisible(input_);
         fader_.onRightClick = [this] {
             showLearnMenu(id_.empty() ? MidiTarget::MasterVolume : MidiTarget::TrackVolume, fader_);
         };
@@ -477,12 +511,13 @@ public:
             if (!safe) return;
             if (instrument) {
                 safe->session_.edit([&](ynot::Project& p) { ynot::setInstrument(p, safe->id_, pl); });
-                return;
+            } else {
+                safe->editChain([&](auto& fx) {
+                    if (replaceIndex >= 0 && replaceIndex < static_cast<int>(fx.size())) fx[static_cast<size_t>(replaceIndex)] = pl;
+                    else fx.push_back(pl);
+                });
             }
-            safe->editChain([&](auto& fx) {
-                if (replaceIndex >= 0 && replaceIndex < static_cast<int>(fx.size())) fx[static_cast<size_t>(replaceIndex)] = pl;
-                else fx.push_back(pl);
-            });
+            openPluginWindowSoon(safe->session_, safe->theme_, pl.id);  // like a pro DAW: the new plugin's window opens
         });
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&where));
     }
@@ -515,7 +550,7 @@ public:
             slot->onAdd = [safe, raw, inst] { if (safe) safe->showSelector(*raw, inst, -1); };
             slot->onOpen = [safe, raw, pid, inst, idx] {
                 if (!safe) return;
-                if (!safe->session_.pluginHost().openEditor(pid)) safe->slotMenu(*raw, pid, inst, idx);
+                if (!openPluginWindow(safe->session_, safe->theme_, pid)) safe->slotMenu(*raw, pid, inst, idx);
             };
             slot->onBypass = [safe, pid] {
                 if (!safe) return;
@@ -563,7 +598,11 @@ public:
                 if (safe) safe->session_.edit([&](ynot::Project& p) { ynot::setSend(p, safe->id_, busId, db, pre); }, false);
             };
             auto* raw = slot.get();
-            slot->onMenu = [safe, raw, busId] { if (safe) safe->sendMenu(*raw, busId); };
+            slot->onMenu = [safe, raw, busId] {
+                if (!safe) return;
+                if (safe->onSendClicked) safe->onSendClicked(busId);
+                safe->sendMenu(*raw, busId);
+            };
             addAndMakeVisible(*slot);
             sendSlots_.push_back(std::move(slot));
         }
@@ -637,7 +676,7 @@ public:
         bool bypassed = false;
         for (const auto& x : c)
             if (x.pluginId == pid) bypassed = x.bypassed;
-        m.addItem("Open", [safe, pid] { if (safe) safe->session_.pluginHost().openEditor(pid); });
+        m.addItem("Open (or double-click)", [safe, pid] { if (safe) openPluginWindow(safe->session_, safe->theme_, pid); });
         m.addItem("Bypass", true, bypassed, [safe, pid] {
             if (!safe) return;
             safe->session_.edit([&](ynot::Project& p) {
@@ -679,7 +718,7 @@ public:
         rebuildSlots();
         updating_ = true;
         if (id_.empty()) {
-            name_.setText("Master", juce::dontSendNotification);
+            name_.setText("Stereo Out", juce::dontSendNotification);
             const auto n = static_cast<int>(session_.project().masterInserts.size());
             route_.setButtonText(n ? "FX (" + juce::String(n) + ")" : juce::String("FX"));
             color_ = theme_.text;
@@ -699,6 +738,14 @@ public:
             autoLabel_ = gainAuto ? "AUTO" : "";
             mute_.setToggleState(t->mute, juce::dontSendNotification);
             solo_.setToggleState(t->solo, juce::dontSendNotification);
+            input_.setVisible(t->kind != ynot::TrackKind::Instrument);  // instruments: the instrument slot is the input
+            if (t->kind == ynot::TrackKind::Audio) {
+                input_.setButtonText(juce::String(session_.inputLabel(id_)));
+                input_.setTooltip("Input: which audio interface input this track records");
+            } else {
+                input_.setButtonText("Aux in");
+                input_.setTooltip("This aux is fed by sends and tracks routed to it (click to see which)");
+            }
             if (t->kind == ynot::TrackKind::Bus) route_.setButtonText("Stereo Out");
             else route_.setButtonText(t->outputBusId.empty() ? juce::String("Stereo Out") : outputName(session_, *t));
         }
@@ -718,6 +765,14 @@ public:
         g.fillRoundedRectangle(r, 6.f);
         g.setColour(color_);
         g.fillRoundedRectangle(r.removeFromTop(4.f), 2.f);
+        g.setFont(juce::FontOptions(theme_.bodySize - 4.f, juce::Font::bold));
+        g.setColour(theme_.textMuted);
+        if (!fxHeading_.isEmpty()) {
+            const auto* t = id_.empty() ? nullptr : session_.project().findTrack(id_);
+            g.drawText(t && t->kind == ynot::TrackKind::Instrument ? "INSTRUMENT / FX" : "AUDIO FX", fxHeading_.toFloat(),
+                       juce::Justification::centredLeft);
+        }
+        if (!sendHeading_.isEmpty()) g.drawText("SENDS", sendHeading_.toFloat(), juce::Justification::centredLeft);
         if (autoLabel_.isNotEmpty()) {
             g.setColour(theme_.accent);
             g.setFont(juce::FontOptions(theme_.bodySize - 3.f, juce::Font::bold));
@@ -731,10 +786,15 @@ public:
         auto r = getLocalBounds().reduced(6);
         r.removeFromTop(4);
         name_.setBounds(r.removeFromTop(20));
+        if (input_.isVisible()) {
+            input_.setBounds(r.removeFromTop(18).reduced(1, 0));
+            r.removeFromTop(2);
+        }
+        fxHeading_ = r.removeFromTop(12);
         // Plugin slots: as many as fit while leaving the fader usable; the rest are reached
         // from the track menu.
         const int slotH = 18;
-        int room = std::max(2, (getHeight() - 250) / slotH);  // keeps ~80 px of fader travel
+        int room = std::max(2, (getHeight() - 250 - 44) / slotH);  // keeps ~80 px of fader travel
         // Sends get up to half the room when there are any (each list always shows its "+").
         const int sendRoom = sendSlots_.empty() ? 0 : std::clamp(static_cast<int>(sendSlots_.size()), 1, std::max(1, room / 2));
         room = std::max(1, room - sendRoom);
@@ -747,8 +807,10 @@ public:
             }
         };
         layoutList(slots_, std::min(static_cast<int>(slots_.size()), room));
+        sendHeading_ = {};
         if (!sendSlots_.empty()) {
             r.removeFromTop(2);
+            sendHeading_ = r.removeFromTop(12);
             layoutList(sendSlots_, sendRoom);
         }
         r.removeFromTop(4);
@@ -781,6 +843,7 @@ private:
 
 public:
     std::function<void()> onOpenAssistant;
+    std::function<void(const std::string& busId)> onSendClicked;
 
 private:
     Session& session_;
@@ -788,7 +851,8 @@ private:
     std::string id_;
     juce::Label name_, panText_;
     LearnableSlider fader_, pan_;
-    juce::TextButton mute_{"M"}, solo_{"S"}, route_;
+    juce::TextButton mute_{"M"}, solo_{"S"}, route_, input_;
+    juce::Rectangle<int> fxHeading_, sendHeading_;
     Meter meter_;
     juce::Colour color_;
     juce::String autoLabel_;
@@ -851,6 +915,38 @@ void MixerView::resized() {
     content_.setSize(static_cast<int>(strips_.size()) * kStripWidth, h);
     for (size_t i = 0; i < strips_.size(); ++i)
         strips_[i]->setBounds(static_cast<int>(i) * kStripWidth, 0, kStripWidth, h);
+}
+
+// ------------------------------------------------------------------ standalone strip
+
+ChannelStrip::ChannelStrip(Session& session, const Theme& theme) : session_(session), theme_(theme) { startTimerHz(30); }
+ChannelStrip::~ChannelStrip() { stopTimer(); }
+
+void ChannelStrip::setTrack(const std::string& trackId) {
+    if (trackId != id_ || !strip_) {
+        id_ = trackId;
+        strip_.reset();
+        if (session_.hasProject() && (id_.empty() || session_.project().findTrack(id_))) {
+            strip_ = std::make_unique<MixerView::Strip>(session_, theme_, id_);
+            strip_->onOpenAssistant = [this] { if (onOpenAssistant) onOpenAssistant(); };
+            strip_->onSendClicked = [this](const std::string& bus) { if (onSendClicked) onSendClicked(bus); };
+            addAndMakeVisible(*strip_);
+            resized();
+        }
+    }
+    update();
+}
+
+void ChannelStrip::update() {
+    if (strip_) strip_->update();
+}
+
+void ChannelStrip::resized() {
+    if (strip_) strip_->setBounds(getLocalBounds());
+}
+
+void ChannelStrip::timerCallback() {
+    if (strip_ && isShowing()) strip_->pollMeter();
 }
 
 }  // namespace ynotapp

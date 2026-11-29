@@ -1,5 +1,7 @@
 #include "ArrangeView.h"
 
+#include "PluginWindow.h"
+
 #include "PluginSelector.h"
 
 #include <cmath>
@@ -1257,6 +1259,11 @@ private:
                                  juce::String(static_cast<int>(a->takeOffsets.size())) + ")",
                              takes);
             }
+            m.addItem("Reverse", [this, c] {
+                owner_.selectOnly({c.trackId, c.clipId});
+                owner_.reverseSelection();
+            });
+            m.addItem("Change Tempo...", [this, c] { owner_.changeTempoDialog(c.trackId, c.clipId); });
             m.addSubMenu("Time stretch", stretchMenu(c, *a));
             m.addSeparator();
             m.addSectionHeader("Ynot AI");
@@ -1541,8 +1548,7 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
                 TunePanel::show(session_, theme_, tid, pid);
             });
         else
-            sub.addItem(builtin ? "Open window (built-ins have no window yet)" : "Open window", !builtin, false,
-                        [&host, id = pl.id] { host.openEditor(id); });
+            sub.addItem("Open window (or double-click its slot)", [this, id = pl.id] { openPluginWindow(session_, theme_, id); });
         sub.addItem("Bypass", true, pl.bypassed, [&session, tid = track.id, pid = pl.id, b = pl.bypassed] {
             session.edit([&](ynot::Project& p) { ynot::setPluginBypassed(p, tid, pid, !b); });
         });
@@ -1575,6 +1581,7 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
         auto choose = pluginSelectorMenu(host, io, [this, &session, tid = track.id](const ynot::PluginInstance& pl) {
             session.edit([&](ynot::Project& p) { ynot::setInstrument(p, tid, pl); });
             if (pl.uid == ynot::kBuiltinSampler && onOpenSampler) onOpenSampler(tid);
+            else openPluginWindowSoon(session_, theme_, pl.id);
         });
         m.addSubMenu(track.instrument ? "Change instrument" : "Choose instrument", choose);
         m.addSeparator();
@@ -1591,7 +1598,7 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
         });
     auto addFx = pluginSelectorMenu(host, {}, [this, &session, tid = track.id](const ynot::PluginInstance& pl) {
         session.edit([&](ynot::Project& p) { ynot::addInsert(p, tid, pl); });
-        if (pl.uid == ynot::kBuiltinTune) TunePanel::show(session_, theme_, tid, pl.id);
+        openPluginWindowSoon(session_, theme_, pl.id);  // Tune opens its own panel
     });
     m.addSubMenu("Add effect", addFx);
     if (track.kind != ynot::TrackKind::Bus) addRoutingItems(m, session, track);
@@ -1749,6 +1756,55 @@ std::string ArrangeView::focusedTrackId() const {
 int64_t ArrangeView::clipStartTick(const std::string& trackId, const std::string& clipId) const {
     auto span = ynot::findClip(session_.project(), trackId, clipId);
     return span ? span->startTick : 0;
+}
+
+void ArrangeView::changeTempoDialog(const std::string& trackId, const std::string& clipId) {
+    const ynot::AudioClip* a = nullptr;
+    if (const auto* t = session_.project().findTrack(trackId))
+        for (const auto& c : t->audioClips)
+            if (c.id == clipId) a = &c;
+    if (!a) return;
+    // The original recording's tempo: detected from the unstretched audio.
+    double detected = 0;
+    const std::string src = a->stretchSourceMediaId.empty() ? a->mediaId : a->stretchSourceMediaId;
+    if (const auto* audio = session_.mediaAudio(src)) detected = ynot::detectTempo(*audio).bpm;
+    const double ratio = ynot::clipStretchRatio(*a);
+    const double songBpm = session_.project().tempoAt(a->startTick);
+    const double current = detected > 0 ? detected / ratio : 0;
+    auto* w = new juce::AlertWindow(
+        "Change Tempo",
+        detected > 0 ? "This audio was recorded at about " + juce::String(detected, 1) + " BPM" +
+                           (std::abs(ratio - 1) > 1e-3 ? " (now playing at " + juce::String(current, 1) + ")" : juce::String()) +
+                           ". Correct it if you know better, then choose the new tempo."
+                     : juce::String("Enter the tempo this audio was recorded at, and the tempo you want."),
+        juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor("from", detected > 0 ? juce::String(detected, 1) : juce::String(), "Original BPM");
+    w->addTextEditor("to", juce::String(songBpm, 1), "New BPM (the song is " + juce::String(songBpm, 1) + ")");
+    w->addComboBox("mode", {"Keep pitch: vocals and solo instruments (Monophonic)", "Keep pitch: chords and full mixes (Polyphonic)",
+                            "Keep pitch: drums (Slicing)", "Keep pitch: rhythm loops (Rhythmic)",
+                            "Speed and pitch together, like tape (Varispeed)"},
+                   "How");
+    const auto mode = ynot::clipStretchMode(*a).value_or(session_.defaultStretchMode());
+    const int modeIndex = mode == ynot::StretchMode::Mono ? 0 : mode == ynot::StretchMode::Poly ? 1
+                        : mode == ynot::StretchMode::Slicing ? 2 : mode == ynot::StretchMode::Rhythmic ? 3 : 4;
+    w->getComboBoxComponent("mode")->setSelectedItemIndex(modeIndex);
+    w->addButton("Change", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<ArrangeView> safe(this);
+    w->enterModalState(true, juce::ModalCallbackFunction::create([safe, w, trackId, clipId](int result) {
+        if (result != 1 || !safe) return;
+        const double from = w->getTextEditorContents("from").retainCharacters("0123456789.").getDoubleValue();
+        const double to = w->getTextEditorContents("to").retainCharacters("0123456789.").getDoubleValue();
+        if (from < 20 || from > 400 || to < 20 || to > 400) {
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Change Tempo",
+                                                   "Enter tempos between 20 and 400 BPM.");
+            return;
+        }
+        static const ynot::StretchMode modes[] = {ynot::StretchMode::Mono, ynot::StretchMode::Poly, ynot::StretchMode::Slicing,
+                                                  ynot::StretchMode::Rhythmic, ynot::StretchMode::Varispeed};
+        const int idx = std::clamp(w->getComboBoxComponent("mode")->getSelectedItemIndex(), 0, 4);
+        safe->stretchClip(trackId, clipId, from / to, modes[idx]);  // faster tempo = shorter
+    }), true);
 }
 
 void ArrangeView::matchTempoDialog(const std::string& trackId, const std::string& clipId, ynot::StretchMode mode) {
@@ -1999,9 +2055,10 @@ void ArrangeView::setTool(Tool t) {
     repaint();
 }
 
-void ArrangeView::showToolMenu(juce::Component* target) {
+juce::PopupMenu ArrangeView::toolsAndFunctionsMenu() {
     juce::PopupMenu m;
-    m.addSectionHeader("Tool");
+    juce::Component::SafePointer<ArrangeView> safe(this);
+    m.addSectionHeader("Tool (T, or 1-7)");
     const std::pair<Tool, const char*> tools[] = {
         {Tool::Pointer, "Pointer: select, move, trim"},
         {Tool::Pencil, "Pencil: click empty space for a new region"},
@@ -2018,15 +2075,65 @@ void ArrangeView::showToolMenu(juce::Component* target) {
         item.setTicked(tool_ == t);
         item.shortcutKeyDescription = juce::String::charToString(keys[i++]);
         const Tool tt = t;
-        item.setAction([safe = juce::Component::SafePointer<ArrangeView>(this), tt] {
-            if (safe) safe->setTool(tt);
-        });
+        item.setAction([safe, tt] { if (safe) safe->setTool(tt); });
         m.addItem(std::move(item));
     }
+    // Region functions: act on the selected regions.
+    const bool sel = !selection_.empty();
+    bool oneAudio = false;
+    if (selection_.size() == 1)
+        if (const auto* t = session_.project().findTrack(selection_[0].trackId))
+            for (const auto& c : t->audioClips) oneAudio = oneAudio || c.id == selection_[0].clipId;
+#if JUCE_MAC
+    const juce::String cmd = "Cmd+", bip = "Ctrl+Cmd+B";
+#else
+    const juce::String cmd = "Ctrl+", bip = "Ctrl+Alt+B";
+#endif
+    auto fn = [&](juce::PopupMenu& menu, const juce::String& label, const juce::String& key, bool enabled, std::function<void(ArrangeView&)> f) {
+        juce::PopupMenu::Item item(label);
+        item.isEnabled = enabled;
+        item.shortcutKeyDescription = key;
+        item.setAction([safe, f] { if (safe) f(*safe); });
+        menu.addItem(std::move(item));
+    };
+    m.addSeparator();
+    m.addSectionHeader("Edit regions" + juce::String(sel ? " (" + juce::String(static_cast<int>(selection_.size())) + " selected)" : ""));
+    fn(m, "Split at Playhead", cmd + "T", sel, [](ArrangeView& a) { a.splitSelectedAtPlayhead(); });
+    fn(m, "Join", cmd + "J", selection_.size() >= 2, [](ArrangeView& a) { a.joinSelection(); });
+    fn(m, "Repeat", cmd + "R", sel, [](ArrangeView& a) { a.duplicateSelection(); });
+    fn(m, "Mute / Unmute", "Ctrl+M", sel, [](ArrangeView& a) { a.toggleRegionMute(); });
+    fn(m, "Quantize (1/16)", "Q", sel, [](ArrangeView& a) { a.quantizeSelection(); });
+    fn(m, "Nudge Left", "Option+Left", sel, [](ArrangeView& a) { a.nudgeSelection(-1); });
+    fn(m, "Nudge Right", "Option+Right", sel, [](ArrangeView& a) { a.nudgeSelection(1); });
+    fn(m, "Move to Track Above", "Option+Up", sel, [](ArrangeView& a) { a.moveSelectionAcrossTracks(-1); });
+    fn(m, "Move to Track Below", "Option+Down", sel, [](ArrangeView& a) { a.moveSelectionAcrossTracks(1); });
+    m.addSeparator();
+    m.addSectionHeader("Audio");
+    fn(m, "Reverse", {}, sel, [](ArrangeView& a) { a.reverseSelection(); });
+    fn(m, "Change Tempo...", {}, oneAudio, [](ArrangeView& a) { a.changeTempoDialog(a.selection_[0].trackId, a.selection_[0].clipId); });
+    fn(m, "Normalize", {}, sel, [](ArrangeView& a) { a.normalizeSelection(); });
+    fn(m, "Fades...", {}, sel, [](ArrangeView& a) { a.fadeDialog(); });
+    fn(m, "Open in Audio Editor", "E", oneAudio, [](ArrangeView& a) {
+        if (a.onOpenAudioEditor) a.onOpenAudioEditor(a.selection_[0].trackId, a.selection_[0].clipId);
+    });
+    m.addSeparator();
+    fn(m, "Bounce in Place", bip, true, [](ArrangeView& a) { a.bounceInPlace(); });
+    juce::PopupMenu select;
+    fn(select, "All", cmd + "A", true, [](ArrangeView& a) { a.selectAll(); });
+    fn(select, "All Following", "Shift+F", true, [](ArrangeView& a) { a.selectAllFollowing(); });
+    fn(select, "Inside Cycle", "Shift+I", true, [](ArrangeView& a) { a.selectInsideCycle(); });
+    fn(select, "Equal Regions", "Shift+E", sel, [](ArrangeView& a) { a.selectEqualRegions(); });
+    fn(select, "Muted Regions", "Shift+M", true, [](ArrangeView& a) { a.selectMutedRegions(); });
+    fn(select, "Invert", "Shift+T", true, [](ArrangeView& a) { a.invertSelectionCmd(); });
+    m.addSubMenu("Select", select);
+    return m;
+}
+
+void ArrangeView::showToolMenu(juce::Component* target) {
     auto opts = juce::PopupMenu::Options();
     if (target) opts = opts.withTargetComponent(target);
     else opts = opts.withMousePosition();
-    m.showMenuAsync(opts);
+    toolsAndFunctionsMenu().showMenuAsync(opts);
 }
 
 bool ArrangeView::joinSelection() {

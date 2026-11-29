@@ -1,5 +1,8 @@
 #include "MainComponent.h"
 
+#include "NewSongPanel.h"
+#include "ynot/song_templates.hpp"
+
 #include "AiPanel.h"
 #include "CreatorPanels.h"
 #include "SunoFolder.h"
@@ -101,6 +104,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     exportButton_.onClick = [this] { ExportPanel::show(session_, theme_); };
     addChildComponent(mixer_);
     mixer_.onOpenAssistant = [this] { MixAssistantPanel::show(session_, theme_); };
+    inspector_.onOpenAssistant = [this] { MixAssistantPanel::show(session_, theme_); };
     mixerButton_.setTooltip("Show the mixer (X)");
     mixerButton_.onClick = [this] { toggleMixer(); };
     addTrackButton_.onClick = [this] {
@@ -165,6 +169,14 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(snapButton_));
     };
     addAndMakeVisible(snapButton_);
+    // Tools: every editing tool and region function in one dropdown (also T in the tracks).
+    toolsButton_.setTooltip("Tools and region functions: Pointer, Pencil, Scissors, Glue, Fade... plus split, join, "
+                            "reverse, change tempo, bounce in place. T opens it at the mouse.");
+    toolsButton_.onClick = [this] { arrange_.showToolMenu(&toolsButton_); };
+    arrange_.onToolChanged = [this] {
+        toolsButton_.setButtonText(juce::String(ArrangeView::toolName(arrange_.tool())) + juce::String(juce::CharPointer_UTF8("  \xe2\x96\xbe")));
+    };
+    addAndMakeVisible(toolsButton_);
     quickHelp_.setColour(juce::Label::backgroundColourId, theme_.surfaceRaised.withAlpha(0.97f));
     quickHelp_.setColour(juce::Label::outlineColourId, theme_.accent);
     quickHelp_.setColour(juce::Label::textColourId, theme_.text);
@@ -381,6 +393,7 @@ void MainComponent::layoutDesktop() {
     auto row2 = r.removeFromTop(30);
     place(row2, addTrackButton_, 90);
     place(row2, tempoButton_, 96);
+    place(row2, toolsButton_, 104);
     place(row2, snapButton_, 110);
     place(row2, timeSigButton_, 60);
     place(row2, rateButton_, 82);
@@ -579,7 +592,8 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     if (key == juce::KeyPress('s', cmd, 0)) return session_.save(), true;
     if (key == juce::KeyPress('e', cmd, 0)) return ExportPanel::show(session_, theme_), true;
     if (key == juce::KeyPress('s', cmd | juce::ModifierKeys::shiftModifier, 0)) return saveAs(), true;
-    if (key == juce::KeyPress('n', cmd, 0)) return newSong(), true;
+    if (key == juce::KeyPress('n', cmd, 0)) return newSongDialog(), true;
+    if (key == juce::KeyPress('n', cmd | juce::ModifierKeys::altModifier, 0)) return newTracksDialog(), true;
     if (key == juce::KeyPress('o', cmd, 0)) return openProject(), true;
     if (key == juce::KeyPress('i', cmd, 0)) return importAudio({}), true;
     if (key.getTextCharacter() == '?') return helpButton_.triggerClick(), true;  // Quick Help
@@ -947,7 +961,35 @@ void MainComponent::newDemo() {
     session_.newDemo(dir);
 }
 
-void MainComponent::newSong() {
+void MainComponent::newSongDialog() {
+    juce::Component::SafePointer<MainComponent> safe(this);
+    NewSongPanel::show(theme_, true, [safe](const NewSongChoice& c) {
+        if (!safe) return;
+        safe->newSong([c](ynot::Project& p) {
+            ynot::applySongTemplate(p, c.templateId);
+            if (c.tempoBpm > 0) p.tempoBpm = c.tempoBpm;
+            ynot::addNewTracks(p, ynot::TrackKind::Audio, c.audioTracks);
+            ynot::addNewTracks(p, ynot::TrackKind::Instrument, c.instrumentTracks, c.instrumentUid);
+        });
+    });
+}
+
+void MainComponent::newTracksDialog() {
+    if (!ensureSong()) return;
+    juce::Component::SafePointer<MainComponent> safe(this);
+    NewSongPanel::show(theme_, false, [safe](const NewSongChoice& c) {
+        if (!safe || !safe->session_.hasProject()) return;
+        const auto after = safe->arrange_.focusedTrackId();
+        safe->session_.edit([&](ynot::Project& p) {
+            auto ids = ynot::addNewTracks(p, ynot::TrackKind::Audio, c.audioTracks, {}, after);
+            const auto below = ids.empty() ? after : ids.back();
+            ynot::addNewTracks(p, ynot::TrackKind::Instrument, c.instrumentTracks, c.instrumentUid, below);
+        });
+        safe->refresh();
+    });
+}
+
+void MainComponent::newSong(const std::function<void(ynot::Project&)>& setup) {
     // Documents/Ynot, or (if macOS doesn't allow access to Documents) Ynot's own folder.
     const juce::File places[] = {juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Ynot"),
                                  juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
@@ -957,7 +999,7 @@ void MainComponent::newSong() {
         try {
             place.createDirectory();
             const auto dir = place.getNonexistentChildFile("Untitled", ".ynot");
-            session_.newSong(dir);
+            session_.newSong(dir, setup);
             if (session_.hasProject() && dir.getChildFile("project.json").existsAsFile()) {
                 if (place != places[0])
                     juce::AlertWindow::showMessageBoxAsync(
@@ -1030,7 +1072,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
 #endif
     switch (index) {
         case 0: {  // File
-            add("New Song", cmd + "N", true, false, [this] { newSong(); });
+            add("New Song...", cmd + "N", true, false, [this] { newSongDialog(); });
             add("New Demo Song", {}, true, false, [this] { newDemo(); });
             add("Open...", cmd + "O", true, false, [this] { openProject(); });
             juce::PopupMenu recent;
@@ -1272,7 +1314,7 @@ std::vector<TutorialPanel::Step> MainComponent::tutorialSteps() {
          "In ten short steps you'll make a song: connect your gear, make a beat, play and record, mix it with the "
          "AI assistant, and export or share it.\n\nEach step has a button that does it for you. Keep this window "
          "open next to Ynot and try each thing yourself.",
-         "Start a new song", [safe] { if (safe) safe->newSong(); }},
+         "Start a new song", [safe] { if (safe) safe->newSongDialog(); }},
         {"1. Connect your audio interface",
          "Choose your interface (or the built-in speakers and mic), the inputs you record from and the outputs "
          "you listen on. The window shows your round-trip latency.\n\nNo interface yet? The computer's own "
@@ -1462,6 +1504,7 @@ void MainComponent::importFiles(const juce::Array<juce::File>& files, const std:
 }
 
 void MainComponent::addTrackItems(juce::PopupMenu& m) {
+    m.addItem("New Tracks... (several audio or instrument tracks at once)", true, false, [this] { newTracksDialog(); });
     m.addItem("Import audio file... (WAV, MP3, M4A/MP4, FLAC, WMA/WMV...)", session_.hasProject(), false,
               [this] { importAudio({}); });
     m.addSeparator();
