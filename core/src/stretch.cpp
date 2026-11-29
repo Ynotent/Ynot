@@ -278,6 +278,89 @@ const AudioClip* findClipIn(const Project& p, const std::string& trackId, const 
     return nullptr;
 }
 
+// ---- Slicing / Rhythmic: move whole slices (cut at the hits) to their new times.
+AudioBuffer sliceStretch(const Planar& in, const std::vector<int64_t>& cuts, double ratio, double rate,
+                         int64_t outFrames, bool rhythmic) {
+    const size_t nch = in.ch.size();
+    std::vector<std::vector<double>> out(nch, std::vector<double>(static_cast<size_t>(outFrames), 0.0));
+    const auto fadeLen = static_cast<int64_t>(rate * 0.004);  // 4 ms tails, so cut ends never click
+    for (size_t i = 0; i < cuts.size(); ++i) {
+        const int64_t s = cuts[i], e = i + 1 < cuts.size() ? cuts[i + 1] : in.frames;
+        const int64_t o = std::llround(static_cast<double>(s) * ratio);
+        const int64_t oe = i + 1 < cuts.size() ? std::llround(static_cast<double>(e) * ratio) : outFrames;
+        const int64_t room = std::max<int64_t>(0, std::min(oe, outFrames) - o);
+        const int64_t len = e - s;
+        auto put = [&](int64_t at, int64_t src, double g) {
+            if (at < 0 || at >= outFrames) return;
+            for (size_t c = 0; c < nch; ++c) out[c][static_cast<size_t>(at)] += in.at(c, src) * g;
+        };
+        if (room <= len) {
+            // Shorter (or same): play the slice, fading out just before the next one starts.
+            for (int64_t k = 0; k < room; ++k) {
+                const double g = room < len && k >= room - fadeLen ? static_cast<double>(room - k) / static_cast<double>(fadeLen) : 1.0;
+                put(o + k, s + k, g);
+            }
+            continue;
+        }
+        if (!rhythmic) {
+            // Longer: the whole slice, then a short fade and quiet until the next hit.
+            for (int64_t k = 0; k < len; ++k) {
+                const double g = k >= len - fadeLen && i + 1 < cuts.size() ? static_cast<double>(len - k) / static_cast<double>(fadeLen) : 1.0;
+                put(o + k, s + k, g);
+            }
+            continue;
+        }
+        // Rhythmic: the whole slice, then loop its later part (crossfaded) to fill the gap.
+        const int64_t loopLen = std::clamp<int64_t>(len / 2, static_cast<int64_t>(rate * 0.02), static_cast<int64_t>(rate * 0.12));
+        const int64_t xf = std::min<int64_t>(loopLen / 2, static_cast<int64_t>(rate * 0.008));
+        // Loop the last part of the slice that still sounds (not a silent or decayed tail).
+        int64_t loopStart = std::max<int64_t>(s, e - loopLen);
+        {
+            auto rms = [&](int64_t a) {
+                double sum = 0;
+                for (int64_t k = a; k < a + loopLen; ++k)
+                    for (size_t c = 0; c < nch; ++c) sum += in.at(c, k) * in.at(c, k);
+                return sum / static_cast<double>(loopLen);
+            };
+            double best = 0;
+            const int64_t step = std::max<int64_t>(1, loopLen / 4);
+            for (int64_t a = s; a + loopLen <= e; a += step) best = std::max(best, rms(a));
+            for (int64_t a = e - loopLen; a >= s; a -= step)
+                if (rms(a) >= best * 0.5) {
+                    loopStart = a;
+                    break;
+                }
+        }
+        for (int64_t k = 0; k < len && k < room; ++k) put(o + k, s + k, 1.0);
+        int64_t pos = len - xf;  // next loop pass starts here, overlapping the previous by xf
+        while (pos < room) {
+            const int64_t span = std::min<int64_t>(loopLen, room - pos);
+            for (int64_t k = 0; k < span; ++k) {
+                const double fin = k < xf ? static_cast<double>(k) / static_cast<double>(xf) : 1.0;
+                const double fout = pos + loopLen < room && k >= loopLen - xf ? static_cast<double>(loopLen - k) / static_cast<double>(xf) : 1.0;
+                put(o + pos + k, loopStart + k, fin * fout);
+            }
+            // The previous pass's overlap region was at full gain: fade it to match the crossfade.
+            if (pos >= len - xf)
+                for (int64_t k = 0; k < xf && o + pos + k < outFrames; ++k)
+                    for (size_t c = 0; c < nch; ++c) {
+                        const auto idx = static_cast<size_t>(o + pos + k);
+                        const double prevSrc = pos == len - xf ? in.at(c, s + len - xf + k) : in.at(c, loopStart + loopLen - xf + k);
+                        out[c][idx] -= prevSrc * (static_cast<double>(k) / static_cast<double>(xf));
+                    }
+            pos += loopLen - xf;
+        }
+        // A short fade at the end of the filled gap, before the next hit.
+        if (i + 1 < cuts.size())
+            for (int64_t k = 0; k < fadeLen && room - 1 - k >= 0; ++k)
+                for (size_t c = 0; c < nch; ++c) {
+                    const auto idx = static_cast<size_t>(o + room - 1 - k);
+                    if (idx < out[c].size()) out[c][idx] *= static_cast<double>(k) / static_cast<double>(fadeLen);
+                }
+    }
+    return fromPlanar(out, {}, outFrames, rate);
+}
+
 // The part of the original (unstretched) media that the clip currently shows.
 bool originalRegion(const Project& p, const AudioClip& c, const MediaRef** orig, int64_t* start, int64_t* length) {
     const bool stretched = !c.stretchSourceMediaId.empty();
@@ -298,6 +381,8 @@ const char* stretchModeId(StretchMode m) {
         case StretchMode::Mono: return "mono";
         case StretchMode::Poly: return "poly";
         case StretchMode::Varispeed: return "varispeed";
+        case StretchMode::Slicing: return "slicing";
+        case StretchMode::Rhythmic: return "rhythmic";
     }
     return "poly";
 }
@@ -307,12 +392,14 @@ const char* stretchModeName(StretchMode m) {
         case StretchMode::Mono: return "Mono";
         case StretchMode::Poly: return "Poly";
         case StretchMode::Varispeed: return "Varispeed";
+        case StretchMode::Slicing: return "Slicing";
+        case StretchMode::Rhythmic: return "Rhythmic";
     }
     return "Poly";
 }
 
 std::optional<StretchMode> stretchModeFromId(const std::string& id) {
-    for (auto m : {StretchMode::Mono, StretchMode::Poly, StretchMode::Varispeed})
+    for (auto m : {StretchMode::Mono, StretchMode::Poly, StretchMode::Varispeed, StretchMode::Slicing, StretchMode::Rhythmic})
         if (id == stretchModeId(m)) return m;
     return std::nullopt;
 }
@@ -330,8 +417,58 @@ AudioBuffer timeStretch(const AudioBuffer& in, double ratio, StretchMode mode) {
         case StretchMode::Varispeed: return varispeed(planar, in.sampleRate, outFrames);
         case StretchMode::Mono: return wsola(planar, ratio, in.sampleRate, outFrames);
         case StretchMode::Poly: return phaseVocoder(planar, ratio, in.sampleRate, outFrames);
+        case StretchMode::Slicing:
+        case StretchMode::Rhythmic:
+            return sliceStretch(planar, detectTransients(in), ratio, in.sampleRate, outFrames, mode == StretchMode::Rhythmic);
     }
     return in;
+}
+
+std::vector<int64_t> detectTransients(const AudioBuffer& in) {
+    std::vector<int64_t> cuts{0};
+    const int ch = std::max(1, in.channels);
+    const int64_t n = in.frames();
+    const int hop = std::max(64, static_cast<int>(in.sampleRate / 200.0));  // 5 ms
+    const int64_t hops = n / hop;
+    if (hops < 3) return cuts;
+    // Log energy per hop; onsets are sharp rises above the recent level.
+    std::vector<double> e(static_cast<size_t>(hops));
+    for (int64_t h = 0; h < hops; ++h) {
+        double sum = 0;
+        for (int64_t f = h * hop; f < (h + 1) * hop; ++f)
+            for (int c = 0; c < ch; ++c) {
+                const double v = in.samples[static_cast<size_t>(f * ch + c)];
+                sum += v * v;
+            }
+        e[static_cast<size_t>(h)] = 10.0 * std::log10(sum / (hop * ch) + 1e-10);
+    }
+    const int64_t minGap = static_cast<int64_t>(0.06 * in.sampleRate / hop);  // 60 ms between hits
+    int64_t last = -minGap;
+    for (int64_t h = 1; h < hops; ++h) {
+        double before = -100;
+        for (int64_t k = std::max<int64_t>(0, h - 4); k < h; ++k) before = std::max(before, e[static_cast<size_t>(k)]);
+        const double rise = e[static_cast<size_t>(h)] - before;
+        if (rise > 9.0 && e[static_cast<size_t>(h)] > -50.0 && h - last >= minGap) {
+            // Refine to the sample: the first sample in this hop (or the one before) above
+            // a quarter of the hop's peak, minus a hair so the attack is kept whole.
+            int64_t at = h * hop;
+            float peak = 0;
+            for (int64_t f = (h - 1) * hop; f < (h + 1) * hop && f < n; ++f)
+                for (int c = 0; c < ch; ++c) peak = std::max(peak, std::abs(in.samples[static_cast<size_t>(f * ch + c)]));
+            for (int64_t f = (h - 1) * hop; f < (h + 1) * hop && f < n; ++f) {
+                float v = 0;
+                for (int c = 0; c < ch; ++c) v = std::max(v, std::abs(in.samples[static_cast<size_t>(f * ch + c)]));
+                if (v >= peak * 0.25f) {
+                    at = f;
+                    break;
+                }
+            }
+            at = std::max<int64_t>(cuts.back() + 1, at - static_cast<int64_t>(in.sampleRate * 0.001));
+            if (at > 0) cuts.push_back(at);
+            last = h;
+        }
+    }
+    return cuts;
 }
 
 bool StretchJob::reset() const { return std::abs(ratio - 1.0) < 1e-6; }

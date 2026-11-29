@@ -159,6 +159,82 @@ private:
     const Theme& theme_;
 };
 
+// ------------------------------------------------------------------ send slot
+
+// One send on a channel strip: the bus it feeds and a level knob (drag up/down; double-click
+// for -12 dB). Click the name for the menu: other bus, pre/post fader, remove. The empty
+// slot adds a send.
+class SendSlot : public juce::Component, public juce::SettableTooltipClient {
+public:
+    explicit SendSlot(const Theme& theme) : theme_(theme) { setMouseClickGrabsKeyboardFocus(false); }
+    juce::String bus;
+    double levelDb = -12;
+    bool preFader = false, empty = true;
+    std::function<void()> onMenu, onAdd, onDragStart;
+    std::function<void(double)> onLevel;
+
+    void paint(juce::Graphics& g) override {
+        auto r = getLocalBounds().toFloat().reduced(1.f, 1.f);
+        g.setColour(empty ? theme_.background : theme_.secondary.withAlpha(0.28f));
+        g.fillRoundedRectangle(r, 3.f);
+        g.setColour(theme_.border);
+        g.drawRoundedRectangle(r, 3.f, 1.f);
+        g.setFont(juce::FontOptions(theme_.bodySize - 3.f));
+        if (empty) {
+            g.setColour(theme_.textMuted);
+            g.drawText("+ send", r, juce::Justification::centred);
+            return;
+        }
+        auto knob = r.removeFromRight(r.getHeight()).reduced(1.5f);
+        // Level knob: an arc from -60 to +6 dB.
+        const float a0 = juce::MathConstants<float>::pi * 1.2f, a1 = juce::MathConstants<float>::pi * 2.8f;
+        const float pos = static_cast<float>(std::clamp((levelDb + 60.0) / 66.0, 0.0, 1.0));
+        juce::Path bg, fg;
+        bg.addCentredArc(knob.getCentreX(), knob.getCentreY(), knob.getWidth() / 2, knob.getHeight() / 2, 0, a0, a1, true);
+        fg.addCentredArc(knob.getCentreX(), knob.getCentreY(), knob.getWidth() / 2, knob.getHeight() / 2, 0, a0, a0 + (a1 - a0) * pos, true);
+        g.setColour(theme_.background);
+        g.strokePath(bg, juce::PathStrokeType(2.f));
+        g.setColour(theme_.secondary);
+        g.strokePath(fg, juce::PathStrokeType(2.f));
+        g.setColour(theme_.text);
+        g.drawText((preFader ? "pre " : "") + bus, r.reduced(3.f, 0), juce::Justification::centredLeft, true);
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        dragging_ = false;
+        startDb_ = levelDb;
+        onKnob_ = !empty && e.x > getWidth() - getHeight() - 2;
+        if (onKnob_ && onDragStart) onDragStart();
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (!onKnob_) return;
+        dragging_ = true;
+        levelDb = std::clamp(startDb_ - e.getDistanceFromDragStartY() * 0.4, -60.0, 6.0);
+        setTooltip(bus + ": " + juce::String(levelDb, 1) + " dB");
+        repaint();
+        if (onLevel) onLevel(levelDb);
+    }
+    void mouseUp(const juce::MouseEvent& e) override {
+        if (dragging_ || !getLocalBounds().contains(e.getPosition())) return;
+        if (empty) {
+            if (onAdd) onAdd();
+        } else if (!onKnob_ || e.mods.isPopupMenu()) {
+            if (onMenu) onMenu();
+        }
+    }
+    void mouseDoubleClick(const juce::MouseEvent&) override {
+        if (empty || !onKnob_) return;
+        if (onDragStart) onDragStart();
+        levelDb = -12;
+        repaint();
+        if (onLevel) onLevel(levelDb);
+    }
+
+private:
+    const Theme& theme_;
+    bool dragging_ = false, onKnob_ = false;
+    double startDb_ = 0;
+};
+
 class MixerView::Strip : public juce::Component {
 public:
     // trackId empty = master.
@@ -228,7 +304,7 @@ public:
         pan_.setMouseClickGrabsKeyboardFocus(false);
         if (!id_.empty()) {
             // Routing: where this channel goes (master or a group) and its sends.
-            route_.setTooltip("Output and sends (reverb, delay, groups)");
+            route_.setTooltip("Output: where this channel goes (Stereo Out or a bus)");
             route_.onClick = [this] {
                 const auto* t = session_.project().findTrack(id_);
                 if (!t) return;
@@ -242,7 +318,20 @@ public:
                         session_.edit([&](ynot::Project& p) { ynot::addInsert(p, id_, ynot::makeBuiltin(ynot::kBuiltinDelay, "Ynot Delay")); });
                     });
                 } else {
-                    addRoutingItems(m, session_, *t);
+                    // Output, like a console's output slot: the stereo out, a bus, or a new group.
+                    m.addSectionHeader("Output");
+                    m.addItem("Stereo Out (Master)", true, t->outputBusId.empty(), [this] {
+                        session_.edit([&](ynot::Project& p) { ynot::setTrackOutput(p, id_, {}); });
+                    });
+                    for (const auto* b : session_.project().orderedTracks())
+                        if (b->kind == ynot::TrackKind::Bus)
+                            m.addItem(b->name, true, t->outputBusId == b->id, [this, bid = b->id] {
+                                session_.edit([&](ynot::Project& p) { ynot::setTrackOutput(p, id_, bid); });
+                            });
+                    m.addSeparator();
+                    m.addItem("New Group Bus", [this] {
+                        session_.edit([&](ynot::Project& p) { ynot::setTrackOutput(p, id_, ynot::addBus(p, "Group")); });
+                    });
                 }
                 m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(route_));
             };
@@ -402,9 +491,15 @@ public:
         const auto c = chain();
         juce::String sig;
         for (const auto& x : c) sig << x.pluginId << x.name << (x.bypassed ? "1" : "0") << ";";
+        const auto* tr = id_.empty() ? nullptr : session_.project().findTrack(id_);
+        const bool hasSends = tr && tr->kind != ynot::TrackKind::Bus;
+        if (hasSends)
+            for (const auto& snd : tr->sends) sig << "S" << snd.busId << ":" << juce::roundToInt(snd.levelDb * 10) << (snd.preFader ? "p" : "") << ";";
         if (sig == slotSignature_ && !slots_.empty()) return;
         slotSignature_ = sig;
         slots_.clear();
+        sendSlots_.clear();
+        if (hasSends) buildSendSlots(*tr);
         juce::Component::SafePointer<Strip> safe(this);
         int insertIndex = 0;
         for (const auto& x : c) {
@@ -447,6 +542,97 @@ public:
         addAndMakeVisible(*add);
         slots_.push_back(std::move(add));
         resized();
+    }
+
+    void buildSendSlots(const ynot::Track& tr) {
+        juce::Component::SafePointer<Strip> safe(this);
+        for (const auto& snd : tr.sends) {
+            const auto* b = session_.project().findTrack(snd.busId);
+            if (!b) continue;
+            auto slot = std::make_unique<SendSlot>(theme_);
+            slot->empty = false;
+            slot->bus = b->name;
+            slot->levelDb = snd.levelDb;
+            slot->preFader = snd.preFader;
+            slot->setTooltip(juce::String(b->name) + ": " + juce::String(snd.levelDb, 1) + " dB" + (snd.preFader ? " (pre-fader)" : "") +
+                             ". Drag the knob; click the name for options.");
+            const auto busId = snd.busId;
+            const bool pre = snd.preFader;
+            slot->onDragStart = [safe] { if (safe) safe->session_.recordUndoStep(); };
+            slot->onLevel = [safe, busId, pre](double db) {
+                if (safe) safe->session_.edit([&](ynot::Project& p) { ynot::setSend(p, safe->id_, busId, db, pre); }, false);
+            };
+            auto* raw = slot.get();
+            slot->onMenu = [safe, raw, busId] { if (safe) safe->sendMenu(*raw, busId); };
+            addAndMakeVisible(*slot);
+            sendSlots_.push_back(std::move(slot));
+        }
+        auto add = std::make_unique<SendSlot>(theme_);
+        auto* raw = add.get();
+        add->setTooltip("Add a send to a bus (reverb, delay, parallel compression...)");
+        add->onAdd = [safe, raw] { if (safe) safe->sendMenu(*raw, {}); };
+        addAndMakeVisible(*add);
+        sendSlots_.push_back(std::move(add));
+    }
+
+    // Send slot menu: the bus to send to (or a new return), pre/post fader, remove.
+    void sendMenu(juce::Component& where, const std::string& currentBus) {
+        const auto* t = session_.project().findTrack(id_);
+        if (!t) return;
+        juce::PopupMenu m;
+        juce::Component::SafePointer<Strip> safe(this);
+        const ynot::Send* cur = nullptr;
+        for (const auto& snd : t->sends)
+            if (snd.busId == currentBus) cur = &snd;
+        const double level = cur ? cur->levelDb : -12.0;
+        const bool pre = cur && cur->preFader;
+        m.addSectionHeader(cur ? "Send to" : "Add a send to");
+        for (const auto* b : session_.project().orderedTracks()) {
+            if (b->kind != ynot::TrackKind::Bus || b->id == t->outputBusId) continue;
+            m.addItem(b->name, true, b->id == currentBus, [safe, currentBus, bid = b->id, level, pre] {
+                if (!safe) return;
+                safe->session_.edit([&](ynot::Project& p) {
+                    if (!currentBus.empty() && currentBus != bid) ynot::removeSend(p, safe->id_, currentBus);
+                    ynot::setSend(p, safe->id_, bid, level, pre);
+                });
+            });
+        }
+        m.addSeparator();
+        m.addItem("New Reverb Return", [safe, currentBus, level, pre] {
+            if (!safe) return;
+            safe->session_.edit([&](ynot::Project& p) {
+                if (!currentBus.empty()) ynot::removeSend(p, safe->id_, currentBus);
+                ynot::setSend(p, safe->id_, ynot::addEffectReturn(p, ynot::kBuiltinReverb), level, pre);
+            });
+        });
+        m.addItem("New Delay Return", [safe, currentBus, level, pre] {
+            if (!safe) return;
+            safe->session_.edit([&](ynot::Project& p) {
+                if (!currentBus.empty()) ynot::removeSend(p, safe->id_, currentBus);
+                ynot::setSend(p, safe->id_, ynot::addEffectReturn(p, ynot::kBuiltinDelay), level, pre);
+            });
+        });
+        m.addItem("New Bus (empty: add any effects)", [safe, currentBus, level, pre] {
+            if (!safe) return;
+            safe->session_.edit([&](ynot::Project& p) {
+                if (!currentBus.empty()) ynot::removeSend(p, safe->id_, currentBus);
+                ynot::setSend(p, safe->id_, ynot::addBus(p, "Bus"), level, pre);
+            });
+        });
+        if (cur) {
+            m.addSeparator();
+            m.addItem("Post Fader (follows the volume fader)", true, !pre, [safe, currentBus, level] {
+                if (safe) safe->session_.edit([&](ynot::Project& p) { ynot::setSend(p, safe->id_, currentBus, level, false); });
+            });
+            m.addItem("Pre Fader (independent of the fader: headphone mixes)", true, pre, [safe, currentBus, level] {
+                if (safe) safe->session_.edit([&](ynot::Project& p) { ynot::setSend(p, safe->id_, currentBus, level, true); });
+            });
+            m.addSeparator();
+            m.addItem("Remove Send", [safe, currentBus] {
+                if (safe) safe->session_.edit([&](ynot::Project& p) { ynot::removeSend(p, safe->id_, currentBus); });
+            });
+        }
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&where));
     }
 
     void slotMenu(juce::Component& where, const std::string& pid, bool instrument, int index) {
@@ -518,9 +704,8 @@ public:
             autoLabel_ = gainAuto ? "AUTO" : "";
             mute_.setToggleState(t->mute, juce::dontSendNotification);
             solo_.setToggleState(t->solo, juce::dontSendNotification);
-            if (t->kind == ynot::TrackKind::Bus) route_.setButtonText("BUS");
-            else route_.setButtonText(juce::String(juce::CharPointer_UTF8("\xe2\x86\x92 ")) + outputName(session_, *t) +
-                                      (t->sends.empty() ? juce::String() : " +" + juce::String(static_cast<int>(t->sends.size()))));
+            if (t->kind == ynot::TrackKind::Bus) route_.setButtonText("Stereo Out");
+            else route_.setButtonText(t->outputBusId.empty() ? juce::String("Stereo Out") : outputName(session_, *t));
         }
         fader_.updateText();
         updating_ = false;
@@ -554,14 +739,22 @@ public:
         // Plugin slots: as many as fit while leaving the fader usable; the rest are reached
         // from the track menu.
         const int slotH = 18;
-        const int room = std::max(2, (getHeight() - 250) / slotH);  // keeps ~80 px of fader travel
-        const int shown = std::min(static_cast<int>(slots_.size()), room);
-        for (int i = 0; i < static_cast<int>(slots_.size()); ++i) {
-            // Always keep the empty "add" slot visible.
-            const bool isAdd = i == static_cast<int>(slots_.size()) - 1;
-            const bool visible = i < shown - 1 || isAdd;
-            slots_[static_cast<size_t>(i)]->setVisible(visible);
-            if (visible) slots_[static_cast<size_t>(i)]->setBounds(r.removeFromTop(slotH));
+        int room = std::max(2, (getHeight() - 250) / slotH);  // keeps ~80 px of fader travel
+        // Sends get up to half the room when there are any (each list always shows its "+").
+        const int sendRoom = sendSlots_.empty() ? 0 : std::clamp(static_cast<int>(sendSlots_.size()), 1, std::max(1, room / 2));
+        room = std::max(1, room - sendRoom);
+        auto layoutList = [&](auto& list, int shown) {
+            for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+                const bool isAdd = i == static_cast<int>(list.size()) - 1;
+                const bool visible = i < shown - 1 || isAdd;
+                list[static_cast<size_t>(i)]->setVisible(visible);
+                if (visible) list[static_cast<size_t>(i)]->setBounds(r.removeFromTop(slotH));
+            }
+        };
+        layoutList(slots_, std::min(static_cast<int>(slots_.size()), room));
+        if (!sendSlots_.empty()) {
+            r.removeFromTop(2);
+            layoutList(sendSlots_, sendRoom);
         }
         r.removeFromTop(4);
         if (id_.empty()) {
@@ -606,6 +799,7 @@ private:
     juce::String autoLabel_;
     bool updating_ = false, gesture_ = false, panGesture_ = false;
     std::vector<std::unique_ptr<InsertSlot>> slots_;
+    std::vector<std::unique_ptr<SendSlot>> sendSlots_;
     juce::String slotSignature_;
 };
 

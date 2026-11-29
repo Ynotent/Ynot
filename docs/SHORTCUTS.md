@@ -129,6 +129,21 @@ the regions using it, or **Delete Unused** to free space (can't be undone).
 | Option-click a point | Delete it |
 | Right-click a lane | Choose Volume, Pan or a plugin setting; delete all points |
 
+## Mixer channel strips (like a console)
+Top to bottom: **Audio FX** insert slots, **Sends** (each shows its bus and a level knob: drag it,
+double-click for -12 dB; click the name to change the bus, switch pre/post fader or remove it;
+the "+ send" slot adds one to any bus or a new reverb/delay return or empty bus), the **Output**
+(Stereo Out, a bus, or a new group bus), pan, fader with meter, mute and solo.
+
+## Time stretch modes (right-click an audio region > Time stretch)
+| Mode | For |
+|---|---|
+| Monophonic | Vocals, bass, solo instruments (one note at a time) |
+| Polyphonic | Chords, pads, keys, full mixes |
+| Slicing | Drums and percussion: cut at each hit, hits stay sharp |
+| Rhythmic | Rhythm guitar, keys and other loops: like Slicing, gaps filled by looping |
+| Varispeed | Speed and pitch together, like tape |
+
 ## Mixer insert slots
 | Action | Does |
 |---|---|

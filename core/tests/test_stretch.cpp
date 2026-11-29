@@ -200,3 +200,53 @@ TEST("stretch: tempo and bar helpers") {
     c.lengthTick = 6 * kTicksPerQuarter;  // 3 s at 120 BPM = 1.5 bars of 4/4 -> 2 bars
     CHECK_NEAR(ratioToFitBars(p, c), 4.0 / 3.0, 1e-9);
 }
+
+TEST("stretch: Slicing keeps drum hits sharp and on their new times; Rhythmic fills the gaps") {
+    // A drum-like loop: a sharp decaying hit every 0.25 s over 2 s.
+    AudioBuffer in;
+    in.sampleRate = 48000;
+    in.channels = 1;
+    in.samples.assign(96000, 0.f);
+    for (int h = 0; h < 8; ++h)
+        for (int k = 0; k < 6000; ++k)
+            in.samples[static_cast<size_t>(h * 12000 + k)] =
+                0.8f * std::exp(-k / 900.f) * static_cast<float>(std::sin(k * 0.3));
+    const auto cuts = detectTransients(in);
+    CHECK_EQ(cuts.size(), size_t(8));
+    for (size_t i = 1; i < cuts.size(); ++i) CHECK(std::llabs(cuts[i] - static_cast<int64_t>(i) * 12000) < 120);
+    for (auto mode : {StretchMode::Slicing, StretchMode::Rhythmic}) {
+        const auto out = timeStretch(in, 1.5, mode);
+        CHECK_EQ(out.frames(), int64_t(144000));
+        // Each hit lands at 1.5x its time with its full peak (not smeared).
+        for (int h = 1; h < 8; ++h) {
+            float peak = 0;
+            const int at = h * 18000;
+            for (int k = -200; k < 400; ++k) peak = std::max(peak, std::abs(out.samples[static_cast<size_t>(at + k)]));
+            CHECK(peak > 0.7f);
+            // And nothing loud just before it (the hit didn't move early).
+            float before = 0;
+            for (int k = -2000; k < -600; ++k) before = std::max(before, std::abs(out.samples[static_cast<size_t>(at + k)]));
+            CHECK(before < 0.5f);
+        }
+        AudioBuffer fast = timeStretch(in, 0.75, mode);
+        CHECK_EQ(fast.frames(), int64_t(72000));
+    }
+    // A sustained chord stab every 0.5 s: Slicing leaves gaps, Rhythmic keeps sound going.
+    AudioBuffer pad;
+    pad.sampleRate = 48000;
+    pad.channels = 1;
+    pad.samples.assign(96000, 0.f);
+    for (int h = 0; h < 4; ++h)
+        for (int k = 0; k < 20000; ++k)  // each stab rings for 0.42 s, then stops
+            pad.samples[static_cast<size_t>(h * 24000 + k)] =
+                (k < 200 ? k / 200.f : 1.f) * 0.4f * static_cast<float>(std::sin(k * 0.05) + std::sin(k * 0.063));
+    const auto sl = timeStretch(pad, 2.0, StretchMode::Slicing), rh = timeStretch(pad, 2.0, StretchMode::Rhythmic);
+    auto rmsAt = [](const AudioBuffer& b, int from, int to) {
+        double s2 = 0;
+        for (int i = from; i < to; ++i) s2 += double(b.samples[static_cast<size_t>(i)]) * b.samples[static_cast<size_t>(i)];
+        return std::sqrt(s2 / (to - from));
+    };
+    // Between 0.6 s and 0.9 s of the stretched pad (after the first slice ended at 0.5 s):
+    CHECK(rmsAt(sl, 30000, 43000) < 0.01);
+    CHECK(rmsAt(rh, 30000, 43000) > 0.15);
+}

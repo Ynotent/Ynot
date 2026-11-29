@@ -8,6 +8,12 @@
 //               and transient phase reset: every partial is shifted in time separately,
 //               so all notes of a chord stay in tune.
 //   Varispeed - tape-style speed change: pitch follows speed (slower = lower).
+//   Slicing   - drums and percussion: the audio is cut at each hit and the slices are moved
+//               to their new times untouched (no stretching), so hits stay sharp; slowing down
+//               leaves short gaps after each hit, speeding up shortens each slice's tail.
+//   Rhythmic  - rhythm guitar, keys and other loops: like Slicing, but when slowing down the
+//               gap after each slice is filled by looping the end of the slice (crossfaded),
+//               so sustained sounds carry on instead of stopping.
 //
 // Stretching is non-destructive. The clip keeps a reference to its original audio and
 // every new stretch is rendered again from that original, so repeated stretches never
@@ -17,6 +23,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "ynot/engine.hpp"
 #include "ynot/media.hpp"
@@ -24,13 +31,15 @@
 
 namespace ynot {
 
-enum class StretchMode { Mono, Poly, Varispeed };
+enum class StretchMode { Mono, Poly, Varispeed, Slicing, Rhythmic };
 
 constexpr double kMinStretchRatio = 0.25;  // 4x faster
 constexpr double kMaxStretchRatio = 4.0;   // 4x slower
 
-const char* stretchModeId(StretchMode m);    // "mono", "poly", "varispeed" (stored in projects)
-const char* stretchModeName(StretchMode m);  // "Mono", "Poly", "Varispeed"
+const char* stretchModeId(StretchMode m);    // "mono", "poly", "varispeed", "slicing", "rhythmic"
+const char* stretchModeName(StretchMode m);  // "Mono", "Poly", "Varispeed", "Slicing", "Rhythmic"
+// Where the hits are (frame positions, always starting with 0), as Slicing/Rhythmic cut them.
+std::vector<int64_t> detectTransients(const AudioBuffer& in);
 std::optional<StretchMode> stretchModeFromId(const std::string& id);
 
 // Pure DSP. ratio = output length / input length (2.0 = twice as long, half speed).

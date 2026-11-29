@@ -1220,9 +1220,11 @@ private:
         juce::PopupMenu m;
         m.addSectionHeader("Mode");
         struct M { ynot::StretchMode mode; const char* label; };
-        for (auto [md, label] : {M{ynot::StretchMode::Mono, "Mono: vocals, bass, solo instruments"},
-                                 M{ynot::StretchMode::Poly, "Poly: chords, pads, full mixes, loops"},
-                                 M{ynot::StretchMode::Varispeed, "Varispeed: tape speed (pitch follows)"}})
+        for (auto [md, label] : {M{ynot::StretchMode::Mono, "Monophonic: vocals, bass, solo instruments (one note at a time)"},
+                                 M{ynot::StretchMode::Poly, "Polyphonic: chords, pads, keys, full mixes"},
+                                 M{ynot::StretchMode::Slicing, "Slicing: drums and percussion (hits stay sharp)"},
+                                 M{ynot::StretchMode::Rhythmic, "Rhythmic: rhythm guitar, keys and other loops"},
+                                 M{ynot::StretchMode::Varispeed, "Varispeed: speed and pitch together, like tape"}})
             m.addItem(label, true, md == mode, [this, &session, c, cur, clipMode, md = md] {
                 session.setDefaultStretchMode(md);
                 if (clipMode && *clipMode != md) owner_.stretchClip(c.trackId, c.clipId, cur, md);  // re-render
