@@ -284,12 +284,19 @@ public:
     // New sampler track from an audio file (decoded in the background). Returns via done(error, trackId).
     void newSamplerFromFile(const juce::File& file, std::function<void(const juce::String&, const std::string&)> done);
     void loadSampleFile(const std::string& trackId, const juce::File& file, std::function<void(const juce::String&)> done);
-    std::string sendClipToSampler(const std::string& trackId, const std::string& clipId);  // new track id
+    std::string sendClipToSampler(const std::string& trackId, const std::string& clipId);
+    // ASR-style keymap: a file or an audio region becomes a zone on the next free keys of
+    // `samplerTrackId`'s sampler (a new sampler track if empty). Returns the sampler track.
+    void addFileAsZone(const std::string& samplerTrackId, const juce::File& file, std::function<void(const std::string&, const juce::String&)> done);
+    std::string addClipAsZone(const std::string& samplerTrackId, const std::string& trackId, const std::string& clipId);  // new track id
     // Same as the file versions, synchronously (tests).
     juce::String newSamplerFromFileNow(const juce::File& file, std::string& trackId);
 
     // ---- Preview player (pack sounds, ideas): plays over everything, transport or not.
     void previewAudio(ynot::AudioBuffer audio);  // resampled to the device rate
+    // Where the preview is (frames of the device-rate copy) and its rate ratio, for slicing on the fly.
+    int64_t previewPosition() const { return previewPos_.load(); }
+    double previewRateRatio() const { return previewRatio_; }
     void stopPreview();
     bool isPreviewing() const { return previewBuf_.load() != nullptr; }
 
@@ -417,6 +424,7 @@ private:
     // later preview replaces them (never freed while the audio thread could be reading them).
     std::atomic<const ynot::AudioBuffer*> previewBuf_{nullptr};
     std::atomic<int64_t> previewPos_{0};
+    double previewRatio_ = 1.0;  // device rate / source rate of the current preview
     std::vector<std::unique_ptr<ynot::AudioBuffer>> previewKeep_;
     // Background jobs hold this; it's cleared on destruction so late results are dropped.
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);

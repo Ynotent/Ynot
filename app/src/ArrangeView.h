@@ -150,6 +150,14 @@ public:
     void showAutomationMenu(const std::string& trackId);
     std::function<void(const juce::String&)> onMessage;
     std::function<void()> onLoopChanged;
+    // S: slice on the fly. onSliceKey gets first go (the Sampler, while its sample plays);
+    // while the song plays, S cuts the selected region (or the selected track's region under
+    // the playhead) at the playhead; stopped, S solos the track.
+    std::function<bool()> onSliceKey;
+    bool sliceAtPlayheadOnTheFly();
+    // A region dragged onto another panel (e.g. the Sampler) instead of the tracks.
+    std::function<bool(juce::Point<int> screen)> canDropRegionAt;
+    std::function<void(juce::Point<int> screen, const std::string& trackId, const std::string& clipId)> onRegionDroppedAt;
     // While playing: Continuous keeps the playhead still and scrolls the song past it (like
     // watching the music go by), Page jumps a page at a time, Off leaves the view alone.
     enum class FollowMode { Continuous, Page, Off };

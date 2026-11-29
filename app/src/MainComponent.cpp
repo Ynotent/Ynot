@@ -152,6 +152,15 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         session_.setLoopEnabled(!session_.loopEnabled());
         refresh();
     };
+    arrange_.onSliceKey = [this] { return sampler_.isVisible() && sampler_.sliceAtPlayPosition(); };
+    arrange_.canDropRegionAt = [this](juce::Point<int> screen) {
+        return sampler_.isVisible() && sampler_.getScreenBounds().contains(screen);
+    };
+    arrange_.onRegionDroppedAt = [this](juce::Point<int> screen, const std::string& tid, const std::string& cid) {
+        if (!sampler_.isVisible() || !sampler_.getScreenBounds().contains(screen)) return;
+        const auto* t = session_.project().findTrack(tid);
+        if (t && !t->audioClips.empty()) sampler_.addRegionAsZone(tid, cid);
+    };
     arrange_.onLoopChanged = [this] { loopButton_.setToggleState(session_.loopEnabled(), juce::dontSendNotification); };
     helpButton_.setClickingTogglesState(true);
     helpButton_.setTooltip("Quick Help: point at anything to see what it does. Click again to hide.");

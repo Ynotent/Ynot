@@ -250,3 +250,15 @@ TEST("stretch: Slicing keeps drum hits sharp and on their new times; Rhythmic fi
     CHECK(rmsAt(sl, 30000, 43000) < 0.01);
     CHECK(rmsAt(rh, 30000, 43000) > 0.15);
 }
+
+TEST("stretch: Granular (an effect) changes length, keeps the pitch roughly, and has an id") {
+    const AudioBuffer in = tone({220.0}, 1.0);
+    for (double ratio : {0.5, 2.0}) {
+        AudioBuffer out = timeStretch(in, ratio, StretchMode::Granular);
+        CHECK_EQ(out.frames(), std::llround(48000 * ratio));
+        const int64_t a = out.frames() / 5, b = out.frames() * 4 / 5;
+        CHECK_NEAR(zeroCrossingHz(out, a, b), 220.0, 15.0);  // grain edges blur it a little: it's an effect
+        CHECK(th::rms(out, a, b) > 0.1);
+    }
+    CHECK(stretchModeFromId("granular") == StretchMode::Granular);
+}

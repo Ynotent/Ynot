@@ -1,11 +1,14 @@
 // Ynot Sampler: a built-in sample player that runs on every platform.
 //
-// Two modes:
+// Three modes:
 //   * Chop: the sample is cut into slices, one per pad/key from `baseNote` up (36 = the first
 //     pad on most controllers, e.g. Akai MPK). Slices play to their end (one-shot); hitting the
 //     same pad again restarts it.
 //   * Keys: the whole sample plays chromatically across the keyboard from `rootNote`, held
 //     while the key is down (with release), sustain pedal and pitch bend.
+//   * Multi (a keymap, like a classic hardware sampler): any number of zones, each a sample (or
+//     part of one: a chop) on its own range of keys, played pitched from its root key. Overlapping
+//     zones layer. Drag audio in and each sample gets the next free keys.
 //
 // The sample lives in the project as ordinary content-addressed media (params "mediaId"), so it
 // syncs and opens on every device like a recording.
@@ -26,8 +29,31 @@ inline constexpr const char* kBuiltinSampler = "ynot.sampler";
 inline constexpr int kMaxSlices = 64;
 
 // `sample` may be null (no sample loaded yet): the sampler is then silent. The buffer must
-// outlive the processor (the engine's MediaProvider keeps it).
-std::unique_ptr<PluginProcessor> makeSampler(const Json& params, const AudioBuffer* sample, double sampleRate);
+// outlive the processor (the engine's MediaProvider keeps it). `zoneSamples` are the zones'
+// audio in multi mode (same order as samplerZones(); null = not available).
+std::unique_ptr<PluginProcessor> makeSampler(const Json& params, const AudioBuffer* sample, double sampleRate,
+                                             const std::vector<const AudioBuffer*>& zoneSamples = {});
+
+// ---- multi mode: zones (a keymap)
+struct SampleZone {
+    std::string mediaId;
+    std::string name;
+    int lo = 36, hi = 47, root = 36;  // key range and the key that plays it at its own pitch
+    int64_t start = 0, end = -1;      // frames of the media (-1: to its end)
+    double gainDb = 0;
+};
+std::vector<SampleZone> samplerZones(const PluginInstance& sampler);
+void setSamplerZones(PluginInstance& sampler, const std::vector<SampleZone>& zones);
+// Adds `sample` as a zone on the next free octave of keys (from C2 up; the first zone of an
+// empty sampler takes the whole keyboard, root C3). Switches the sampler to multi mode. Makes a
+// sampler track if `trackId` is empty. Returns the track id.
+std::string addSamplerZone(Project& p, const std::string& packageDir, const std::string& trackId, const AudioBuffer& sample,
+                           const std::string& name);
+// A part of a sample already in the project (e.g. one chop) as a zone.
+bool addSamplerZoneFromMedia(Project& p, const std::string& trackId, const std::string& mediaId, int64_t start, int64_t end,
+                             const std::string& name);
+bool setSamplerZone(Project& p, const std::string& trackId, int index, const SampleZone& z);
+bool removeSamplerZone(Project& p, const std::string& trackId, int index);
 
 // ---- slicing (frames are in the sample's own sample rate)
 

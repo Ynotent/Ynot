@@ -17,8 +17,17 @@ constexpr int kVoices = 32;
 
 class Sampler : public PluginProcessor {
 public:
-    Sampler(const Json& params, const AudioBuffer* sample, double sr) : sample_(sample), sr_(sr) {
-        keys_ = params.getString("mode", "chop") == "keys";
+    Sampler(const Json& params, const AudioBuffer* sample, double sr, const std::vector<const AudioBuffer*>& zoneSamples)
+        : sample_(sample), sr_(sr) {
+        multi_ = params.getString("mode", "chop") == "multi";
+        keys_ = params.getString("mode", "chop") == "keys" || multi_;
+        if (multi_) {
+            PluginInstance tmp;
+            tmp.params = params;
+            zones_ = samplerZones(tmp);
+            zoneSamples_ = zoneSamples;
+            zoneSamples_.resize(zones_.size(), nullptr);
+        }
         baseNote_ = static_cast<int>(params.getNumber("baseNote", 36));
         rootNote_ = static_cast<int>(params.getNumber("rootNote", 60));
         tune_ = params.getNumber("tune", 0);
@@ -68,6 +77,7 @@ private:
         double pos = 0, end = 0, rate = 1;  // in sample frames; rate before pitch bend
         double env = 0, level = 0;
         bool bends = false;
+        const AudioBuffer* buf = nullptr;
     };
 
     void handle(const MidiEvent& e) {
@@ -91,8 +101,26 @@ private:
     }
 
     void noteOn(int note, int velocity) {
+        if (multi_) {  // every zone that covers this key plays (layers)
+            for (size_t z = 0; z < zones_.size(); ++z) {
+                const auto& zn = zones_[z];
+                const AudioBuffer* b = zoneSamples_[z];
+                if (!b || b->frames() < 2 || note < zn.lo || note > zn.hi) continue;
+                Voice nv;
+                nv.note = note;
+                nv.buf = b;
+                nv.level = gain_ * dbToGain(zn.gainDb) * std::pow(velocity / 127.0, 1.5);
+                nv.pos = static_cast<double>(std::clamp<int64_t>(zn.start, 0, b->frames() - 2));
+                nv.end = static_cast<double>(zn.end > zn.start ? std::min(zn.end, b->frames()) : b->frames()) - 1;
+                nv.rate = b->sampleRate / sr_ * std::pow(2.0, (note - zn.root + tune_) / 12.0);
+                nv.bends = true;
+                start(nv);
+            }
+            return;
+        }
         if (!sample_ || sample_->frames() < 2) return;
         Voice nv;
+        nv.buf = sample_;
         nv.note = note;
         nv.level = gain_ * std::pow(velocity / 127.0, 1.5);
         const double srcRate = sample_->sampleRate / sr_;
@@ -112,6 +140,10 @@ private:
             for (auto& v : voices_)
                 if (v.active && v.note == note) v.releasing = true;
         }
+        start(nv);
+    }
+
+    void start(Voice nv) {
         nv.active = true;
         nv.held = true;
         Voice* slot = nullptr;
@@ -136,7 +168,11 @@ private:
     }
 
     void renderVoice(Voice& v, float& l, float& r) {
-        const auto& s = *sample_;
+        if (!v.buf) {
+            v.active = false;
+            return;
+        }
+        const auto& s = *v.buf;
         const int64_t i0 = static_cast<int64_t>(v.pos);
         if (v.pos >= v.end || i0 + 1 >= s.frames()) {
             v.active = false;
@@ -177,7 +213,9 @@ private:
 
     const AudioBuffer* sample_;
     double sr_;
-    bool keys_ = false;
+    bool keys_ = false, multi_ = false;
+    std::vector<SampleZone> zones_;
+    std::vector<const AudioBuffer*> zoneSamples_;
     int baseNote_ = 36, rootNote_ = 60;
     double tune_ = 0, gain_ = 1, attack_ = 48, release_ = 720;
     std::vector<int64_t> slices_;
@@ -219,8 +257,131 @@ int64_t sampleFrames(const Project& p, const PluginInstance& s) {
 
 }  // namespace
 
-std::unique_ptr<PluginProcessor> makeSampler(const Json& params, const AudioBuffer* sample, double sampleRate) {
-    return std::make_unique<Sampler>(params, sample, sampleRate);
+std::unique_ptr<PluginProcessor> makeSampler(const Json& params, const AudioBuffer* sample, double sampleRate,
+                                             const std::vector<const AudioBuffer*>& zoneSamples) {
+    return std::make_unique<Sampler>(params, sample, sampleRate, zoneSamples);
+}
+
+std::vector<SampleZone> samplerZones(const PluginInstance& sampler) {
+    std::vector<SampleZone> out;
+    if (const Json* zs = sampler.params.find("zones"); zs && zs->isArray())
+        for (const auto& z : zs->asArray()) {
+            if (!z.isObject()) continue;
+            SampleZone x;
+            x.mediaId = z.getString("mediaId", "");
+            x.name = z.getString("name", "");
+            x.lo = std::clamp(static_cast<int>(z.getInt("lo", 36)), 0, 127);
+            x.hi = std::clamp(static_cast<int>(z.getInt("hi", 47)), x.lo, 127);
+            x.root = std::clamp(static_cast<int>(z.getInt("root", x.lo)), 0, 127);
+            x.start = std::max<int64_t>(0, z.getInt("start", 0));
+            x.end = z.getInt("end", -1);
+            x.gainDb = z.getNumber("gainDb", 0);
+            out.push_back(x);
+        }
+    return out;
+}
+
+void setSamplerZones(PluginInstance& sampler, const std::vector<SampleZone>& zones) {
+    Json arr = Json::array();
+    for (const auto& z : zones) {
+        Json o = Json::object();
+        o["mediaId"] = z.mediaId;
+        o["name"] = z.name;
+        o["lo"] = static_cast<int64_t>(z.lo);
+        o["hi"] = static_cast<int64_t>(z.hi);
+        o["root"] = static_cast<int64_t>(z.root);
+        o["start"] = z.start;
+        o["end"] = z.end;
+        o["gainDb"] = z.gainDb;
+        arr.push(o);
+    }
+    if (!sampler.params.isObject()) sampler.params = Json::object();
+    sampler.params["zones"] = arr;
+    sampler.params["mode"] = std::string("multi");
+}
+
+namespace {
+SampleZone nextZone(const std::vector<SampleZone>& zones, const std::string& mediaId, const std::string& name) {
+    SampleZone z;
+    z.mediaId = mediaId;
+    z.name = name;
+    if (zones.empty()) {  // the first sample plays across the whole keyboard
+        z.lo = 0, z.hi = 127, z.root = 60;
+        return z;
+    }
+    // The next octave from C2 that no zone uses yet (an octave each, root on its C).
+    for (int lo = 36; lo + 11 <= 127; lo += 12) {
+        bool used = false;
+        for (const auto& o : zones)
+            if (!(lo + 11 < o.lo || lo > o.hi)) used = true;
+        if (!used) {
+            z.lo = lo, z.hi = lo + 11, z.root = lo;
+            return z;
+        }
+    }
+    z.lo = 120, z.hi = 127, z.root = 120;
+    return z;
+}
+// A full-keyboard first zone shrinks to its octave (C2) once a second sample arrives.
+void makeRoom(std::vector<SampleZone>& zones) {
+    for (auto& o : zones)
+        if (o.lo == 0 && o.hi == 127) {
+            o.lo = 36, o.hi = 47, o.root = 36;
+        }
+}
+}  // namespace
+
+bool addSamplerZoneFromMedia(Project& p, const std::string& trackId, const std::string& mediaId, int64_t start, int64_t end,
+                             const std::string& name) {
+    auto* s = samplerOf(p, trackId);
+    if (!s || !p.findMedia(mediaId)) return false;
+    auto zones = s->params.getString("mode", "chop") == "multi" ? samplerZones(*s) : std::vector<SampleZone>{};
+    if (!zones.empty()) makeRoom(zones);
+    auto z = nextZone(zones, mediaId, name);
+    z.start = std::max<int64_t>(0, start);
+    z.end = end;
+    zones.push_back(z);
+    setSamplerZones(*s, zones);
+    return true;
+}
+
+std::string addSamplerZone(Project& p, const std::string& packageDir, const std::string& trackId, const AudioBuffer& sample,
+                           const std::string& name) {
+    std::string tid = trackId;
+    if (!samplerOf(p, tid)) {
+        tid = addTrack(p, TrackKind::Instrument, "Sampler");
+        auto inst = makeBuiltin(kBuiltinSampler, "Ynot Sampler");
+        inst.id = newId();
+        inst.params = Json::object();
+        p.findTrack(tid)->instrument = inst;
+    }
+    const std::string mediaId = addMedia(p, packageDir, sample, "zone").id;
+    addSamplerZoneFromMedia(p, tid, mediaId, 0, -1, name);
+    return tid;
+}
+
+bool setSamplerZone(Project& p, const std::string& trackId, int index, const SampleZone& z) {
+    auto* s = samplerOf(p, trackId);
+    if (!s) return false;
+    auto zones = samplerZones(*s);
+    if (index < 0 || index >= static_cast<int>(zones.size())) return false;
+    SampleZone x = z;
+    x.lo = std::clamp(x.lo, 0, 127);
+    x.hi = std::clamp(x.hi, x.lo, 127);
+    x.root = std::clamp(x.root, 0, 127);
+    zones[static_cast<size_t>(index)] = x;
+    setSamplerZones(*s, zones);
+    return true;
+}
+
+bool removeSamplerZone(Project& p, const std::string& trackId, int index) {
+    auto* s = samplerOf(p, trackId);
+    if (!s) return false;
+    auto zones = samplerZones(*s);
+    if (index < 0 || index >= static_cast<int>(zones.size())) return false;
+    zones.erase(zones.begin() + index);
+    setSamplerZones(*s, zones);
+    return true;
 }
 
 std::vector<int64_t> detectSlices(const AudioBuffer& sample, int maxSlices) {

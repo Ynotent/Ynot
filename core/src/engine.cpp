@@ -398,7 +398,12 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                 const AudioBuffer* b = m ? media.get(*m) : nullptr;
                 if (m && !b)
                     issues_.push_back({t.id, "The sample in '" + t.name + "' is not available on this device yet."});
-                ts->instrument = makeSampler(t.instrument->params, b, sr);
+                std::vector<const AudioBuffer*> zoneBufs;  // multi mode: each zone's sample
+                for (const auto& z : samplerZones(*t.instrument)) {
+                    const MediaRef* zm = project.findMedia(z.mediaId);
+                    zoneBufs.push_back(zm ? media.get(*zm) : nullptr);
+                }
+                ts->instrument = makeSampler(t.instrument->params, b, sr, zoneBufs);
             } else {
                 ts->instrument = host.load(*t.instrument, sr, opts.maxBlock);
             }

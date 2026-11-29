@@ -54,6 +54,26 @@ std::vector<double> hann(int n) {
     return w;
 }
 
+// ---- Granular (an effect): 60 ms Hann grains at a fixed output hop, each read from where the
+// stretched timeline is, with no alignment: the grain edges are heard, like tape chopped into
+// pieces and spliced (stuttery when slowed, choppy when sped up). Pitch stays.
+AudioBuffer granular(const Planar& in, double ratio, double rate, int64_t outFrames) {
+    const int grain = std::max(64, static_cast<int>(rate * 0.06));
+    const int hop = grain / 2;
+    const auto w = hann(grain);
+    std::vector<std::vector<double>> out(in.ch.size(), std::vector<double>(static_cast<size_t>(outFrames), 0.0));
+    std::vector<double> weight(static_cast<size_t>(outFrames), 0.0);
+    for (int64_t o = 0; o < outFrames; o += hop) {
+        const auto src = static_cast<int64_t>(std::llround(static_cast<double>(o) / ratio));
+        for (int i = 0; i < grain && o + i < outFrames; ++i) {
+            const double g = w[static_cast<size_t>(i)];
+            for (size_t c = 0; c < in.ch.size(); ++c) out[c][static_cast<size_t>(o + i)] += g * in.at(c, src + i);
+            weight[static_cast<size_t>(o + i)] += g;
+        }
+    }
+    return fromPlanar(out, weight, outFrames, rate);
+}
+
 // ---- Varispeed: band-limited resampling (windowed sinc), so speeding up doesn't alias.
 AudioBuffer varispeed(const Planar& in, double rate, int64_t outFrames) {
     const double step = static_cast<double>(in.frames) / static_cast<double>(outFrames);  // input per output
@@ -383,6 +403,7 @@ const char* stretchModeId(StretchMode m) {
         case StretchMode::Varispeed: return "varispeed";
         case StretchMode::Slicing: return "slicing";
         case StretchMode::Rhythmic: return "rhythmic";
+        case StretchMode::Granular: return "granular";
     }
     return "poly";
 }
@@ -394,12 +415,14 @@ const char* stretchModeName(StretchMode m) {
         case StretchMode::Varispeed: return "Varispeed";
         case StretchMode::Slicing: return "Slicing";
         case StretchMode::Rhythmic: return "Rhythmic";
+        case StretchMode::Granular: return "Granular";
     }
     return "Poly";
 }
 
 std::optional<StretchMode> stretchModeFromId(const std::string& id) {
-    for (auto m : {StretchMode::Mono, StretchMode::Poly, StretchMode::Varispeed, StretchMode::Slicing, StretchMode::Rhythmic})
+    for (auto m : {StretchMode::Mono, StretchMode::Poly, StretchMode::Varispeed, StretchMode::Slicing, StretchMode::Rhythmic,
+                   StretchMode::Granular})
         if (id == stretchModeId(m)) return m;
     return std::nullopt;
 }
@@ -417,6 +440,7 @@ AudioBuffer timeStretch(const AudioBuffer& in, double ratio, StretchMode mode) {
         case StretchMode::Varispeed: return varispeed(planar, in.sampleRate, outFrames);
         case StretchMode::Mono: return wsola(planar, ratio, in.sampleRate, outFrames);
         case StretchMode::Poly: return phaseVocoder(planar, ratio, in.sampleRate, outFrames);
+        case StretchMode::Granular: return granular(planar, ratio, in.sampleRate, outFrames);
         case StretchMode::Slicing:
         case StretchMode::Rhythmic:
             return sliceStretch(planar, detectTransients(in), ratio, in.sampleRate, outFrames, mode == StretchMode::Rhythmic);

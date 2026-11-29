@@ -1134,6 +1134,35 @@ void Session::loadSampleFile(const std::string& trackId, const juce::File& file,
                     });
 }
 
+void Session::addFileAsZone(const std::string& samplerTrackId, const juce::File& file,
+                            std::function<void(const std::string&, const juce::String&)> done) {
+    if (!loaded_) return;
+    runInBackground([file] { return decodeAudioFile(file); },
+                    [this, samplerTrackId, file, done](DecodedAudio d) {
+                        if (!d.ok) {
+                            done({}, d.error);
+                            return;
+                        }
+                        std::string tid;
+                        edit([&](ynot::Project& p) {
+                            tid = ynot::addSamplerZone(p, dir_.getFullPathName().toStdString(), samplerTrackId, d.audio,
+                                                       file.getFileNameWithoutExtension().toStdString());
+                        });
+                        done(tid, {});
+                    });
+}
+
+std::string Session::addClipAsZone(const std::string& samplerTrackId, const std::string& trackId, const std::string& clipId) {
+    if (!loaded_ || !media_) return {};
+    const auto audio = ynot::clipAudio(project_, *media_, trackId, clipId);
+    if (audio.frames() <= 0) return {};
+    const auto* t = project_.findTrack(trackId);
+    const std::string name = t ? t->name : std::string("Region");
+    std::string tid;
+    edit([&](ynot::Project& p) { tid = ynot::addSamplerZone(p, dir_.getFullPathName().toStdString(), samplerTrackId, audio, name); });
+    return tid;
+}
+
 std::string Session::sendClipToSampler(const std::string& trackId, const std::string& clipId) {
     if (!loaded_ || !media_) return {};
     const auto audio = ynot::clipAudio(project_, *media_, trackId, clipId);
@@ -1158,6 +1187,7 @@ std::string Session::sendClipToSampler(const std::string& trackId, const std::st
 
 void Session::previewAudio(ynot::AudioBuffer audio) {
     if (audio.frames() <= 0) return;
+    previewRatio_ = audio.sampleRate > 0 ? sampleRate_ / audio.sampleRate : 1.0;
     if (std::abs(audio.sampleRate - sampleRate_) > 0.5) {  // linear resample to the device rate
         ynot::AudioBuffer r;
         r.sampleRate = sampleRate_;

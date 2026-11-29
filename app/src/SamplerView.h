@@ -4,6 +4,9 @@
 //     and most controllers). Drag a slice line to move it, double-click to add one,
 //     right-click a line to remove it. Click a slice or a pad to hear it.
 //   * Keys mode: the whole sample plays across the keyboard from the root note.
+//   * Multi mode (ASR-style keymap): several samples or chops, each on its own keys, pitched
+//     from its root. Drop audio files or regions on the panel to add them.
+//   * Play sample, then tap S: a chop lands where you are, on the fly.
 // Original Ynot design.
 #pragma once
 
@@ -14,7 +17,7 @@
 
 namespace ynotapp {
 
-class SamplerView : public juce::Component {
+class SamplerView : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer {
 public:
     SamplerView(Session& session, const Theme& theme);
     ~SamplerView() override;
@@ -34,6 +37,13 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& e) override;
     void mouseMove(const juce::MouseEvent& e) override;
     void visibilityChanged() override;
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+    // An audio region dropped from the tracks: it becomes a zone on the next free keys.
+    void addRegionAsZone(const std::string& trackId, const std::string& clipId);
+    // S while the sample plays (Play sample): a chop right there. True if it sliced.
+    bool sliceAtPlayPosition();
+    bool multiMode() const;
 
     static constexpr int kPads = 16;
 
@@ -52,6 +62,11 @@ private:
     juce::Rectangle<int> padBounds(int pad) const;
     void play(int note);
     void loadSample();
+    void addZoneFiles();
+    void timerCallback() override;
+    class ZoneEditor;
+    std::unique_ptr<ZoneEditor> zoneEditor_;
+    juce::TextButton playSample_{"Play sample"};
 
     Session& session_;
     const Theme& theme_;

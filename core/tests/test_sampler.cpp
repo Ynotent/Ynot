@@ -147,3 +147,41 @@ TEST("sampler: an audio clip can be sent to a new sampler") {
     const auto id = addSamplerTrack(p, dir, audio, "From clip");
     CHECK_EQ(samplerSlices(*samplerOf(p, id)).size(), size_t(3));
 }
+
+TEST("sampler: multi mode (keymap): each sample on its own keys, pitched from its root; chops as zones") {
+    auto dir = th::tempDir("sampler-multi");
+    Project p = song();
+    // First sample: the whole keyboard; second: it moves to C2's octave, the new one to C3's.
+    const auto id = addSamplerZone(p, dir, {}, tone(440, 1.0), "A440");
+    CHECK(samplerOf(p, id) != nullptr);
+    auto zones = samplerZones(*samplerOf(p, id));
+    CHECK(zones.size() == 1 && zones[0].lo == 0 && zones[0].hi == 127);
+    CHECK(addSamplerZone(p, dir, id, tone(220, 1.0), "A220") == id);
+    zones = samplerZones(*samplerOf(p, id));
+    CHECK(zones.size() == 2);
+    CHECK(zones[0].lo == 36 && zones[0].hi == 47 && zones[0].root == 36);
+    CHECK(zones[1].lo == 48 && zones[1].hi == 59 && zones[1].root == 48);
+    // Key 43 (G2) plays the A440 sample 7 semitones up; key 48 (C3) plays A220 at its own pitch.
+    p.findTrack(id)->midiClips.push_back({"m", 0, 4 * kTicksPerQuarter,
+                                          {{0, kTicksPerQuarter, 43, 100}, {2 * kTicksPerQuarter, kTicksPerQuarter, 48, 100}},
+                                          std::nullopt, {}});
+    PackageMediaProvider media(dir);
+    BuiltinPluginHost host;
+    auto out = renderProject(p, media, host, kSr, 0.5);
+    CHECK(std::abs(pitchIn(out, 0.1, 0.4) - 440 * std::pow(2.0, 7.0 / 12.0)) < 6);
+    CHECK(std::abs(pitchIn(out, 1.1, 1.4) - 220) < 3);
+    // A chop (part of a sample already in the song) as a zone; edit and remove zones.
+    const auto mediaId = zones[0].mediaId;
+    CHECK(addSamplerZoneFromMedia(p, id, mediaId, 1000, 20000, "Chop 1"));
+    zones = samplerZones(*samplerOf(p, id));
+    CHECK(zones.size() == 3 && zones[2].lo == 60 && zones[2].start == 1000 && zones[2].end == 20000);
+    auto z = zones[2];
+    z.root = 62;
+    CHECK(setSamplerZone(p, id, 2, z));
+    CHECK(samplerZones(*samplerOf(p, id))[2].root == 62);
+    CHECK(removeSamplerZone(p, id, 0));
+    CHECK(samplerZones(*samplerOf(p, id)).size() == 2);
+    // Saved with the song; zone audio counts as in use.
+    saveProjectPackage(p, dir);
+    CHECK(samplerZones(*samplerOf(loadProjectPackage(dir), id)).size() == 2);
+}

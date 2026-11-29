@@ -1,5 +1,7 @@
 #include "ynot/project_tools.hpp"
 
+#include "ynot/sampler.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -229,6 +231,8 @@ std::vector<MediaInfo> projectAudio(const Project& p, const std::string& package
         if (t.instrument) {
             const auto id = t.instrument->params.getString("mediaId", "");
             if (!id.empty()) uses[id].push_back({t.id, "", "sampler"});
+            for (const auto& z : samplerZones(*t.instrument))
+                if (!z.mediaId.empty()) uses[z.mediaId].push_back({t.id, "", "sampler zone"});
         }
     }
     std::vector<MediaInfo> out;

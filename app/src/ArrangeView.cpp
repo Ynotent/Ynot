@@ -786,6 +786,9 @@ public:
         // A region dragged out of the window: hand it to Finder / Explorer / another app as a
         // file (audio as WAV, MIDI as .mid), like a pro DAW.
         if (drag_.mode == DragMode::Move && !drag_.clip.clipId.empty()) {
+            // Over another panel of the window (the Sampler): show it can take the region.
+            regionOverPanel_ = owner_.canDropRegionAt && !getScreenBounds().contains(e.getScreenPosition()) &&
+                               owner_.canDropRegionAt(e.getScreenPosition());
             if (auto* top = getTopLevelComponent(); top && !top->getScreenBounds().contains(e.getScreenPosition())) {
                 const auto file = owner_.regionToFile(drag_.clip.trackId, drag_.clip.clipId);
                 drag_ = {};
@@ -822,7 +825,11 @@ public:
         } else if (drag_.mode == DragMode::Fade) {
             commitFadeDrag();
         } else if (drag_.mode == DragMode::Stretch && drag_.moved) commitStretchDrag();
-        else if (drag_.mode != DragMode::None && drag_.moved) commitDrag();
+        else if (drag_.mode == DragMode::Move && regionOverPanel_ && owner_.onRegionDroppedAt) {
+            regionOverPanel_ = false;
+            owner_.onRegionDroppedAt(e.getScreenPosition(), drag_.clip.trackId, drag_.clip.clipId);  // e.g. into the Sampler
+        } else if (drag_.mode != DragMode::None && drag_.moved) commitDrag();
+        regionOverPanel_ = false;
         drag_ = {};
         repaint();
     }
@@ -1499,7 +1506,8 @@ private:
                                  M{ynot::StretchMode::Poly, "Polyphonic: chords, pads, keys, full mixes"},
                                  M{ynot::StretchMode::Slicing, "Slicing: drums and percussion (hits stay sharp)"},
                                  M{ynot::StretchMode::Rhythmic, "Rhythmic: rhythm guitar, keys and other loops"},
-                                 M{ynot::StretchMode::Varispeed, "Varispeed: speed and pitch together, like tape"}})
+                                 M{ynot::StretchMode::Varispeed, "Speed (FX): speed and pitch together, like tape"},
+                                 M{ynot::StretchMode::Granular, "Granular (FX): stuttery tape-chop texture, pitch kept"}})
             m.addItem(label, true, md == mode, [this, &session, c, cur, clipMode, md = md] {
                 session.setDefaultStretchMode(md);
                 if (clipMode && *clipMode != md) owner_.stretchClip(c.trackId, c.clipId, cur, md);  // re-render
@@ -1564,6 +1572,7 @@ private:
     std::map<int, juce::Point<float>> touches_;
     juce::Point<float> longPressAt_;
     std::optional<juce::Point<float>> dropHint_;
+    bool regionOverPanel_ = false;
 };
 
 // ============================================================== ArrangeView
@@ -1767,6 +1776,25 @@ bool ArrangeView::splitSelectedAtPlayhead() {
     return ok;
 }
 
+
+bool ArrangeView::sliceAtPlayheadOnTheFly() {
+    if (!session_.hasProject()) return false;
+    if (hasSelection()) return splitSelectedAtPlayhead();
+    // Nothing selected: the selected track's region under the playhead.
+    const int64_t at = session_.positionTick();
+    const auto* t = session_.project().findTrack(focusedTrackId());
+    if (!t) return false;
+    std::string clip;
+    for (const auto& c : t->audioClips)
+        if (at > c.startTick && at < c.startTick + c.lengthTick) clip = c.id;
+    for (const auto& c : t->midiClips)
+        if (at > c.startTick && at < c.startTick + c.lengthTick) clip = c.id;
+    if (clip.empty()) return false;
+    bool ok = false;
+    const auto tid = t->id;
+    session_.edit([&](ynot::Project& p) { ok = ynot::splitClip(p, tid, clip, at).has_value(); });
+    return ok;
+}
 
 void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* target) {
     const auto* t = session_.project().findTrack(trackId);
@@ -2072,11 +2100,12 @@ void ArrangeView::changeTempoDialog(const std::string& trackId, const std::strin
     w->addTextEditor("to", juce::String(songBpm, 1), "New BPM (the song is " + juce::String(songBpm, 1) + ")");
     w->addComboBox("mode", {"Keep pitch: vocals and solo instruments (Monophonic)", "Keep pitch: chords and full mixes (Polyphonic)",
                             "Keep pitch: drums (Slicing)", "Keep pitch: rhythm loops (Rhythmic)",
-                            "Speed and pitch together, like tape (Varispeed)"},
+                            "Speed and pitch together, like tape (Speed FX)", "Grainy tape-chop effect (Granular FX)"},
                    "How");
     const auto mode = ynot::clipStretchMode(*a).value_or(session_.defaultStretchMode());
     const int modeIndex = mode == ynot::StretchMode::Mono ? 0 : mode == ynot::StretchMode::Poly ? 1
-                        : mode == ynot::StretchMode::Slicing ? 2 : mode == ynot::StretchMode::Rhythmic ? 3 : 4;
+                        : mode == ynot::StretchMode::Slicing ? 2 : mode == ynot::StretchMode::Rhythmic ? 3
+                        : mode == ynot::StretchMode::Granular ? 5 : 4;
     w->getComboBoxComponent("mode")->setSelectedItemIndex(modeIndex);
     w->addButton("Change", 1, juce::KeyPress(juce::KeyPress::returnKey));
     w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
@@ -2091,8 +2120,8 @@ void ArrangeView::changeTempoDialog(const std::string& trackId, const std::strin
             return;
         }
         static const ynot::StretchMode modes[] = {ynot::StretchMode::Mono, ynot::StretchMode::Poly, ynot::StretchMode::Slicing,
-                                                  ynot::StretchMode::Rhythmic, ynot::StretchMode::Varispeed};
-        const int idx = std::clamp(w->getComboBoxComponent("mode")->getSelectedItemIndex(), 0, 4);
+                                                  ynot::StretchMode::Rhythmic, ynot::StretchMode::Varispeed, ynot::StretchMode::Granular};
+        const int idx = std::clamp(w->getComboBoxComponent("mode")->getSelectedItemIndex(), 0, 5);
         safe->stretchClip(trackId, clipId, from / to, modes[idx]);  // faster tempo = shorter
     }), true);
 }
@@ -2737,7 +2766,9 @@ bool ArrangeView::keyPressed(const juce::KeyPress& key) {
                 return session_.setTrackMute(t->id, !t->mute), true;
             return false;
         }
-        case 's': {  // solo the selected track
+        case 's': {  // slice on the fly (sampler playing, or the song playing); stopped: solo
+            if (onSliceKey && onSliceKey()) return true;
+            if (session_.isPlaying() && sliceAtPlayheadOnTheFly()) return true;
             if (const auto* t = session_.project().findTrack(focusedTrackId()))
                 return session_.setTrackSolo(t->id, !t->solo), true;
             return false;

@@ -308,3 +308,16 @@ developers also ship VST3/AU versions of those.
 - The **velocity graph** under the grid shows the selected sound's hits: drag to shape them.
 - **Humanize**: small random velocity and timing changes (Cmd+Z undoes).
 - Swing 50-75%, grid 1/8 to 1/32 and triplets, 1-8 bars; timing is sample-accurate.
+
+## Sampler keymap (Multi mode) and slicing on the fly
+- Sampler mode **Multi: samples on key ranges**: drop audio files or drag audio regions onto the
+  Sampler; each becomes a zone on the next free octave, pitched from its root key (the first
+  one spans the whole keyboard). Set each zone's lowest key, highest key and root; overlapping
+  zones layer. Plays from your MIDI keyboard like any instrument.
+- **S** slices on the fly: in the Sampler (Chop), press Play sample and tap S to drop a chop
+  there; while the song plays, S cuts the selected region (or the selected track's region under
+  the playhead) at the playhead; stopped, S solos the track.
+
+## Time stretch modes
+Monophonic, Polyphonic, Slicing, Rhythmic (pitch kept), Speed (FX: speed and pitch together, like
+tape) and Granular (FX: a stuttery tape-chop texture).

@@ -1645,6 +1645,22 @@ public:
                     expect(panel.getWidth() > 600, "Expand makes the controls bigger");
                     closeAllPluginWindows();
                 }
+                {  // S: slice on the fly while playing; stopped, S solos
+                    av.clearSelection();
+                    av.focusTrack(kid);
+                    const auto c0 = keys()->midiClips[0];
+                    const size_t before = keys()->midiClips.size();
+                    s.seekToTick(c0.startTick + c0.lengthTick / 2);
+                    s.play();
+                    press('s', 0, 's');
+                    s.stop();
+                    expect(keys()->midiClips.size() == before + 1, "S while playing slices the region under the playhead");
+                    s.undo();
+                    const bool soloBefore = keys()->solo;
+                    press('s', 0, 's');
+                    expect(keys()->solo != soloBefore, "S while stopped solos the track (like before)");
+                    press('s', 0, 's');
+                }
                 {  // Drag regions out (files) and MIDI files back in
                     const auto mid = av.regionToFile(kid, keys()->midiClips[0].id);
                     const size_t notes = keys()->midiClips[0].notes.size();

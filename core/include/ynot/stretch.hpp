@@ -31,13 +31,15 @@
 
 namespace ynot {
 
-enum class StretchMode { Mono, Poly, Varispeed, Slicing, Rhythmic };
+// Mono, Poly, Slicing and Rhythmic keep the pitch; Varispeed is speed (like tape: pitch moves
+// with tempo); Granular is an effect: fixed grains laid end to end, a stuttery tape-chop texture.
+enum class StretchMode { Mono, Poly, Varispeed, Slicing, Rhythmic, Granular };
 
 constexpr double kMinStretchRatio = 0.25;  // 4x faster
 constexpr double kMaxStretchRatio = 4.0;   // 4x slower
 
-const char* stretchModeId(StretchMode m);    // "mono", "poly", "varispeed", "slicing", "rhythmic"
-const char* stretchModeName(StretchMode m);  // "Mono", "Poly", "Varispeed", "Slicing", "Rhythmic"
+const char* stretchModeId(StretchMode m);    // "mono", "poly", "varispeed", "slicing", "rhythmic", "granular"
+const char* stretchModeName(StretchMode m);  // "Mono", "Poly", "Varispeed", "Slicing", "Rhythmic", "Granular"
 // Where the hits are (frame positions, always starting with 0), as Slicing/Rhythmic cut them.
 std::vector<int64_t> detectTransients(const AudioBuffer& in);
 std::optional<StretchMode> stretchModeFromId(const std::string& id);
