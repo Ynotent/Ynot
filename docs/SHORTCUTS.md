@@ -353,3 +353,15 @@ Open it from a channel's **Input** slot (Mixer/Inspector) > **Input Pre (mic pre
 | Presets | Vocal, Rap vocal, Acoustic guitar, Guitar amp, Kick / bass amp, Drum overheads, Loud source, Voice / podcast, Warm and thick |
 | Meter | green/yellow is good; the top light turns red on a clip (click to clear) |
 The preamp is on the input itself, so what you hear while monitoring is what's recorded. Settings belong to this computer's inputs, not the song, and are kept between sessions.
+
+## Loop Browser (O)
+| Keys / action | Does |
+|---|---|
+| O | Open / close the Loop Browser (also Track > Loop Browser) |
+| Click a loop | Preview it, in the song's tempo ("Preview in song tempo") |
+| Double-click, or Add to song | Put it at the playhead on a new track |
+| Drag a loop onto a track | Drops it there |
+| Follow song tempo | Loops you add are stretched to the song's tempo (4 bars stay 4 bars) |
+| Drums / Bass / Keys / ... | Filter by kind; the search box matches name, kind, key and tempo |
+| Add folder... / Rescan | Your own loop folders; Music/Ynot/Loops is always included |
+Tempo and key come from the loop's name ("Dusty Keys 92bpm Am.wav"), or the tempo from its length. Ynot's factory loops (green dot) are royalty-free.

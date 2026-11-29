@@ -1,5 +1,7 @@
 #include "MainComponent.h"
 
+#include "LoopBrowser.h"
+
 #include "YnotFolders.h"
 
 #include "NewSongPanel.h"
@@ -466,6 +468,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
 }
 
 MainComponent::~MainComponent() {
+    LoopBrowser::closeWindow();
     arrange_.moodPainter = nullptr;
     if (mood_) mood_->onBackgroundFrame = nullptr, mood_->onSettingsChanged = nullptr, mood_->onTogglePlay = nullptr;
     mood_.reset();  // its timer and full-screen view go before the tracks it paints into
@@ -782,6 +785,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     }
     if (!key.getModifiers().isCommandDown() && !key.getModifiers().isCtrlDown() && !key.getModifiers().isAltDown()) {
         const auto ch = key.getTextCharacter();
+        if ((ch == 'o' || ch == 'O') && session_.hasProject()) return LoopBrowser::show(session_, theme_, true), true;
         if (ch == 'r' || ch == '*') return session_.hasProject() ? (toggleRecording(), true) : false;
         if (ch == 'c' || ch == 'C' || ch == '/') {
             session_.setLoopEnabled(!session_.loopEnabled());
@@ -1774,6 +1778,8 @@ void MainComponent::addTrackItems(juce::PopupMenu& m) {
     });
     m.addItem("Sampler track (Ynot Sampler: chop a sample onto pads)...", session_.hasProject(), false,
               [this] { newSamplerTrack(); });
+    m.addItem("Loop Browser (O): factory loops and your own, in the song's tempo...", session_.hasProject(), false,
+              [this] { LoopBrowser::show(session_, theme_); });
     m.addItem("Sound from Ynot Packs (royalty-free)...", session_.hasProject(), false, [this] {
         SoundPacksPanel::show(session_, theme_, [this](const std::string& id) { openSampler(id); });
     });

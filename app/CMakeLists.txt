@@ -42,6 +42,7 @@ set(YNOT_APP_SOURCES
     src/VisualizerStudio.cpp
     src/PluginManager.cpp
     src/PreampPanel.cpp
+    src/LoopBrowser.cpp
     src/MidiFileIO.cpp
     src/StepSequencerView.cpp
     src/TunePanel.cpp

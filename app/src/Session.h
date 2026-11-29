@@ -337,6 +337,19 @@ public:
     std::string addPackSoundToSampler(const std::string& soundId);
     std::string addPackSoundAsClip(const std::string& soundId);  // new audio track, at the playhead
 
+    // Loops follow the song's tempo: a file the Loop Browser knows the tempo of is stretched to
+    // the song's tempo when it's added (dragged in, double-clicked or imported).
+    void setLoopTempo(const juce::File& file, double bpm);
+    double loopTempo(const juce::File& file) const;
+    void setLoopsFollowTempo(bool on) { loopsFollowTempo_ = on; }
+    bool loopsFollowTempo() const { return loopsFollowTempo_; }
+    // Stretches the clip recorded at loopBpm to the song's tempo where it starts.
+    void followSongTempo(const std::string& clipId, double loopBpm);
+    // A factory loop as a clip at the playhead (new track), in the song's tempo. Returns the clip id.
+    std::string addFactoryLoop(const std::string& soundId);
+    std::string lastImportedClip() const { return lastImportedClip_; }
+    void setLoopStretchSyncForTesting(bool on) { loopStretchSync_ = on; }
+
     // ---- Songs in shared/synced folders (Dropbox, Google Drive, OneDrive, iCloud Drive):
     // when someone else's saved version arrives, `onChangedOnDisk(hasLocalChanges)` is called
     // (reload silently when there are no local changes). Recordings that finish syncing later
@@ -490,6 +503,9 @@ private:
     ynot::MidiRecordMode midiRecordMode_ = ynot::MidiRecordMode::NewRegion;  // like a pro DAW: a new region
     static constexpr int kMaxMeteredInputs = 64;
     static constexpr int kPreampFrames = 8192;
+    std::map<juce::String, double> loopTempos_;
+    bool loopsFollowTempo_ = true, loopStretchSync_ = false;
+    std::string lastImportedClip_;
     mutable juce::SpinLock preampLock_;
     std::array<ynot::PreampSettings, kMaxPreampInputs> preampSettings_{};
     std::atomic<bool> preampDirty_{true}, anyPreamp_{false};

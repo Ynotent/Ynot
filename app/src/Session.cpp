@@ -1423,6 +1423,40 @@ std::string Session::addPackSoundAsClip(const std::string& soundId) {
     return id;
 }
 
+void Session::setLoopTempo(const juce::File& file, double bpm) {
+    if (bpm > 0) loopTempos_[file.getFullPathName()] = bpm;
+}
+
+double Session::loopTempo(const juce::File& file) const {
+    const auto it = loopTempos_.find(file.getFullPathName());
+    return it == loopTempos_.end() ? 0.0 : it->second;
+}
+
+void Session::followSongTempo(const std::string& clipId, double loopBpm) {
+    if (clipId.empty() || loopBpm <= 0) return;
+    for (const auto& t : project_.tracks)
+        for (const auto& c : t.audioClips)
+            if (c.id == clipId) {
+                const double ratio = ynot::loopStretchRatio(loopBpm, project_.tempoAt(c.startTick));
+                if (std::abs(ratio - 1.0) < 0.002 || ratio < ynot::kMinStretchRatio || ratio > ynot::kMaxStretchRatio) return;
+                if (loopStretchSync_) {
+                    stretchClipNow(t.id, clipId, ratio, defaultStretchMode_);
+                    return;
+                }
+                const auto trackId = t.id;  // the loop below may be invalidated by the edit
+                stretchClip(trackId, clipId, ratio, defaultStretchMode_, [this](const juce::String&) {
+                    if (onChange) onChange();
+                });
+                return;
+            }
+}
+
+std::string Session::addFactoryLoop(const std::string& soundId) {
+    const auto clipId = addPackSoundAsClip(soundId);
+    if (const auto* s = ynot::findPackSound(soundId); s && loopsFollowTempo_) followSongTempo(clipId, s->bpm);
+    return clipId;
+}
+
 void Session::setMidiClockOut(bool on) {
     midiClock_.setEnabled(on);
     midiControls_->setClockOut(on);
@@ -1523,12 +1557,17 @@ juce::String Session::commitImport(const juce::File& file, const DecodedAudio& d
             target = ynot::addTrack(p, ynot::TrackKind::Audio, file.getFileNameWithoutExtension().toStdString());
         const auto clipId = ynot::importAudioClip(p, dir_.getFullPathName().toStdString(), target, decoded.audio, startTick);
         ok = !clipId.empty();
+        lastImportedClip_ = clipId;
         // Remember which file it was, for sample clearance.
         if (const auto* t = ok ? p.findTrack(target) : nullptr)
             for (const auto& c : t->audioClips)
                 if (c.id == clipId) ynot::noteImportedFile(p, c.mediaId, file.getFileName().toStdString());
     });
     save();  // the media file is already in the package; keep project.json in step
+    if (ok && loopsFollowTempo_) {
+        const double bpm = loopTempo(file);
+        if (bpm > 0) followSongTempo(lastImportedClip_, bpm);
+    }
     return ok ? juce::String() : juce::String("Couldn't add the audio to the project.");
 }
 

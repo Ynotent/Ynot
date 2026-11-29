@@ -30,6 +30,7 @@
 #include "VisualizerStudio.h"
 #include "PluginManager.h"
 #include "PreampPanel.h"
+#include "LoopBrowser.h"
 #include "YnotFolders.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
@@ -461,6 +462,39 @@ static int runSmokeTest(const juce::File& dir) {
         c = find();
         expect(err.isEmpty() && c && std::abs(c->lengthTick - len) <= 1 && !ynot::clipStretchMode(*c),
                "reset returns the clip to its original audio and length");
+    }
+
+    {   // Loops follow the song's tempo: a 4-bar loop at 100 BPM lands as 4 bars of the song.
+        const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ynot-loop-test");
+        dir.createDirectory();
+        const auto f = dir.getChildFile("Test Beat 100bpm.wav");
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os(new juce::FileOutputStream(f));
+            f.deleteFile();
+            os.reset(new juce::FileOutputStream(f));
+            std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(os.get(), 48000, 1, 16, {}, 0));
+            os.release();
+            juce::AudioBuffer<float> b(1, 48000 * 96 / 10);  // 9.6 s = 4 bars at 100 BPM
+            for (int i = 0; i < b.getNumSamples(); ++i) b.setSample(0, i, (i % 28800) < 400 ? 0.8f : 0.f);  // a hit each beat
+            w->writeFromAudioSampleBuffer(b, 0, b.getNumSamples());
+        }
+        auto info = ynot::parseLoopName(f.getFileName().toStdString());
+        expect(info.bpm == 100, "Loop Browser: the loop's tempo is read from its name");
+        session.setLoopTempo(f, info.bpm);
+        session.setLoopStretchSyncForTesting(true);
+        const auto err = session.importAudioFileNow(f, {}, 0);
+        session.setLoopStretchSyncForTesting(false);
+        const ynot::AudioClip* clip = nullptr;
+        for (const auto& t : session.project().tracks)
+            for (const auto& c : t.audioClips)
+                if (c.id == session.lastImportedClip()) clip = &c;
+        const int64_t fourBars = session.project().barTicks() * 4;
+        expect(err.isEmpty() && clip && std::abs(clip->lengthTick - fourBars) <= fourBars / 200,
+               "Loop Browser: a loop added to the song follows the song's tempo (4 bars stay 4 bars)");
+        session.undo();  // stretch
+        session.undo();  // import
+        dir.deleteRecursively();
     }
 
     {   // Audio interface: inputs by channel, input meters, main output pair, buffer size.
@@ -2059,6 +2093,27 @@ public:
                         shot->setSize(960, 540);
                         aiPanel_ = std::move(shot);
                     }
+                }
+                if (which == "loops") {  // the Loop Browser with factory loops and some of "yours"
+                    auto lb = std::make_unique<LoopBrowser>(*session_, panelTheme);
+                    auto loops = std::vector<ynot::LoopInfo>{};
+                    for (const char* n : {"Dusty Keys 92bpm Am.wav", "Trap Hats 140 F#m.wav", "Funk Guitar Strum 105bpm E.wav",
+                                          "Lofi Vox Chop Ebmaj 85 bpm.wav", "Sub Bass 808 140bpm Fm.wav"}) {
+                        auto l = ynot::parseLoopName(n);
+                        l.path = std::string("/demo/") + n;
+                        l.seconds = l.bpm > 0 ? 4 * 240.0 / l.bpm : 4;
+                        ynot::completeLoopInfo(l);
+                        loops.push_back(l);
+                    }
+                    for (const auto& s : ynot::packSounds())
+                        if (s.kind == "loop") {
+                            ynot::LoopInfo l = ynot::parseLoopName(s.name);
+                            l.id = s.id, l.name = s.name, l.factory = true, l.bpm = s.bpm, l.key = s.key, l.bars = s.bars;
+                            if (s.key.empty()) l.category = "Drums";
+                            loops.push_back(l);
+                        }
+                    lb->setLoopsForTesting(loops);
+                    aiPanel_ = std::move(lb);
                 }
                 if (which == "preamp") {  // Input Pre on input 1 with the Vocal preset
                     session_->setPreamp(0, ynot::preampPresets()[1].settings);
