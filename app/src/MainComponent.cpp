@@ -2,6 +2,7 @@
 
 #include "NewSongPanel.h"
 #include "MoodLight.h"
+#include "VisualizerStudio.h"
 #include "ynot/song_templates.hpp"
 
 #include "AiPanel.h"
@@ -316,8 +317,10 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     moodMenuButton_.setTooltip("Mood light options");
     moodMenuButton_.onClick = [this] { mood_->menu().showMenuAsync(juce::PopupMenu::Options().withTargetComponent(moodMenuButton_)); };
     mood_->onBackgroundFrame = [this](const std::optional<ynot::MoodFrame>& f) { arrange_.setMood(f); };
+    arrange_.moodPainter = [this](juce::Graphics& g, juce::Rectangle<float> a, float s) { if (mood_) mood_->paint(g, a, s); };
     mood_->onSettingsChanged = [this] { updateMoodButton(); };
     mood_->onTogglePlay = [this] { togglePlay(); };
+    mood_->onOpenStudio = [this] { if (session_.hasProject()) VisualizerStudio::show(session_, theme_); };
     for (auto* b : {&moodButton_, &moodMenuButton_}) {
         b->setMouseClickGrabsKeyboardFocus(false);
         addChildComponent(*b);
@@ -443,6 +446,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
 }
 
 MainComponent::~MainComponent() {
+    arrange_.moodPainter = nullptr;
     if (mood_) mood_->onBackgroundFrame = nullptr, mood_->onSettingsChanged = nullptr, mood_->onTogglePlay = nullptr;
     mood_.reset();  // its timer and full-screen view go before the tracks it paints into
 #if JUCE_MAC
@@ -1247,6 +1251,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Save", cmd + "S", hasSong, false, [this] { session_.save(); refresh(); });
             add("Save As...", shift + cmd + "S", hasSong, false, [this] { saveAs(); });
             add("Export...", cmd + "E", hasSong, false, [this] { ExportPanel::show(session_, theme_); });
+            add("Export Visualizer Video (Visualizer Studio)...", {}, hasSong, false, [this] { VisualizerStudio::show(session_, theme_); });
             {
                 const int open = hasSong ? ynot::unclearedCount(session_.project()) : 0;
                 add(open > 0 ? "Sample Clearance... (" + juce::String(open) + " not cleared)" : juce::String("Sample Clearance..."), {},
@@ -1850,6 +1855,7 @@ void MainComponent::addAiItems(juce::PopupMenu& m) {
     m.addSectionHeader("Ynot AI (runs on this device)");
     m.addItem("Mix Assistant (mix and master my song)...", hasSong, false, [this] { MixAssistantPanel::show(session_, theme_); });
     m.addItem("Music Video Maker (free, on this computer)...", hasSong, false, [this] { VideoEditor::show(session_, theme_); });
+    m.addItem("Visualizer Studio (visualizer video to post)...", hasSong, false, [this] { VisualizerStudio::show(session_, theme_); });
     m.addItem("Make an Original Idea from a Reference Song...", hasSong, false,
               [this] { InspirePanel::chooseReferenceAndShow(session_, theme_); });
     m.addItem("Detect Key & Chords...", hasSong, false, [this] { AiResultsPanel::detectKeyAndChords(session_, theme_); });

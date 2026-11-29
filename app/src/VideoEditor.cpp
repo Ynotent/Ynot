@@ -1,5 +1,7 @@
 #include "VideoEditor.h"
 
+#include "ynot/visual_scenes.hpp"
+
 #include "AiVideoPanel.h"
 #include "LyricsRecognizer.h"
 #include "MovieReader.h"
@@ -42,6 +44,7 @@ juce::String clipLabel(const ynot::VideoClip& c) {
         case ynot::VideoClipKind::Movie:
             return juce::File(juce::String(c.media)).getFileNameWithoutExtension() + (c.synced ? "  (synced)" : "");
         case ynot::VideoClipKind::Visualizer:
+            if (c.style >= 3) return juce::String("Visualizer: ") + ynot::visualSceneName(static_cast<ynot::VisualScene>(std::min(c.style - 3, ynot::kVisualSceneCount - 1)));
             return juce::String("Visualizer: ") + (c.style == 1 ? "Wave" : c.style == 2 ? "Ring" : "Bars");
         case ynot::VideoClipKind::Gradient: return "Gradient";
         case ynot::VideoClipKind::Title: return "Title: " + juce::String(c.text);

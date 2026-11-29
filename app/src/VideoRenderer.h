@@ -6,10 +6,12 @@
 
 #include <juce_graphics/juce_graphics.h>
 
+#include <array>
 #include <map>
 #include <memory>
 
 #include "ynot/video_edit.hpp"
+#include "ynot/visual_scenes.hpp"
 #include "ynot/visualizer.hpp"
 
 namespace ynotapp {
@@ -58,6 +60,8 @@ private:
     juce::Image layer_;
     ynot::VisualFrame empty_;
     int threads_ = 0;
+    std::vector<ynot::SceneDrive> drives_;  // scene motion per frame (the edit's visual sync)
+    std::array<juce::Colour, 3> sceneColours_;
 };
 
 // Photo formats the browser accepts.

@@ -498,6 +498,12 @@ Json videoEditToJson(const VideoEdit& e) {
     st["outline"] = cs.outline;
     j["captionStyle"] = st;
     j["showCaptions"] = e.showCaptions;
+    if (e.visualSync != 0) j["visualSync"] = static_cast<int64_t>(e.visualSync);
+    if (e.visualColours[0] || e.visualColours[1] || e.visualColours[2]) {
+        Json cols = Json::array();
+        for (auto c : e.visualColours) cols.push(static_cast<int64_t>(c));
+        j["visualColours"] = cols;
+    }
     return j;
 }
 
@@ -574,6 +580,9 @@ VideoEdit videoEditFromJson(const Json& j) {
         cs.outline = st->getBool("outline", true);
     }
     e.showCaptions = j.getBool("showCaptions", true);
+    e.visualSync = static_cast<int>(j.getInt("visualSync", 0));
+    if (const Json* cols = j.find("visualColours"); cols && cols->isArray())
+        for (size_t i = 0; i < 3 && i < cols->size(); ++i) e.visualColours[i] = static_cast<uint32_t>(cols->asArray()[i].asInt());
     closeUpStoryline(e);
     return e;
 }

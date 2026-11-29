@@ -10,6 +10,7 @@
 
 #include "Session.h"
 #include "ynot/mood_light.hpp"
+#include "ynot/visual_scenes.hpp"
 
 namespace ynotapp {
 
@@ -18,6 +19,7 @@ struct MoodSettings {
     ynot::MoodStyle style = ynot::MoodStyle::Chill;
     ynot::MoodMotion motion = ynot::MoodMotion::Beat;
     bool fullScreen = false;  // else behind the tracks
+    int scene = 0;            // -1 = Glow (soft colour wash); else a visualizer scene (ynot::VisualScene)
     static MoodSettings load();
     void save() const;
 };
@@ -36,8 +38,11 @@ public:
     std::function<void(const std::optional<ynot::MoodFrame>&)> onBackgroundFrame;  // nullopt: off
     std::function<void()> onSettingsChanged;  // e.g. the full-screen view was closed with Esc
     std::function<void()> onTogglePlay;       // Space in the full-screen view
+    std::function<void()> onOpenStudio;       // "Export a visualizer video..."
     juce::PopupMenu menu();                   // the ▾ menu
     const std::optional<ynot::MoodFrame>& frame() const { return frame_; }
+    // Draws the current look (the glow, or the scene following the live music).
+    void paint(juce::Graphics& g, juce::Rectangle<float> area, float strength) const;
     void tickForTesting() { timerCallback(); }
     bool fullScreenOpen() const { return window_ != nullptr; }
 
@@ -48,6 +53,10 @@ private:
     Session& session_;
     std::optional<ynot::MoodFrame> frame_;
     double level_ = 0;
+    ynot::LiveVisualState live_;
+    ynot::SceneDrive drive_;
+    std::vector<float> samples_;
+    int64_t lastBeat_ = -1;
     std::unique_ptr<juce::DocumentWindow> window_;
 };
 

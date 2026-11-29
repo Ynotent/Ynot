@@ -146,7 +146,8 @@ public:
     std::function<void(const juce::String&)> onMessage;
     std::function<void()> onLoopChanged;
     // Mood light behind the tracks (nullopt: off).
-    void setMood(const std::optional<ynot::MoodFrame>& frame);  // the loop was drawn, moved or switched in the ruler  // short status note for the user
+    void setMood(const std::optional<ynot::MoodFrame>& frame);
+    std::function<void(juce::Graphics&, juce::Rectangle<float>, float)> moodPainter;  // set: draws the mood  // the loop was drawn, moved or switched in the ruler  // short status note for the user
 
     // While the on-screen keyboard is open, letter keys play notes instead of editing.
     void setMusicalTyping(bool on) { musicalTyping_ = on; }

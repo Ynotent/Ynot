@@ -496,7 +496,10 @@ public:
     void paint(juce::Graphics& g) override {
         auto& th = owner_.theme_;
         g.fillAll(th.background);
-        if (owner_.mood_) paintMood(g, getLocalBounds().toFloat(), *owner_.mood_, 0.95f);  // Mood light behind the tracks
+        if (owner_.mood_) {  // Mood light behind the tracks
+            if (owner_.moodPainter) owner_.moodPainter(g, getLocalBounds().toFloat(), 0.95f);
+            else paintMood(g, getLocalBounds().toFloat(), *owner_.mood_, 0.95f);
+        }
         const auto& p = owner_.session_.project();
         const int beatsPerBar = std::max(1, p.timeSigNumerator);
         for (auto& row : rows()) {

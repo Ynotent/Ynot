@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "SceneVisualizer.h"
+
 namespace ynotapp {
 
 namespace {
@@ -19,7 +21,7 @@ public:
     std::function<void()> onExit, onSpace;
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colours::black);
-        if (const auto& f = c_.frame()) paintMood(g, getLocalBounds().toFloat(), *f, 1.f);
+        if (c_.frame()) c_.paint(g, getLocalBounds().toFloat(), 1.f);
         if (juce::Time::getMillisecondCounter() - shownAt_ < 4000) {  // a hint for a few seconds
             g.setColour(juce::Colours::white.withAlpha(0.6f));
             g.setFont(juce::FontOptions(16.f));
@@ -78,6 +80,7 @@ MoodSettings MoodSettings::load() {
         s.style = ynot::moodStyleFromId(j.getProperty("style", "chill").toString().toStdString());
         s.motion = j.getProperty("motion", "beat").toString() == "steady" ? ynot::MoodMotion::Steady : ynot::MoodMotion::Beat;
         s.fullScreen = false;  // always starts behind the tracks
+        s.scene = static_cast<int>(j.getProperty("scene", 0));
     }
     return s;
 }
@@ -87,6 +90,7 @@ void MoodSettings::save() const {
     o->setProperty("on", on);
     o->setProperty("style", juce::String(ynot::moodStyleId(style)));
     o->setProperty("motion", motion == ynot::MoodMotion::Steady ? "steady" : "beat");
+    o->setProperty("scene", scene);
     settingsFile().getParentDirectory().createDirectory();
     settingsFile().replaceWithText(juce::JSON::toString(juce::var(o)));
 }
@@ -142,6 +146,21 @@ void MoodController::apply() {
     if (settings.on) timerCallback();
 }
 
+void MoodController::paint(juce::Graphics& g, juce::Rectangle<float> area, float strength) const {
+    if (!frame_) return;
+    if (settings.scene < 0) {
+        paintMood(g, area, *frame_, strength);
+        return;
+    }
+    // The mood's colours (they move with the beat or drift), made bright for the scene.
+    SceneColours c;
+    for (size_t i = 0; i < 3; ++i) {
+        const auto& m = frame_->colours[i];
+        c[i] = juce::Colour::fromFloatRGBA(m.r, m.g, m.b, 1.f);
+    }
+    drawScene(g, area, static_cast<ynot::VisualScene>(std::min(settings.scene, ynot::kVisualSceneCount - 1)), live_.frame, drive_, c, strength);
+}
+
 void MoodController::openWindow() {
     window_ = std::make_unique<MoodWindow>(*this, [this] {
         settings.fullScreen = false;  // Esc / close: back to the tracks
@@ -168,6 +187,28 @@ void MoodController::timerCallback() {
     level_ += (target - level_) * (target > level_ ? 0.5 : 0.08);
     frame_ = ynot::moodFrame(settings.style, settings.motion, juce::Time::getMillisecondCounterHiRes() / 1000.0, beats, perBar,
                              level_, session_.isPlaying());
+    // The scene follows the live music: spectrum, bass and beats from what's playing; the beat
+    // and bar hits come from the song's own grid while it plays.
+    if (settings.scene >= 0) {
+        const double dt = 1.0 / 30.0;
+        session_.recentOutput(samples_, 2048);
+        const auto& vf = ynot::analyzeLive(live_, samples_.data(), static_cast<int>(samples_.size()), std::max(8000.0, session_.sampleRate()), dt);
+        const auto beatNow = static_cast<int64_t>(std::floor(beats));
+        const bool beatStart = session_.isPlaying() && beatNow != lastBeat_ && lastBeat_ >= 0;
+        const bool barStart = beatStart && beatNow % perBar == 0;
+        lastBeat_ = session_.isPlaying() ? beatNow : -1;
+        ynot::VisualFrame f = vf;
+        auto sync = ynot::VisualSync::Beat;
+        if (settings.motion == ynot::MoodMotion::Steady) {  // steady: ignores the beat, gentle flow
+            sync = ynot::VisualSync::Energy;
+            f.level = 0.35f;
+        } else if (settings.style == ynot::MoodStyle::Chill || settings.style == ynot::MoodStyle::Ocean ||
+                   settings.style == ynot::MoodStyle::Forest) {
+            sync = ynot::VisualSync::Energy;  // calmer moods flow with the energy instead of hitting
+        }
+        drive_ = ynot::stepDrive(drive_, f, dt, sync, beatStart, barStart);
+        live_.frame = vf;
+    }
     if (window_) {
         if (auto* c = window_->getContentComponent()) c->repaint();
         if (onBackgroundFrame) onBackgroundFrame(std::nullopt);  // full screen: the tracks stay plain
@@ -196,6 +237,20 @@ juce::PopupMenu MoodController::menu() {
         apply();
         if (onSettingsChanged) onSettingsChanged();
     });
+    m.addSectionHeader("Visual");
+    m.addItem("Glow (soft colour wash)", true, settings.scene < 0, [this] {
+        settings.scene = -1;
+        settings.on = true;
+        apply();
+        if (onSettingsChanged) onSettingsChanged();
+    });
+    for (int i = 0; i < ynot::kVisualSceneCount; ++i)
+        m.addItem(ynot::visualSceneName(static_cast<ynot::VisualScene>(i)), true, settings.scene == i, [this, i] {
+            settings.scene = i;
+            settings.on = true;
+            apply();
+            if (onSettingsChanged) onSettingsChanged();
+        });
     m.addSectionHeader("Colours");
     for (const auto& [style, name] : ynot::moodStyles())
         m.addItem(name, true, settings.style == style, [this, s = style] {
@@ -216,6 +271,10 @@ juce::PopupMenu MoodController::menu() {
         settings.fullScreen = true;
         apply();
         if (onSettingsChanged) onSettingsChanged();
+    });
+    m.addSeparator();
+    m.addItem("Export a visualizer video (Visualizer Studio)...", onOpenStudio != nullptr, false, [this] {
+        if (onOpenStudio) onOpenStudio();
     });
     return m;
 }

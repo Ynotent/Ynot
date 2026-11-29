@@ -26,6 +26,8 @@
 #include "PluginWindow.h"
 #include "NewSongPanel.h"
 #include "MoodLight.h"
+#include "SceneVisualizer.h"
+#include "VisualizerStudio.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
 #include "VideoRenderer.h"
@@ -1712,6 +1714,42 @@ public:
                 ok += img.isValid() && img.getPixelAt(135, 240).getBrightness() > 0.02f;
             }
             expect(ok == static_cast<int>(ynot::videoLooks().size()), "every look renders a visible frame");
+            {  // Visualizer Studio: every template renders a lit frame, and exports.
+                int lit = 0;
+                for (const auto& t : ynot::visualTemplates()) {
+                    ynot::VideoEdit ve = base;
+                    ve.clips.clear();
+                    ve.lookId = t.lookId;
+                    ve.visualSync = static_cast<int>(t.sync);
+                    ve.visualColours = t.colours;
+                    ve.visualizerOverlay = false;
+                    ynot::VideoClip sc;
+                    sc.id = "scene";
+                    sc.kind = ynot::VideoClipKind::Visualizer;
+                    sc.style = 3 + static_cast<int>(t.scene);
+                    sc.duration = base.duration;
+                    ve.clips.push_back(sc);
+                    VideoRenderer r(ve, section.analysis, videoMediaDir(*session_), section.barSeconds, 270, 480);
+                    const auto img = r.render(40);
+                    float best = 0;
+                    for (int y = 0; y < 480; y += 12)
+                        for (int x = 0; x < 270; x += 12) best = std::max(best, img.getPixelAt(x, y).getBrightness());
+                    lit += best > 0.3f;
+                    if (best <= 0.3f) std::cout << "    dark template: " << t.id << std::endl;
+                }
+                expect(lit == static_cast<int>(ynot::visualTemplates().size()), "every Visualizer Studio template renders a lit frame");
+                VisualizerStudio studio(*session_, Theme::load(true));
+                studio.selectTemplate("tunnel");
+                studio.setSectionForTesting(std::make_shared<VideoSection>(section));
+                auto ve = studio.makeEdit();
+                ve.width = 540, ve.height = 960;
+                const auto visOut = out.getSiblingFile("visualizer" + out.getFileExtension());
+                const auto verr = exportMusicVideo(ve, section, videoMediaDir(*session_), visOut, {}, VideoCodec::H264);
+                const auto vprobe = probeVideoFile(visOut);
+                expect(verr.isEmpty() && vprobe.ok && std::abs(vprobe.seconds - 4.0) < 0.2 && vprobe.hasAudio,
+                       "a Visualizer Studio video exports with the song (" + juce::String(vprobe.seconds, 2) + " s)" +
+                           (verr.isEmpty() ? juce::String() : ": " + verr));
+            }
             auto e = ynot::autoEdit({stored}, section.analysis, section.barSeconds, *ynot::findVideoLook("cinematic"), base);
             ynot::VideoClip vis;
             vis.kind = ynot::VideoClipKind::Visualizer;
@@ -1888,6 +1926,39 @@ public:
                     auto panel = std::make_unique<BuiltinPluginPanel>(*session_, panelTheme, pid);
                     panel->setExpanded(args.contains("--expanded"));
                     aiPanel_ = std::move(panel);
+                }
+                if (which == "studio" || which.startsWith("scene:")) {  // Visualizer Studio / one scene, at a moment of the song
+                    auto job = prepareVideoSection(*session_, 0, 12);
+                    auto sec = std::make_shared<VideoSection>(renderVideoSection(job, session_->project(), 0, 12, 30));
+                    if (which == "studio") {
+                        auto st = std::make_unique<VisualizerStudio>(*session_, panelTheme);
+                        if (args.contains("--template")) st->selectTemplate(args[args.indexOf("--template") + 1].toStdString());
+                        st->setSectionForTesting(sec);
+                        st->setPreviewFrameForTesting(95);
+                        aiPanel_ = std::move(st);
+                    } else {
+                        struct SceneShot : juce::Component {
+                            std::shared_ptr<VideoSection> s;
+                            ynot::VisualScene scene{};
+                            ynot::VisualSync sync{};
+                            std::array<uint32_t, 3> cols{};
+                            void paint(juce::Graphics& g) override {
+                                const auto d = ynot::driveForSection(s->analysis, sync);
+                                const int f = std::min<int>(95, static_cast<int>(d.size()) - 1);
+                                drawScene(g, getLocalBounds().toFloat(), scene, s->analysis.frames[static_cast<size_t>(f)], d[static_cast<size_t>(f)],
+                                          sceneColours(cols));
+                            }
+                        };
+                        auto shot = std::make_unique<SceneShot>();
+                        const auto* t = ynot::findVisualTemplate(which.fromFirstOccurrenceOf(":", false, false).toStdString());
+                        if (!t) t = &ynot::visualTemplates().front();
+                        shot->s = sec;
+                        shot->scene = t->scene;
+                        shot->sync = t->sync;
+                        shot->cols = t->colours;
+                        shot->setSize(960, 540);
+                        aiPanel_ = std::move(shot);
+                    }
                 }
                 if (which == "mood") {  // the full-screen mood view at a beat (screenshots)
                     struct MoodShot : juce::Component {

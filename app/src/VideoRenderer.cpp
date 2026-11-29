@@ -1,5 +1,7 @@
 #include "VideoRenderer.h"
 
+#include "SceneVisualizer.h"
+
 #include "MovieReader.h"
 
 #include <cmath>
@@ -30,6 +32,14 @@ VideoRenderer::VideoRenderer(const ynot::VideoEdit& edit, const ynot::VisualAnal
     for (const auto& c : edit_.clips)
         if (!c.color.isNeutral()) correctors_[c.id] = std::make_unique<ynot::ColorCorrector>(c.color);
     layer_ = juce::Image(juce::Image::ARGB, w_, h_, true, juce::SoftwareImageType());
+    bool scenes = false;
+    for (const auto& c : edit_.clips) scenes = scenes || (c.kind == ynot::VideoClipKind::Visualizer && c.style >= 3);
+    if (scenes) drives_ = ynot::driveForSection(a_, static_cast<ynot::VisualSync>(std::clamp(edit_.visualSync, 0, ynot::kVisualSyncCount - 1)));
+    if (edit_.visualColours[0] || edit_.visualColours[1] || edit_.visualColours[2]) {
+        sceneColours_ = sceneColours(edit_.visualColours);
+    } else {
+        sceneColours_ = {col(pal_.primary), col(pal_.secondary), col(pal_.primary).withRotatedHue(0.5f)};
+    }
 }
 
 const ynot::VisualFrame& VideoRenderer::vf(int frame) const {
@@ -144,6 +154,13 @@ void VideoRenderer::drawGradient(juce::Graphics& g, const ynot::VideoClip& c, in
 
 void VideoRenderer::drawVisualizer(juce::Graphics& g, juce::Rectangle<float> area, int style, int frame, float alpha) {
     const auto& f = vf(frame);
+    if (style >= 3) {  // a full-frame scene (Visualizer Studio)
+        const auto scene = static_cast<ynot::VisualScene>(std::clamp(style - 3, 0, ynot::kVisualSceneCount - 1));
+        const ynot::SceneDrive d = drives_.empty() ? ynot::SceneDrive{}
+                                                   : drives_[static_cast<size_t>(std::clamp(frame, 0, static_cast<int>(drives_.size()) - 1))];
+        drawScene(g, juce::Rectangle<float>(0, 0, static_cast<float>(w_), static_cast<float>(h_)), scene, f, d, sceneColours_, alpha);
+        return;
+    }
     const auto a = col(pal_.primary).withMultipliedAlpha(alpha), b = col(pal_.secondary).withMultipliedAlpha(alpha);
     if (style == 1) {  // waveform line, glowing
         juce::Path p;
@@ -336,7 +353,7 @@ void VideoRenderer::drawClip(juce::Graphics& g, const ynot::VideoClip& c, double
         case ynot::VideoClipKind::Movie: drawMovie(dg, c, local, t, frame, extraZoom); break;
         case ynot::VideoClipKind::Gradient: drawGradient(dg, c, frame); break;
         case ynot::VideoClipKind::Visualizer:
-            if (c.lane == 0) drawGradient(dg, c, frame);
+            if (c.lane == 0 && c.style < 3) drawGradient(dg, c, frame);
             drawVisualizer(dg, juce::Rectangle<float>(0, 0, static_cast<float>(w_), static_cast<float>(h_)).reduced(w_ * 0.08f, h_ * 0.25f),
                            c.style, frame, 1.f);
             break;

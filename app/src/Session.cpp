@@ -1573,12 +1573,25 @@ void Session::audioCallback(const float* const* ins, int numIns, float* const* o
     }
     {   // The music's level (RMS of what's playing), read by the Mood light without touching meters.
         float sum = 0;
-        for (int i = 0; i < frames; ++i) sum += l[i] * l[i] + r[i] * r[i];
+        int pos = recentPos_.load(std::memory_order_relaxed);
+        for (int i = 0; i < frames; ++i) {
+            sum += l[i] * l[i] + r[i] * r[i];
+            recent_[static_cast<size_t>(pos)] = 0.5f * (l[i] + r[i]);
+            pos = (pos + 1) % kRecentFrames;
+        }
+        recentPos_.store(pos, std::memory_order_release);
         outputRms_.store(frames > 0 ? std::sqrt(sum / static_cast<float>(2 * frames)) : 0.f, std::memory_order_relaxed);
     }
     for (int c = 0; c < numOuts; ++c)
         if (c != base && c != base + 1) juce::FloatVectorOperations::clear(outs[c], frames);
     inCallback_ = false;
+}
+
+void Session::recentOutput(std::vector<float>& dst, int n) const {
+    n = std::clamp(n, 0, kRecentFrames);
+    dst.resize(static_cast<size_t>(n));
+    const int end = recentPos_.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i) dst[static_cast<size_t>(i)] = recent_[static_cast<size_t>((end - n + i + kRecentFrames) % kRecentFrames)];
 }
 
 void Session::captureLivePeaks(const float* const* ins, int numIns, int frames, int64_t clock) {

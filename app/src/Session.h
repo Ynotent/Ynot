@@ -181,6 +181,8 @@ public:
     struct Meter { float left = 0, right = 0; };
     Meter takeMeter(const std::string& trackId);  // empty id = master; peak since the last call
     float outputLevel() const { return outputRms_.load(std::memory_order_relaxed); }  // RMS of the last block
+    // The newest `n` mono samples of what's playing (for visuals; may be slightly torn).
+    void recentOutput(std::vector<float>& dst, int n) const;
 
     // Loop (cycle): playback repeats the loop; recording records a take per pass (audio) or
     // merges every pass (MIDI). Stored in the project. Takes effect immediately, no rebuild.
@@ -469,6 +471,9 @@ private:
     bool lowLatency_ = false;
     int bufferBeforeLowLatency_ = 0;
     std::atomic<float> outputRms_{0.f};
+    static constexpr int kRecentFrames = 8192;
+    std::vector<float> recent_ = std::vector<float>(kRecentFrames, 0.f);
+    std::atomic<int> recentPos_{0};
     int stretchJobs_ = 0;
     ynot::StretchMode defaultStretchMode_ = ynot::StretchMode::Poly;
 };

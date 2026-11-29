@@ -6,6 +6,7 @@
 // Saved as video.json inside the song folder.
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -65,7 +66,7 @@ struct VideoClip {
     VideoClipKind kind = VideoClipKind::Photo;
     std::string media;       // photo file name in the song folder's video/ folder
     std::string text, subtext;  // titles
-    int style = 0;           // visualizer style (0 bars, 1 wave, 2 circle) / title style
+    int style = 0;           // visualizer style (0 bars, 1 wave, 2 circle, 3+ a scene: visual_scenes.hpp) / title style
     int lane = 0;            // 0 = primary storyline, >= 1 connected above
     double start = 0;        // seconds on the timeline (storyline clips: kept contiguous)
     double duration = 2;
@@ -127,6 +128,10 @@ struct VideoEdit {
     std::vector<CaptionLine> captions;
     CaptionStyle captionStyle;
     bool showCaptions = true;
+    // Visualizer scenes (Visualizer Studio): how they sync to the music (VisualSync) and their
+    // colours (0xRRGGBB; all 0 = from the song's key).
+    int visualSync = 0;
+    std::array<uint32_t, 3> visualColours{};
 
     std::vector<const VideoClip*> storyline() const;  // lane 0, in time order
     double storylineEnd() const;
