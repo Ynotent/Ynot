@@ -40,6 +40,7 @@ set(YNOT_APP_SOURCES
     src/MoodLight.cpp
     src/SceneVisualizer.cpp
     src/VisualizerStudio.cpp
+    src/PluginManager.cpp
     src/StepSequencerView.cpp
     src/TunePanel.cpp
     src/InspectorView.cpp

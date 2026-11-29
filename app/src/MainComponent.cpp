@@ -3,6 +3,7 @@
 #include "NewSongPanel.h"
 #include "MoodLight.h"
 #include "VisualizerStudio.h"
+#include "PluginManager.h"
 #include "ynot/song_templates.hpp"
 
 #include "AiPanel.h"
@@ -1703,6 +1704,7 @@ void MainComponent::addTrackItems(juce::PopupMenu& m) {
 }
 
 void MainComponent::addPluginItems(juce::PopupMenu& m) {
+    m.addItem("Plugin Manager (install, scan, every developer)...", [this] { showPluginManager(); });
     m.addItem(scanning_ ? "Scanning..." : "Scan for plugins", !scanning_, false, [this] { scanPlugins(); });
     m.addItem("Run plugins safely (separate processes)", true, host_.sandboxEnabled(), [this] {
         host_.setSandboxEnabled(!host_.sandboxEnabled());
@@ -2070,8 +2072,22 @@ void MainComponent::toggleRecording() {
 
 void MainComponent::showAudioSettings() { AudioIOPanel::show(session_, theme_); }
 
-void MainComponent::scanPlugins() {
-    if (scanning_) return;
+void MainComponent::showPluginManager() {
+    juce::Component::SafePointer<MainComponent> safe(this);
+    PluginManager::show(
+        host_, theme_,
+        [safe](std::function<void()> done) {
+            if (safe) safe->scanPlugins(std::move(done), true);
+            else if (done) done();
+        },
+        [safe] { if (safe) safe->host_.saveCache(pluginCacheFile()); });
+}
+
+void MainComponent::scanPlugins(std::function<void()> done, bool quiet) {
+    if (scanning_) {
+        if (done) done();
+        return;
+    }
     scanning_ = true;
     scanButton_.setEnabled(false);
     scanButton_.setButtonText("Scanning...");
@@ -2079,7 +2095,7 @@ void MainComponent::scanPlugins() {
     // background thread so the window stays responsive.
     juce::Component::SafePointer<MainComponent> safe(this);
     const auto exe = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
-    juce::Thread::launch([safe, exe, host = &host_] {
+    juce::Thread::launch([safe, exe, host = &host_, done, quiet] {
         auto report = host->scanOutOfProcess(exe, [safe](int done, int total, const juce::String& name) {
             juce::MessageManager::callAsync([safe, done, total, name] {
                 if (safe) safe->scanButton_.setButtonText("Scanning " + juce::String(done + 1 > total ? total : done + 1) +
@@ -2087,9 +2103,10 @@ void MainComponent::scanPlugins() {
                 juce::ignoreUnused(name);
             });
         });
-        juce::MessageManager::callAsync([safe, report] {
+        juce::MessageManager::callAsync([safe, report, done, quiet] {
             if (!safe) return;
             safe->scanning_ = false;
+            if (done) done();
             safe->host_.saveCache(pluginCacheFile());
             safe->scanButton_.setButtonText("Plugins");
             safe->scanButton_.setEnabled(true);
@@ -2104,9 +2121,10 @@ void MainComponent::scanPlugins() {
                 for (size_t i = 0; i < report.failed.size() && i < 12; ++i) msg << "  - " << report.failed[i] << "\n";
                 if (report.failed.size() > 12) msg << "  ...and " << static_cast<int>(report.failed.size() - 12) << " more\n";
             }
-            juce::AlertWindow::showMessageBoxAsync(report.failed.empty() ? juce::MessageBoxIconType::InfoIcon
-                                                                          : juce::MessageBoxIconType::WarningIcon,
-                                                   "Plugin scan", msg);
+            if (!quiet)
+                juce::AlertWindow::showMessageBoxAsync(report.failed.empty() ? juce::MessageBoxIconType::InfoIcon
+                                                                              : juce::MessageBoxIconType::WarningIcon,
+                                                       "Plugin scan", msg);
         });
     });
 }

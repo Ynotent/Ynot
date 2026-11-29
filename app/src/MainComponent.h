@@ -138,7 +138,8 @@ private:
     void offerRecovery();
     void handleTransport(TransportCommand c);
     void addMidiControllerItems(juce::PopupMenu& m);
-    void scanPlugins();
+    void scanPlugins(std::function<void()> done = {}, bool quiet = false);
+    void showPluginManager();
     void prepareForMobile();
     void showMoreMenu();
     void showCompatibilityDialog();

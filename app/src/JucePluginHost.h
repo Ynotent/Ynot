@@ -98,6 +98,24 @@ public:
     std::optional<ynot::PluginInstance> makeInstance(const juce::PluginDescription& d) const;
     const juce::KnownPluginList& knownPlugins() const { return known_; }
 
+    // ---- Plugin Manager ------------------------------------------------------------------
+    // Extra folders scanned besides each format's standard ones (some developers install
+    // elsewhere). Saved with the scan cache.
+    void setExtraFolders(const juce::StringArray& folders) { extraFolders_ = folders; }
+    const juce::StringArray& extraFolders() const { return extraFolders_; }
+    juce::StringArray failedPlugins() const { return known_.getBlacklistedFiles(); }
+    void retryFailed() { known_.clearBlacklistedFiles(); }  // scanned again next time
+    void forgetAll() { known_.clear(); known_.clearBlacklistedFiles(); }  // "Rescan all"
+    juce::StringArray formatNames() const;
+    // Where a user's plugins of this kind go (".vst3" -> the VST3 folder, ".component" -> Audio
+    // Units on a Mac); invalid if this computer doesn't use that kind.
+    static juce::File userPluginFolder(const juce::File& plugin);
+    // Copies a plugin file/bundle into its folder (replacing an older copy) and, on a Mac,
+    // clears the download quarantine on that one plugin so it can load. Error, or "".
+    static juce::String installPluginFile(const juce::File& plugin, juce::File& installedTo);
+    // A developer's installer (.pkg, .dmg, .exe, .msi) rather than a plugin.
+    static bool isInstaller(const juce::File& f);
+
     // Run third-party plugins in sandbox processes (this executable with --plugin-sandbox).
     // On by default on desktop once the executable is set.
     void setSandboxExecutable(const juce::File& exe) { sandboxExecutable_ = exe; }
@@ -138,6 +156,7 @@ private:
     std::vector<juce::String> crashReports_;
     juce::File sandboxExecutable_;
     bool sandboxEnabled_ = true;
+    juce::StringArray extraFolders_;
 };
 
 }  // namespace ynotapp

@@ -28,6 +28,7 @@
 #include "MoodLight.h"
 #include "SceneVisualizer.h"
 #include "VisualizerStudio.h"
+#include "PluginManager.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
 #include "VideoRenderer.h"
@@ -985,6 +986,23 @@ static int runSmokeTest(const juce::File& dir) {
         session.save();
     }
 
+    {   // Plugin Manager: a plugin file installs into this computer's VST3 folder.
+        const auto tmp = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("Ynot Test Plugin.vst3");
+        tmp.deleteRecursively();
+        tmp.getChildFile("Contents").createDirectory();
+        tmp.getChildFile("Contents").getChildFile("Info.txt").replaceWithText("test");
+        juce::File to;
+        const auto err = JucePluginHost::installPluginFile(tmp, to);
+        expect(err.isEmpty() && to.getChildFile("Contents").getChildFile("Info.txt").existsAsFile() &&
+                   to.getParentDirectory() == JucePluginHost::userPluginFolder(tmp),
+               "Install Plugin copies a .vst3 into this computer's VST3 folder");
+        std::cout << "  info installed to " << to.getParentDirectory().getFullPathName() << std::endl;
+        to.deleteRecursively();
+        tmp.deleteRecursively();
+        expect(JucePluginHost::isInstaller(juce::File::getCurrentWorkingDirectory().getChildFile("Setup.pkg")) &&
+                   !JucePluginHost::isInstaller(tmp),
+               "developer installers (.pkg/.dmg/.exe/.msi) are told apart from plugins");
+    }
     {   // Low Latency Mode: smallest buffer, effects that add delay skipped live, and back again.
         session.edit([](ynot::Project& p) { ynot::addInsert(p, p.tracks[0].id, ynot::makeBuiltin(ynot::kBuiltinTune, "Ynot Tune")); });
         const int before = session.bufferSize();
@@ -1959,6 +1977,23 @@ public:
                         shot->setSize(960, 540);
                         aiPanel_ = std::move(shot);
                     }
+                }
+                if (which == "plugins") {  // the Plugin Manager with some known plugins
+                    for (auto [name, dev, fmt, inst] : {std::tuple<const char*, const char*, const char*, bool>{"Pro-Q 3", "FabFilter", "VST3", false},
+                                                        {"Serum", "Xfer Records", "VST3", true},
+                                                        {"Valhalla VintageVerb", "Valhalla DSP", "AudioUnit", false},
+                                                        {"Kontakt 7", "Native Instruments", "VST3", true},
+                                                        {"Decapitator", "Soundtoys", "AudioUnit", false}}) {
+                        juce::PluginDescription d;
+                        d.name = name;
+                        d.manufacturerName = dev;
+                        d.pluginFormatName = fmt;
+                        d.isInstrument = inst;
+                        d.category = inst ? "Instrument" : "Fx";
+                        d.fileOrIdentifier = juce::String("/demo/") + name;
+                        host_->addKnownPlugin(d);
+                    }
+                    aiPanel_ = std::make_unique<PluginManager>(*host_, panelTheme, [](std::function<void()> d) { d(); }, [] {});
                 }
                 if (which == "mood") {  // the full-screen mood view at a beat (screenshots)
                     struct MoodShot : juce::Component {

@@ -390,14 +390,18 @@ JucePluginHost::ScanReport JucePluginHost::scanOutOfProcess(const juce::File& ex
     ScanReport report;
     struct Item { juce::AudioPluginFormat* format; juce::String id; };
     std::vector<Item> todo;
-    for (auto* f : formats_.getFormats())
-        for (auto& id : f->searchPathsForPlugins(f->getDefaultLocationsToSearch(), true, false)) {
+    for (auto* f : formats_.getFormats()) {
+        auto where = f->getDefaultLocationsToSearch();
+        for (const auto& extra : extraFolders_)
+            if (juce::File::isAbsolutePath(extra) && juce::File(extra).isDirectory()) where.addIfNotAlreadyThere(juce::File(extra));
+        for (auto& id : f->searchPathsForPlugins(where, true, false)) {
             if (known_.getBlacklistedFiles().contains(id)) continue;  // failed before: skip
             bool knownAlready = false;
             for (const auto& t : known_.getTypes()) knownAlready |= t.fileOrIdentifier == id;
             if (knownAlready) { ++report.alreadyKnown; continue; }
             todo.push_back({f, id});
         }
+    }
     for (size_t i = 0; i < todo.size(); ++i) {
         if (shouldCancel && shouldCancel()) break;
         const auto& item = todo[i];
@@ -419,8 +423,60 @@ JucePluginHost::ScanReport JucePluginHost::scanOutOfProcess(const juce::File& ex
     return report;
 }
 
+juce::StringArray JucePluginHost::formatNames() const {
+    juce::StringArray names;
+    for (auto* f : formats_.getFormats()) names.add(f->getName() == "AudioUnit" ? juce::String("Audio Units") : f->getName());
+    return names;
+}
+
+juce::File JucePluginHost::userPluginFolder(const juce::File& plugin) {
+    const auto ext = plugin.getFileExtension().toLowerCase();
+#if JUCE_MAC
+    const auto base = juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Library/Audio/Plug-Ins");
+    if (ext == ".vst3") return base.getChildFile("VST3");
+    if (ext == ".component") return base.getChildFile("Components");
+#elif JUCE_WINDOWS
+    // The per-user VST3 folder (no administrator needed): %LOCALAPPDATA%\Programs\Common\VST3.
+    if (ext == ".vst3")
+        return juce::File::getSpecialLocation(juce::File::windowsLocalAppData).getChildFile("Programs").getChildFile("Common").getChildFile("VST3");
+#elif JUCE_LINUX
+    if (ext == ".vst3") return juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".vst3");
+#endif
+    juce::ignoreUnused(ext);
+    return {};
+}
+
+bool JucePluginHost::isInstaller(const juce::File& f) {
+    const auto ext = f.getFileExtension().toLowerCase();
+    return ext == ".pkg" || ext == ".mpkg" || ext == ".dmg" || ext == ".exe" || ext == ".msi";
+}
+
+juce::String JucePluginHost::installPluginFile(const juce::File& plugin, juce::File& installedTo) {
+    if (!plugin.exists()) return "That file doesn't exist any more.";
+    const auto folder = userPluginFolder(plugin);
+    if (folder == juce::File())
+        return plugin.getFileName() + " isn't a plugin this computer can use (Ynot hosts VST3 everywhere and Audio Units "
+                                      "on a Mac).";
+    if (!folder.createDirectory()) return "Couldn't create " + folder.getFullPathName() + ".";
+    installedTo = folder.getChildFile(plugin.getFileName());
+    if (installedTo == plugin) return {};  // already there
+    if (installedTo.exists() && !installedTo.deleteRecursively()) return "Couldn't replace the older " + plugin.getFileName() + ".";
+    const bool ok = plugin.isDirectory() ? plugin.copyDirectoryTo(installedTo) : plugin.copyFileTo(installedTo);
+    if (!ok) return "Couldn't copy " + plugin.getFileName() + " into " + folder.getFullPathName() + ".";
+#if JUCE_MAC
+    // Downloaded plugins carry macOS's quarantine flag and won't load until it's cleared;
+    // clear it on this plugin only (the user chose to install it).
+    juce::ChildProcess xattr;
+    if (xattr.start(juce::StringArray{"/usr/bin/xattr", "-dr", "com.apple.quarantine", installedTo.getFullPathName()}))
+        xattr.waitForProcessToFinish(10000);
+#endif
+    return {};
+}
+
 void JucePluginHost::loadCache(const juce::File& f) {
     if (auto xml = juce::XmlDocument::parse(f)) known_.recreateFromXml(*xml);
+    extraFolders_ = juce::StringArray::fromLines(f.getSiblingFile("plugin-folders.txt").loadFileAsString());
+    extraFolders_.removeEmptyStrings();
 }
 
 void JucePluginHost::saveCache(const juce::File& f) const {
@@ -428,6 +484,7 @@ void JucePluginHost::saveCache(const juce::File& f) const {
         f.getParentDirectory().createDirectory();
         xml->writeTo(f);
     }
+    f.getSiblingFile("plugin-folders.txt").replaceWithText(extraFolders_.joinIntoString("\n"));
 }
 
 ynot::DeviceCatalog JucePluginHost::catalog() const {

@@ -263,3 +263,16 @@ Horizon, Club Strobe, Sunset Drive), the sync (Beat, Bass, Energy, Bars), the sc
 (16:9, 9:16, 1:1, 4K) and the length; Play preview hears the song with it; Export Video makes an
 MP4 (or HEVC / ProRes). The visuals are made on your computer by Ynot's own code: no watermark,
 no stock footage, so the video is yours to use commercially (your music's rights still apply).
+
+## Plugin Manager (Plugins > Plugin Manager)
+Every plugin on this computer from every developer, by name, developer, format and kind (search
+at the top). Ynot loads VST3 plugins (Mac, Windows, Linux) and Audio Units (Mac): the formats
+almost every developer makes. Each plugin runs in its own protected process.
+- **Install Plugin...** (or drag onto the window): a `.vst3` (or `.component` on a Mac) is copied
+  into your plugin folder (on a Mac its download quarantine is cleared so it loads) and scanned.
+  A developer's installer (`.pkg`, `.dmg`, `.exe`, `.msi`) is opened; Ynot scans when it's done.
+- **Add Folder...**: for developers that install into their own folder.
+- **Retry Failed**: plugins that crashed or hung during a scan are tried again.
+- **Rescan All**: after updating plugins.
+Not possible: AAX plugins (Avid licenses them only to Pro Tools) and CLAP-only plugins; most
+developers also ship VST3/AU versions of those.
