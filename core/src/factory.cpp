@@ -798,6 +798,258 @@ private:
     double bright_, decay_;
 };
 
+// Band-limited sawtooth (PolyBLEP): bright without aliasing fizz.
+double blepSaw(double& ph, double dt) {
+    double y = 2 * ph - 1;
+    if (ph < dt) {
+        const double x = ph / dt;
+        y -= x + x - x * x - 1;
+    } else if (ph > 1 - dt) {
+        const double x = (ph - 1) / dt;
+        y -= x * x + x + x + 1;
+    }
+    ph += dt;
+    if (ph >= 1) ph -= 1;
+    return y;
+}
+
+// Acoustic-style piano: eight slightly stretched (inharmonic) string partials, the upper ones
+// dying first; a fast then slow decay; two detuned strings beating on the fundamental; a soft
+// hammer thump; harder playing = brighter. Low notes ring longer; the damper stops a note.
+class Piano : public Instrument {
+public:
+    Piano(const Json& p, double sr) : Instrument(sr, 24) {
+        tone_ = std::clamp(num(p, "tone", 0.5), 0.0, 1.0);
+        decay_ = std::clamp(num(p, "decay", 0.5), 0.0, 1.0);
+        width_ = std::clamp(num(p, "width", 0.5), 0.0, 1.0);
+        level_ = num(p, "level", 0.35);
+    }
+    void start(Voice& v) override {
+        v.env = 1;
+        v.state[0] = 0;  // hammer noise filter
+        v.state[1] = 0.5 + width_ * 0.5 * std::clamp((v.note - 60) / 30.0, -1.0, 1.0);  // pan: low left, high right
+    }
+    void render(Voice& v, double& l, double& r) override {
+        const double t = v.age / sr_;
+        const double base = (2.0 + decay_ * 9.0) * std::pow(2.0, -(v.note - 60) / 24.0);
+        const double bright = 1.25 - 0.75 * std::clamp(tone_ * 0.6 + v.vel * 0.6, 0.0, 1.0);
+        const double B = 0.00012 * std::pow(2.0, (v.note - 60) / 18.0);  // string stiffness
+        const double f = v.freq * pitchMul();
+        double s = 0;
+        for (int k = 1; k <= 8; ++k) {
+            const double fk = f * k * std::sqrt(1 + B * k * k);
+            if (fk > sr_ * 0.45) break;
+            const double ak = 1.0 / std::pow(static_cast<double>(k), bright + 0.4);
+            const double dk = base / (1 + 0.55 * (k - 1));
+            const double env = 0.65 * std::exp(-t / (dk * 0.22)) + 0.35 * std::exp(-t / dk);
+            v.ph[k] += fk / sr_;
+            if (v.ph[k] >= 1) v.ph[k] -= 1;
+            s += ak * env * std::sin(kTwoPi * v.ph[k]);
+        }
+        // Second string, a hair sharp: the gentle beating of a real unison.
+        v.ph[9] += f * 1.0009 / sr_;
+        if (v.ph[9] >= 1) v.ph[9] -= 1;
+        s += 0.45 * (0.65 * std::exp(-t / (base * 0.22)) + 0.35 * std::exp(-t / base)) * std::sin(kTwoPi * v.ph[9]);
+        // Hammer: a short, dull thump.
+        if (t < 0.02) {
+            noise_ ^= noise_ << 13;
+            noise_ ^= noise_ >> 17;
+            noise_ ^= noise_ << 5;
+            const double nz = (noise_ & 0xFFFF) / 32767.5 - 1.0;
+            v.state[0] += (nz - v.state[0]) * 0.08;
+            s += v.state[0] * 0.5 * v.vel * (1 - t / 0.02);
+        }
+        double amp = (0.25 + 0.75 * v.vel) * 0.6;
+        if (!held(v)) {
+            v.released += 1.0 / sr_;
+            amp *= std::exp(-v.released / 0.09);  // the damper
+            if (v.released > 0.8) v.active = false;
+        }
+        if (t > base * 4) v.active = false;
+        const double pan = v.state[1];
+        l += s * amp * (1.2 - pan * 0.4);
+        r += s * amp * (0.8 + pan * 0.4);
+        v.age += 1;
+    }
+
+private:
+    double tone_, decay_, width_;
+    uint32_t noise_ = 0x9E3779B9u;
+};
+
+// Mallets: modal synthesis of struck bars and tines (each type's own overtone ratios), with a
+// mallet click. Vibraphone has its motor tremolo; let go (pedal up) and it's damped.
+class Mallets : public Instrument {
+public:
+    Mallets(const Json& p, double sr) : Instrument(sr, 16) {
+        type_ = static_cast<int>(std::clamp(num(p, "type", 0), 0.0, 3.0));
+        decay_ = std::clamp(num(p, "decay", 0.5), 0.0, 1.0);
+        level_ = num(p, "level", 0.4);
+    }
+    void start(Voice& v) override { v.env = 1; }
+    void render(Voice& v, double& l, double& r) override {
+        struct Mode { double ratio, amp, decay; };
+        static const Mode marimba[] = {{1, 1, 1.1}, {3.93, 0.35, 0.22}, {9.24, 0.12, 0.07}};
+        static const Mode vibes[] = {{1, 1, 3.5}, {3.99, 0.4, 1.0}, {9.9, 0.15, 0.3}};
+        static const Mode bells[] = {{1, 1, 2.4}, {2.76, 0.55, 1.4}, {5.40, 0.35, 0.8}, {8.93, 0.2, 0.45}};
+        static const Mode kalimba[] = {{1, 1, 1.6}, {5.93, 0.25, 0.3}, {13.0, 0.07, 0.1}};
+        const Mode* modes = type_ == 1 ? vibes : type_ == 2 ? bells : type_ == 3 ? kalimba : marimba;
+        const int count = type_ == 2 ? 4 : 3;
+        const double t = v.age / sr_;
+        const double scale = (0.5 + decay_) * std::pow(2.0, -(v.note - 60) / 36.0);
+        const double f = v.freq * pitchMul();
+        double s = 0;
+        for (int k = 0; k < count; ++k) {
+            const double fk = f * modes[k].ratio;
+            if (fk > sr_ * 0.45) continue;
+            v.ph[k] += fk / sr_;
+            if (v.ph[k] >= 1) v.ph[k] -= 1;
+            const double brightAmp = k == 0 ? 1.0 : (0.4 + 0.8 * v.vel);
+            s += modes[k].amp * brightAmp * std::exp(-t / (modes[k].decay * scale)) * std::sin(kTwoPi * v.ph[k]);
+        }
+        if (t < 0.004) {  // the mallet's click
+            noise_ ^= noise_ << 13;
+            noise_ ^= noise_ >> 17;
+            noise_ ^= noise_ << 5;
+            s += ((noise_ & 0xFFFF) / 32767.5 - 1.0) * 0.25 * v.vel * (1 - t / 0.004);
+        }
+        double amp = (0.3 + 0.7 * v.vel) * 0.7;
+        if (type_ == 1) amp *= 1.0 - 0.3 * (0.5 + 0.5 * std::sin(kTwoPi * motor_));  // vibraphone motor
+        if (!held(v)) {
+            v.released += 1.0 / sr_;
+            amp *= std::exp(-v.released / (type_ == 1 ? 0.15 : 0.4));
+            if (v.released > 1.6) v.active = false;
+        }
+        if (t > 8.0 * scale) v.active = false;
+        l += s * amp;
+        r += s * amp;
+        v.age += 1;
+    }
+    void tick() override {
+        motor_ += 5.5 / sr_;
+        if (motor_ >= 1) motor_ -= 1;
+    }
+
+private:
+    int type_;
+    double decay_, motor_ = 0;
+    uint32_t noise_ = 0x2545F491u;
+};
+
+// Brass section: detuned saws through a filter that opens on the attack ("blat") and settles,
+// a breathy swell in, and vibrato on the mod wheel.
+class Brass : public Instrument {
+public:
+    Brass(const Json& p, double sr) : Instrument(sr, 12) {
+        bright_ = std::clamp(num(p, "brightness", 0.6), 0.0, 1.0);
+        attack_ = std::clamp(num(p, "attack", 0.3), 0.0, 1.0);
+        level_ = num(p, "level", 0.3);
+    }
+    void start(Voice& v) override { v.env = 0; }
+    void render(Voice& v, double& l, double& r) override {
+        const double t = v.age / sr_;
+        const double atk = 0.015 + attack_ * 0.2;
+        double amp = std::min(1.0, t / atk);
+        // Filter: jumps open on the attack, settles to a sustain level.
+        const double fenv = 0.55 + 0.45 * std::exp(-t / 0.18) * std::min(1.0, t / (atk * 0.7));
+        const double vib = 1 + (0.006 * mod_ + 0.002 * std::min(1.0, t / 0.8)) * std::sin(kTwoPi * 5.2 * t);
+        const double f = v.freq * pitchMul() * vib;
+        double s = 0;
+        const double det[3] = {1.0, 1.0035, 0.9968};
+        for (int k = 0; k < 3; ++k) s += blepSaw(v.ph[k], f * det[k] / sr_);
+        s /= 3;
+        const double cutoff = std::min(sr_ * 0.42, f * (1.2 + (3 + 9 * bright_) * v.vel * fenv));
+        const double g = std::tan(kPi * cutoff / sr_);
+        // Two-pole low-pass (state-variable, stored in the voice).
+        const double k2 = 1.2;
+        const double a1 = 1 / (1 + g * (g + k2)), a2 = g * a1, a3 = g * a2;
+        const double v3 = s - v.state[3];
+        const double v1 = a1 * v.state[2] + a2 * v3;
+        const double v2 = v.state[3] + a2 * v.state[2] + a3 * v3;
+        v.state[2] = 2 * v1 - v.state[2];
+        v.state[3] = 2 * v2 - v.state[3];
+        s = v2;
+        if (!held(v)) {
+            v.released += 1.0 / sr_;
+            amp *= std::exp(-v.released / 0.12);
+            if (v.released > 0.8) v.active = false;
+        }
+        amp *= 0.5 + 0.5 * v.vel;
+        l += s * amp;
+        r += s * amp;
+        v.age += 1;
+    }
+
+private:
+    double bright_, attack_;
+};
+
+// Mono lead: three detuned saws (or squares), a resonant low-pass, glide between notes, vibrato
+// on the mod wheel. One voice, like a classic lead synth.
+class Lead : public Instrument {
+public:
+    Lead(const Json& p, double sr) : Instrument(sr, 1) {
+        square_ = num(p, "wave", 0) > 0.5;
+        detune_ = std::clamp(num(p, "detune", 0.3), 0.0, 1.0);
+        cutoff_ = std::clamp(num(p, "cutoff", 0.6), 0.0, 1.0);
+        res_ = std::clamp(num(p, "resonance", 0.3), 0.0, 1.0);
+        glide_ = std::clamp(num(p, "glide", 0.2), 0.0, 1.0);
+        level_ = num(p, "level", 0.3);
+    }
+    void start(Voice& v) override {
+        v.state[0] = last_ > 0 ? last_ : v.freq;  // glide from the last note
+        v.env = 0;
+    }
+    void render(Voice& v, double& l, double& r) override {
+        const double t = v.age / sr_;
+        const double coef = glide_ <= 0.001 ? 1.0 : 1.0 - std::exp(-1.0 / (sr_ * (0.005 + glide_ * 0.25)));
+        v.state[0] += (v.freq - v.state[0]) * coef;
+        last_ = v.state[0];
+        const double vib = 1 + 0.008 * mod_ * std::sin(kTwoPi * 5.5 * t);
+        const double f = v.state[0] * pitchMul() * vib;
+        const double spread = 0.002 + detune_ * 0.012;
+        const double det[3] = {1.0, 1 + spread, 1 - spread};
+        double s = 0;
+        for (int k = 0; k < 3; ++k) {
+            const double dt = f * det[k] / sr_;
+            if (square_) {
+                double ph2 = v.ph[k] + 0.5;
+                if (ph2 >= 1) ph2 -= 1;
+                double a = v.ph[k];
+                s += 0.5 * (blepSaw(a, dt) - blepSaw(ph2, dt));
+                v.ph[k] = a;
+            } else {
+                s += blepSaw(v.ph[k], dt);
+            }
+        }
+        s /= 3;
+        const double cutoff = std::min(sr_ * 0.42, 80.0 * std::pow(200.0, cutoff_) * (0.7 + 0.6 * v.vel));
+        const double g = std::tan(kPi * cutoff / sr_);
+        const double k2 = 2.0 - 1.85 * res_;
+        const double a1 = 1 / (1 + g * (g + k2)), a2 = g * a1, a3 = g * a2;
+        const double v3 = s - v.state[3];
+        const double v1 = a1 * v.state[2] + a2 * v3;
+        const double v2 = v.state[3] + a2 * v.state[2] + a3 * v3;
+        v.state[2] = 2 * v1 - v.state[2];
+        v.state[3] = 2 * v2 - v.state[3];
+        s = std::tanh(v2 * 1.2);
+        double amp = std::min(1.0, t / 0.004);
+        if (!held(v)) {
+            v.released += 1.0 / sr_;
+            amp *= std::exp(-v.released / 0.08);
+            if (v.released > 0.6) v.active = false;
+        }
+        amp *= 0.6 + 0.4 * v.vel;
+        l += s * amp;
+        r += s * amp;
+        v.age += 1;
+    }
+
+private:
+    bool square_;
+    double detune_, cutoff_, res_, glide_, last_ = 0;
+};
+
 // ------------------------------------------------------------------ newer built-ins
 
 // Pitch shifter: two read heads sweep through a short delay line at the pitch ratio, each faded
@@ -1110,6 +1362,10 @@ const std::vector<FactoryPlugin>& factoryPlugins() {
         {kBuiltinBass, "Ynot Bass", "Bass", true, "Mono synth bass: saw or square, sub, filter envelope, glide."},
         {kBuiltinPad, "Ynot Pad", "Synthesizer", true, "Lush detuned-saw pad and string ensemble with slow attack."},
         {kBuiltinPluck, "Ynot Pluck", "Synthesizer", true, "Plucked string: guitar, harp and koto-like plucks."},
+        {kBuiltinPiano, "Ynot Piano", "Keyboards", true, "Acoustic-style piano: rich, velocity-bright, long ringing lows, sustain pedal."},
+        {kBuiltinMallets, "Ynot Mallets", "Mallets", true, "Marimba, vibraphone, bells and kalimba."},
+        {kBuiltinBrass, "Ynot Brass", "Orchestral", true, "Brass section: bright stabs or soft swells, vibrato on the mod wheel."},
+        {kBuiltinLead, "Ynot Lead", "Synthesizer", true, "Mono lead synth: detuned saws or squares, resonant filter, glide."},
     };
     return v;
 }
@@ -1124,6 +1380,10 @@ std::unique_ptr<PluginProcessor> makeFactoryPlugin(const std::string& uid, const
     if (uid == kBuiltinGate) return std::make_unique<Gate>(p, sr);
     if (uid == kBuiltinDeEsser) return std::make_unique<DeEsser>(p, sr);
     if (uid == kBuiltinWidth) return std::make_unique<Width>(p, sr);
+    if (uid == kBuiltinPiano) return std::make_unique<Piano>(p, sr);
+    if (uid == kBuiltinMallets) return std::make_unique<Mallets>(p, sr);
+    if (uid == kBuiltinBrass) return std::make_unique<Brass>(p, sr);
+    if (uid == kBuiltinLead) return std::make_unique<Lead>(p, sr);
     if (uid == kBuiltinPitchShift) return std::make_unique<PitchShift>(p, sr);
     if (uid == kBuiltinTapeEcho) return std::make_unique<TapeEcho>(p, sr);
     if (uid == kBuiltinTransient) return std::make_unique<TransientShaper>(p, sr);

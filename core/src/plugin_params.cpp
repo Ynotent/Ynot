@@ -105,6 +105,12 @@ std::map<std::string, std::vector<ParamSpec>> makeSpecs() {
                        P("rangeDb", "Range", 0, 90, 80, "dB")};
     m[kBuiltinDeEsser] = {Log(P("frequencyHz", "Frequency", 2000, 12000, 6500, "Hz")),
                           P("thresholdDb", "Threshold", -60, 0, -28, "dB"), P("rangeDb", "Range", 0, 24, 10, "dB")};
+    m[kBuiltinPiano] = {Pct("tone", "Tone", 0.5), Pct("decay", "Sustain", 0.5), Pct("width", "Stereo width", 0.5), Pct("level", "Level", 0.35)};
+    m[kBuiltinMallets] = {Menu("type", "Instrument", {"Marimba", "Vibraphone", "Bells", "Kalimba"}, 0), Pct("decay", "Ring", 0.5),
+                          Pct("level", "Level", 0.4)};
+    m[kBuiltinBrass] = {Pct("brightness", "Brightness", 0.6), Pct("attack", "Attack (stab - swell)", 0.3), Pct("level", "Level", 0.3)};
+    m[kBuiltinLead] = {Menu("wave", "Wave", {"Saw", "Square"}, 0), Pct("detune", "Detune", 0.3), Pct("cutoff", "Cutoff", 0.6),
+                       Pct("resonance", "Resonance", 0.3), Pct("glide", "Glide", 0.2), Pct("level", "Level", 0.3)};
     m[kBuiltinPitchShift] = {P("semitones", "Semitones", -24, 24, 12, "st"), P("cents", "Fine", -50, 50, 0, "ct"), Pct("mix", "Mix", 1)};
     m[kBuiltinTapeEcho] = {Log(P("timeMs", "Time", 20, 1500, 350, "ms")), P("feedback", "Feedback", 0, 0.95, 0.45, "%"),
                            Pct("wow", "Wow & flutter", 0.3), Pct("tone", "Tone", 0.5), Pct("drive", "Drive", 0.3), Pct("mix", "Mix", 0.35)};

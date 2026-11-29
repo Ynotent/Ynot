@@ -36,6 +36,10 @@ inline constexpr const char* kBuiltinOrgan = "ynot.inst.organ";  // drawbars "d1
 inline constexpr const char* kBuiltinBass = "ynot.inst.bass";    // wave 0 saw|1 square, sub 0..1, cutoff 0..1, envAmount 0..1, decay 0..1, glide 0..1, level
 inline constexpr const char* kBuiltinPad = "ynot.inst.pad";      // detune 0..1, brightness 0..1, attack 0..1, release 0..1, level
 inline constexpr const char* kBuiltinPluck = "ynot.inst.pluck";  // brightness 0..1, decay 0..1, level
+inline constexpr const char* kBuiltinPiano = "ynot.inst.piano";      // tone 0..1, decay 0..1, width 0..1, level
+inline constexpr const char* kBuiltinMallets = "ynot.inst.mallets";  // type 0 marimba|1 vibraphone|2 bells|3 kalimba, decay 0..1, level
+inline constexpr const char* kBuiltinBrass = "ynot.inst.brass";      // brightness 0..1, attack 0..1, level
+inline constexpr const char* kBuiltinLead = "ynot.inst.lead";        // wave 0 saw|1 square, detune 0..1, cutoff 0..1, resonance 0..1, glide 0..1, level
 
 struct FactoryPlugin {
     const char* uid;

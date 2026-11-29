@@ -170,8 +170,9 @@ Shaper, Room, Tilt EQ, Utility (gain, pan, mono, swap, polarity)**.
 Every category in the plugin menu (EQ, Dynamics, Reverb, Delay, Pitch, Filter, Modulation,
 Distortion, Imaging, Utility; Synthesizer, Keyboards, Bass, Drums, Sampler) has Ynot's own
 plugins first, with your installed plugins of the same kind below them.
-Instruments: Ynot Synth, Drums, Sampler, **Keys (electric piano), Organ (drawbars), Bass (mono,
-glide), Pad (string ensemble), Pluck (plucked string)**.
+Instruments: Ynot Synth, Drums (Analog and '80s Machine kits), Sampler, **Keys (electric piano), Organ (drawbars), Bass (mono,
+glide), Pad (string ensemble), Pluck (plucked string), Piano (acoustic-style), Mallets (marimba, vibraphone, bells, kalimba),
+Brass (section stabs and swells), Lead (mono lead with glide)**.
 
 ## Aux (send) presets
 From a mixer send slot or a track's Sends menu: Reverb Aux, Delay Aux, **Parallel Compression
