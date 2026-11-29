@@ -66,7 +66,7 @@ private:
     void timerCallback() override;
     class ZoneEditor;
     std::unique_ptr<ZoneEditor> zoneEditor_;
-    juce::TextButton playSample_{"Play sample"};
+    juce::TextButton playSample_{"Play sample"}, envelope_{"Envelope & voices..."};
 
     Session& session_;
     const Theme& theme_;

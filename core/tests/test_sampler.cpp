@@ -185,3 +185,55 @@ TEST("sampler: multi mode (keymap): each sample on its own keys, pitched from it
     saveProjectPackage(p, dir);
     CHECK(samplerZones(*samplerOf(loadProjectPackage(dir), id)).size() == 2);
 }
+
+TEST("sampler: voices (poly limit, mono, legato) and the envelope's decay and sustain") {
+    auto dir = th::tempDir("sampler-voices");
+    BuiltinPluginHost host;
+    auto render = [&](Project p) {
+        PackageMediaProvider media(dir);
+        return renderProject(p, media, host, kSr, 0.5);
+    };
+    // A chord of three keys at once.
+    auto chordSong = [&](const char* mode, int voices) {
+        Project p = song();
+        const auto id = addSamplerTrack(p, dir, tone(440, 2.0), "Keys");
+        auto* s = samplerOf(p, id);
+        s->params["mode"] = "keys";
+        s->params["rootNote"] = 69;
+        s->params["voiceMode"] = std::string(mode);
+        s->params["voices"] = static_cast<int64_t>(voices);
+        p.findTrack(id)->midiClips.push_back({"m", 0, 4 * kTicksPerQuarter,
+                                              {{0, 2 * kTicksPerQuarter, 69, 100}, {0, 2 * kTicksPerQuarter, 73, 100}, {0, 2 * kTicksPerQuarter, 76, 100}},
+                                              std::nullopt, {}});
+        return p;
+    };
+    const auto poly = render(chordSong("poly", 32));
+    const auto limited = render(chordSong("poly", 1));
+    const auto mono = render(chordSong("mono", 32));
+    const double rPoly = th::rms(poly, 4800, 24000), rLim = th::rms(limited, 4800, 24000), rMono = th::rms(mono, 4800, 24000);
+    CHECK(rPoly > rLim * 1.4);  // three notes vs one
+    CHECK(std::abs(rLim - rMono) < rLim * 0.2);
+    // Decay to a low sustain: much quieter while still held.
+    Project e = song();
+    const auto id = addSamplerTrack(e, dir, tone(440, 2.0), "Keys");
+    auto* s = samplerOf(e, id);
+    s->params["mode"] = "keys";
+    s->params["rootNote"] = 69;
+    s->params["decayMs"] = 100.0;
+    s->params["sustain"] = 0.2;
+    e.findTrack(id)->midiClips.push_back({"m", 0, 4 * kTicksPerQuarter, {{0, 2 * kTicksPerQuarter, 69, 100}}, std::nullopt, {}});
+    const auto out = render(e);
+    CHECK(th::rms(out, static_cast<int64_t>(0.6 * kSr), static_cast<int64_t>(0.9 * kSr)) < th::rms(out, 240, 2400) * 0.4);
+    // Legato: a second overlapping note glides instead of restarting (one voice, no gap).
+    Project l = song();
+    const auto lid = addSamplerTrack(l, dir, tone(440, 2.0), "Lead");
+    auto* ls = samplerOf(l, lid);
+    ls->params["mode"] = "keys";
+    ls->params["rootNote"] = 69;
+    ls->params["voiceMode"] = std::string("legato");
+    ls->params["glideMs"] = 20.0;
+    l.findTrack(lid)->midiClips.push_back({"m", 0, 4 * kTicksPerQuarter,
+                                           {{0, kTicksPerQuarter + 100, 69, 100}, {kTicksPerQuarter, kTicksPerQuarter, 81, 100}}, std::nullopt, {}});
+    const auto lo = render(l);
+    CHECK(std::abs(pitchIn(lo, 0.6, 0.9) - 880) < 8);  // glided up an octave
+}

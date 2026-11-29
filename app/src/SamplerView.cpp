@@ -1,6 +1,7 @@
 #include "SamplerView.h"
 
 #include "AudioImporter.h"
+#include "PluginWindow.h"
 
 namespace ynotapp {
 
@@ -159,6 +160,11 @@ SamplerView::SamplerView(Session& session, const Theme& theme) : session_(sessio
         if (const auto* a = sample()) session_.previewAudio(*a);
     };
     addAndMakeVisible(playSample_);
+    envelope_.setTooltip("Voices (Poly up to 32, Mono, Legato with glide) and the envelope (attack, decay, sustain, release)");
+    envelope_.onClick = [this] {
+        if (const auto* sp = sampler()) openPluginWindow(session_, theme_, sp->id);
+    };
+    addAndMakeVisible(envelope_);
     zoneEditor_ = std::make_unique<ZoneEditor>(*this);
     addChildComponent(*zoneEditor_);
     startTimerHz(15);
@@ -338,6 +344,8 @@ void SamplerView::resized() {
     auto r = getLocalBounds().reduced(10, 8);
     auto top = r.removeFromTop(28);
     newTrack_.setBounds(top.removeFromRight(130));
+    top.removeFromRight(6);
+    envelope_.setBounds(top.removeFromRight(150));
     top.removeFromRight(6);
     packs_.setBounds(top.removeFromRight(120));
     top.removeFromRight(6);

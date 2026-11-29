@@ -34,6 +34,18 @@ public:
         gain_ = dbToGain(params.getNumber("gainDb", 0));
         attack_ = std::max(1.0, params.getNumber("attackMs", 1) * 0.001 * sr);
         release_ = std::max(1.0, params.getNumber("releaseMs", keys_ ? 120 : 15) * 0.001 * sr);
+        decay_ = std::max(1.0, params.getNumber("decayMs", 300) * 0.001 * sr);
+        sustainLevel_ = std::clamp(params.getNumber("sustain", 1.0), 0.0, 1.0);
+        maxVoices_ = std::clamp(static_cast<int>(params.getNumber("voices", kVoices)), 1, kVoices);
+        // "poly" / "mono" / "legato", or 0 / 1 / 2 (the plugin window's menu).
+        if (const Json* vmj = params.find("voiceMode"); vmj && vmj->isNumber()) {
+            voiceMode_ = std::clamp(static_cast<int>(vmj->asInt()), 0, 2);
+        } else {
+            const auto vm = params.getString("voiceMode", "poly");
+            voiceMode_ = vm == "mono" ? 1 : vm == "legato" ? 2 : 0;
+        }
+        if (voiceMode_ != 0) maxVoices_ = 1;
+        glide_ = std::max(0.0, params.getNumber("glideMs", 60) * 0.001 * sr);
         if (const Json* s = params.find("slices"); s && s->isArray())
             for (const auto& v : s->asArray())
                 if (v.isNumber()) slices_.push_back(v.asInt());
@@ -78,6 +90,10 @@ private:
         double env = 0, level = 0;
         bool bends = false;
         const AudioBuffer* buf = nullptr;
+        double rateTarget = 0;  // legato glide: rate moves toward this
+        int stage = 0;          // 0 attack, 1 decay, 2 sustain
+        bool fastRelease = false;  // stolen: let go in a few ms
+        uint64_t age = 0;       // for voice stealing (oldest goes first)
     };
 
     void handle(const MidiEvent& e) {
@@ -146,6 +162,33 @@ private:
     void start(Voice nv) {
         nv.active = true;
         nv.held = true;
+        nv.age = ++clock_;
+        nv.rateTarget = nv.rate;
+        if (voiceMode_ == 2 && keys_) {  // legato: the sounding voice glides to the new note
+            for (auto& v : voices_)
+                if (v.active && !v.releasing && v.buf == nv.buf) {
+                    v.note = nv.note;
+                    v.rateTarget = nv.rate;
+                    v.held = true;
+                    v.sustained = false;
+                    v.level = nv.level;
+                    return;
+                }
+        }
+        if (voiceMode_ != 0) {  // mono / legato's first note: everything else lets go quickly
+            for (auto& v : voices_)
+                if (v.active) v.releasing = true, v.fastRelease = true;
+        } else {
+            // Poly with a voice limit: the oldest sounding note makes room.
+            int sounding = 0;
+            Voice* oldest = nullptr;
+            for (auto& v : voices_)
+                if (v.active && !v.releasing) {
+                    ++sounding;
+                    if (!oldest || v.age < oldest->age) oldest = &v;
+                }
+            if (sounding >= maxVoices_ && oldest) oldest->releasing = true, oldest->fastRelease = true;
+        }
         Voice* slot = nullptr;
         for (auto& v : voices_)
             if (!v.active) { slot = &v; break; }
@@ -181,13 +224,21 @@ private:
         // Envelope: linear attack, exponential-ish release; a short fade at the slice end
         // avoids clicks when a slice stops mid-sound.
         if (v.releasing) {
-            v.env -= 1.0 / release_;
+            v.env -= v.fastRelease ? 1.0 / (0.004 * sr_) : 1.0 / release_;
             if (v.env <= 0) {
                 v.active = false;
                 return;
             }
-        } else if (v.env < 1.0) {
+        } else if (v.stage == 0) {  // attack
             v.env = std::min(1.0, v.env + 1.0 / attack_);
+            if (v.env >= 1.0) v.stage = keys_ ? 1 : 2;
+        } else if (v.stage == 1) {  // decay to the sustain level (keys and keymap)
+            v.env = std::max(sustainLevel_, v.env - (1.0 - sustainLevel_) / decay_);
+            if (v.env <= sustainLevel_) v.stage = 2;
+        }
+        if (v.rate != v.rateTarget && v.rateTarget > 0) {  // legato glide
+            const double k = glide_ > 1 ? 1.0 / glide_ : 1.0;
+            v.rate += (v.rateTarget - v.rate) * std::min(1.0, k * 4.0);
         }
         const double tail = std::min(1.0, (v.end - v.pos) / (0.003 * s.sampleRate + 1.0));
         const double g = v.env * v.level * tail;
@@ -216,6 +267,9 @@ private:
     bool keys_ = false, multi_ = false;
     std::vector<SampleZone> zones_;
     std::vector<const AudioBuffer*> zoneSamples_;
+    double decay_ = 14400, sustainLevel_ = 1.0, glide_ = 2880;
+    int maxVoices_ = kVoices, voiceMode_ = 0;  // 0 poly, 1 mono, 2 legato
+    uint64_t clock_ = 0;
     int baseNote_ = 36, rootNote_ = 60;
     double tune_ = 0, gain_ = 1, attack_ = 48, release_ = 720;
     std::vector<int64_t> slices_;

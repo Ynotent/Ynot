@@ -83,8 +83,11 @@ std::map<std::string, std::vector<ParamSpec>> makeSpecs() {
                            Pct("mix", "Mix", 1), P("reference", "Reference", 415, 466, 440, "Hz")};
     }
     m[kBuiltinDrums] = {Pct("level", "Level", 0.8)};
-    m[kBuiltinSampler] = {P("tune", "Tune", -24, 24, 0, "st"), P("gainDb", "Gain", -36, 12, 0, "dB"),
-                          Log(P("attackMs", "Attack", 0.1, 2000, 1, "ms")), Log(P("releaseMs", "Release", 1, 5000, 15, "ms"))};
+    m[kBuiltinSampler] = {P("tune", "Tune", -24, 24, 0, "st", "Pitch"), P("gainDb", "Gain", -36, 12, 0, "dB", "Pitch"),
+                          Log(P("glideMs", "Glide", 1, 2000, 60, "ms", "Pitch")),
+                          Log(P("attackMs", "Attack", 0.1, 2000, 1, "ms", "Envelope")), Log(P("decayMs", "Decay", 1, 5000, 300, "ms", "Envelope")),
+                          Pct("sustain", "Sustain", 1.0, "Envelope"), Log(P("releaseMs", "Release", 1, 5000, 15, "ms", "Envelope")),
+                          Menu("voiceMode", "Mode", {"Poly", "Mono", "Legato"}, 0, "Voices"), P("voices", "Voices", 1, 32, 32, "", "Voices")};
     // Factory effects.
     m[kBuiltinChorus] = {Log(P("rate", "Rate", 0.05, 10, 0.8, "Hz")), Pct("depth", "Depth", 0.5), Pct("mix", "Mix", 0.5)};
     m[kBuiltinFlanger] = {Log(P("rate", "Rate", 0.02, 10, 0.25, "Hz")), Pct("depth", "Depth", 0.7),
