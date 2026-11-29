@@ -81,13 +81,21 @@ AiVideoPanel::AiVideoPanel(const Theme& theme, juce::File outputDir, int aspect,
     log_.setReadOnly(true);
     log_.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 11.f, juce::Font::plain));
     log_.setColour(juce::TextEditor::backgroundColourId, theme.background);
+    log_.setColour(juce::TextEditor::textColourId, theme.text);
+    log_.setColour(juce::TextEditor::outlineColourId, theme.border);
+    log_.setTextToShowWhenEmpty("Progress shows here.", theme.textMuted);
+    copyLog_.setTooltip("Copy the whole setup log (to send it if something goes wrong)");
+    copyLog_.onClick = [this] {
+        juce::SystemClipboard::copyTextToClipboard(logFile().loadFileAsString());
+        status_.setText("Log copied. It's also saved at " + logFile().getFullPathName(), juce::dontSendNotification);
+    };
     setup_.onClick = [this] { setUp(); };
     generate_.onClick = [this] { generate(); };
     cancel_.onClick = [this] { cancel(); };
     close_.onClick = [this] {
         if (auto* w = findParentComponentOfClass<juce::DialogWindow>()) w->exitModalState(0);
     };
-    for (juce::Component* c : std::initializer_list<juce::Component*>{&setup_, &generate_, &cancel_, &close_, &deleteOriginal_,
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&setup_, &generate_, &cancel_, &close_, &copyLog_, &deleteOriginal_,
                                                                       &usePhoto_, &quality_, &aspect_, &precision_, &seconds_,
                                                                       &prompt_, &negative_, &log_})
         addAndMakeVisible(*c);
@@ -127,8 +135,11 @@ void AiVideoPanel::refresh() {
     } else if (!ready) {
         text << "Free and private: Ynot sets up the open Wan 2.2 video model on this Mac (about 24 GB to download once, "
                 "about 6-11 GB after converting; " << freeGB << " GB free now). After that, clips are made offline. "
-                "Each 5-second clip takes several minutes on an M2. Setup needs the macOS command line tools "
-                "(macOS offers to install them if they're missing).";
+                "Each 5-second clip takes several minutes on an M2.";
+        const auto ramGB = juce::SystemStats::getMemorySizeInMegabytes() / 1024;
+        if (ramGB < 24)
+            text << " Note: this Mac has " << ramGB << " GB of memory; the video model needs about 24 GB, so making clips "
+                    "may be very slow or fail even after setup.";
     } else {
         text << "Ready. Clips are up to 5 seconds at about 720p, 24 fps; chain clips (animate the last frame) for longer "
                 "shots. Ynot's looks and colour tools then make them match your video.";
@@ -153,6 +164,8 @@ void AiVideoPanel::resized() {
     r.removeFromTop(6);
     auto bottom = r.removeFromBottom(30);
     close_.setBounds(bottom.removeFromRight(90));
+    bottom.removeFromRight(8);
+    copyLog_.setBounds(bottom.removeFromRight(90));
     bottom.removeFromRight(8);
     cancel_.setBounds(bottom.removeFromRight(90));
     status_.setBounds(bottom);
@@ -197,6 +210,8 @@ void AiVideoPanel::timerCallback() {
         lines.swapWith(logBuf_->lines);
     }
     if (!lines.isEmpty()) {
+        logFile().getParentDirectory().createDirectory();
+        logFile().appendText(lines.joinIntoString("\n") + "\n");
         log_.moveCaretToEnd();
         log_.insertTextAtCaret(lines.joinIntoString("\n") + "\n");
         // Keep the log from growing without bound (progress bars print a lot).
@@ -241,6 +256,7 @@ void AiVideoPanel::runSteps(std::vector<ynot::Command> steps, std::function<void
             juce::ChildProcess proc;
             if (!proc.start(argv, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr)) {
                 log("Couldn't start: " + juce::String(step.argv.front()));
+                tail = "Couldn't start " + juce::String(step.argv.front()) + " (" + juce::String(step.label) + ")";
                 ok = false;
                 break;
             }
@@ -274,6 +290,7 @@ void AiVideoPanel::runSteps(std::vector<ynot::Command> steps, std::function<void
             const auto code = proc.getExitCode();
             if (code != 0) {
                 log("Step failed (exit code " + juce::String(static_cast<int>(code)) + ").");
+                tail = (tail + "\n" + juce::String(step.label) + " failed (exit code " + juce::String(static_cast<int>(code)) + ")").getLastCharacters(2000);
                 ok = false;
                 break;
             }
@@ -287,30 +304,54 @@ void AiVideoPanel::runSteps(std::vector<ynot::Command> steps, std::function<void
     });
 }
 
+juce::File AiVideoPanel::logFile() { return aiVideoEngineDir().getChildFile("setup-log.txt"); }
+
 void AiVideoPanel::setUp() {
-    auto uv = findUv();
-    std::vector<ynot::Command> steps;
     const auto dir = aiVideoEngineDir();
-    dir.createDirectory();
-    if (!uv.existsAsFile()) {
-        // uv (Astral, MIT/Apache) manages a private Python for the engine; it installs into ~/.local/bin.
-        steps.push_back({"Installing uv (manages the engine's own Python)",
-                         {"/bin/sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh"}});
-        uv = juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".local/bin/uv");
+    if (!dir.createDirectory()) {
+        status_.setText("Couldn't create " + dir.getFullPathName(), juce::dontSendNotification);
+        return;
     }
+    log("---- " + juce::Time::getCurrentTime().toString(true, true) + ": setting up AI Video in " + dir.getFullPathName());
+    // Room: the download (~24 GB) and the converted model (6-11 GB) exist together for a while.
+    const auto freeGB = dir.getBytesFreeOnVolume() / (1024LL * 1024 * 1024);
+    const bool already = dir.getChildFile("Wan2.2-TI2V-5B").isDirectory();
+    if (freeGB < 36 && !already && !juce::SystemStats::getEnvironmentVariable("YNOT_AI_VIDEO_TEST", {}).isNotEmpty()) {
+        const auto msg = "Not enough free disk space: setup needs about 36 GB free while it downloads and converts (" +
+                         juce::String(freeGB) + " GB free now). Free some space and click Set Up again.";
+        log(msg);
+        status_.setText(msg, juce::dontSendNotification);
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "AI Video", msg);
+        return;
+    }
+    status_.setText("Starting setup...", juce::dontSendNotification);
+    auto uv = findUv();
+    const bool needUv = !uv.existsAsFile();
+    if (needUv) uv = juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".local/bin/uv");
     const int bits = precision_.getSelectedItemIndex() == 0 ? 8 : 4;
-    for (auto& c : ynot::aiVideoSetupCommands(uv.getFullPathName().toStdString(), dir.getFullPathName().toStdString(), bits))
+    std::vector<ynot::Command> steps;
+    for (auto& c : ynot::aiVideoSetupCommands(uv.getFullPathName().toStdString(), dir.getFullPathName().toStdString(), bits)) {
         steps.push_back(c);
+        if (needUv && steps.size() == 1)  // right after the internet check
+            // uv (Astral, MIT/Apache) manages a private Python for the engine; it installs into ~/.local/bin.
+            steps.push_back({"Installing uv (manages the engine's own Python)",
+                             {"/bin/sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh"}});
+    }
     if (deleteOriginal_.getToggleState())
         steps.push_back({"Removing the original download (keeping the converted model)",
                          {"/bin/rm", "-rf", dir.getChildFile("Wan2.2-TI2V-5B").getFullPathName().toStdString()}});
-    log("Setting up in " + dir.getFullPathName());
     juce::Component::SafePointer<AiVideoPanel> safe(this);
-    runSteps(steps, [safe](bool ok, const juce::String&) {
+    runSteps(steps, [safe](bool ok, const juce::String& tail) {
         if (!safe) return;
         safe->status_.setText(ok ? "AI Video is set up. Describe a shot and click Generate Clip."
-                                 : "Setup stopped. See the log; click Set Up again to continue (finished steps are quick).",
+                                 : "Setup stopped. Click Set Up again to continue (finished steps are quick), or Copy log.",
                               juce::dontSendNotification);
+        if (!ok && !safe->cancelFlag_->load())
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::MessageBoxIconType::WarningIcon, "AI Video setup stopped",
+                "The last lines were:\n\n" + tail.getLastCharacters(700).trim() +
+                    "\n\nClick Set Up again to retry (it continues where it stopped). If it keeps stopping, click Copy log "
+                    "and send it.");
     });
 }
 

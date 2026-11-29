@@ -57,16 +57,30 @@ std::string aiVideoModelDir(const std::string& engineDir) { return engineDir + "
 std::vector<Command> aiVideoSetupCommands(const std::string& uv, const std::string& engineDir, int bits) {
     const std::string py = aiVideoPython(engineDir), src = engineDir + "/Wan2.2-TI2V-5B";
     std::vector<Command> c;
-    c.push_back({"Creating a private Python environment", {uv, "venv", "--python", "3.12", engineDir + "/venv"}});
+    c.push_back({"Checking the internet connection", {"/usr/bin/curl", "-sSfI", "--max-time", "20", "https://huggingface.co"}});
+    c.push_back({"Creating a private Python environment", {uv, "venv", "--allow-existing", "--python", "3.12", engineDir + "/venv"}});
+    // From GitHub's zip (no git or Xcode tools needed).
     c.push_back({"Installing the video engine (mlx-video)",
-                 {uv, "pip", "install", "--python", py, "git+https://github.com/Blaizzy/mlx-video.git", "torch",
-                  "huggingface_hub"}});
+                 {uv, "pip", "install", "--python", py, "mlx-video @ https://github.com/Blaizzy/mlx-video/archive/refs/heads/main.zip",
+                  "torch", "huggingface_hub"}});
     c.push_back({"Downloading Wan 2.2 TI2V-5B (about 24 GB, once)",
                  {py, "-c",
                   "from huggingface_hub import snapshot_download; snapshot_download('Wan-AI/Wan2.2-TI2V-5B', local_dir='" +
                       src + "')"}});
-    std::vector<std::string> convert = {py, "-m", "mlx_video.wan2.convert", "--checkpoint-dir", src, "--output-dir",
-                                        aiVideoModelDir(engineDir)};
+    // The engine has spelled its module both "wan2" and "wan_2": run whichever this version has.
+    const std::string pick =
+        "import importlib.util, runpy, sys\n"
+        "def has(m):\n"
+        "    try:\n"
+        "        return importlib.util.find_spec(m) is not None\n"
+        "    except Exception:\n"
+        "        return False\n"
+        "m = next((x for x in ('mlx_video.wan2.convert', 'mlx_video.wan_2.convert', 'mlx_video.models.wan_2.convert') if has(x)), None)\n"
+        "if m is None:\n"
+        "    sys.exit('mlx-video has no Wan converter module (checked wan2, wan_2)')\n"
+        "sys.argv = [m] + sys.argv[1:]\n"
+        "runpy.run_module(m, run_name='__main__', alter_sys=True)\n";
+    std::vector<std::string> convert = {py, "-c", pick, "--checkpoint-dir", src, "--output-dir", aiVideoModelDir(engineDir)};
     if (bits == 4 || bits == 8) {
         convert.insert(convert.end(), {"--quantize", "--bits", std::to_string(bits), "--group-size", "64"});
     }

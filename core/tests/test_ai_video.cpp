@@ -27,8 +27,10 @@ TEST("ai video: sizes divide by 32, frame counts are 4n+1, unsafe prompts are re
 
 TEST("ai video: setup and generate commands") {
     const auto steps = aiVideoSetupCommands("/u/uv", "/eng", 8);
-    CHECK_EQ(steps.size(), size_t(4));
-    CHECK(steps[3].argv.back() == "64");
+    CHECK_EQ(steps.size(), size_t(5));
+    CHECK(steps[4].argv.back() == "64");
+    for (const auto& st : steps)  // no git (or Xcode tools) needed
+        for (const auto& a : st.argv) CHECK(a.find("git+") == std::string::npos);
     AiVideoRequest r;
     r.prompt = "rain on a window";
     r.imagePath = "/p/cover.png";

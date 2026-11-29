@@ -43,7 +43,8 @@ private:
     const Theme& theme_;
     juce::File outputDir_, photo_;
     juce::Label title_, info_, status_;
-    juce::TextButton setup_{"Set Up AI Video (one time)"}, generate_{"Generate Clip"}, cancel_{"Cancel"}, close_{"Close"};
+    juce::TextButton setup_{"Set Up AI Video (one time)"}, generate_{"Generate Clip"}, cancel_{"Cancel"}, close_{"Close"},
+        copyLog_{"Copy log"};
     juce::ToggleButton deleteOriginal_{"Delete the original download after converting (saves about 24 GB)"};
     juce::ToggleButton usePhoto_;
     juce::ComboBox quality_, aspect_, precision_;
@@ -59,6 +60,11 @@ private:
         juce::StringArray lines;
     };
     std::shared_ptr<LogBuffer> logBuf_ = std::make_shared<LogBuffer>();
+public:
+    static juce::File logFile();  // every setup / generate run is also written here
+    void startSetupForTesting() { setUp(); }
+    juce::String logTextForTesting() const { return log_.getText(); }
+    juce::String statusForTesting() const { return status_.getText(); }
 };
 
 }  // namespace ynotapp
