@@ -387,13 +387,13 @@ public:
             g.setOrigin(0, kCycleStrip);
             rh -= kCycleStrip;
         }
-        // Punch range: red band along the bottom of the ruler (dim when punch is off).
-        {
+        // Punch range: red band along the bottom of the ruler, only while punch is on (or being set).
+        if (session.punchEnabled() || punchDrag_) {
             const float x0 = static_cast<float>(owner_.tickToX(session.punchIn()));
             const float x1 = static_cast<float>(owner_.tickToX(session.punchOut()));
             if (x1 > owner_.laneX0()) {
                 const float l = std::max(x0, static_cast<float>(owner_.laneX0()));
-                g.setColour(th.record.withAlpha(session.punchEnabled() ? 0.85f : 0.25f));
+                g.setColour(th.record.withAlpha(0.85f));
                 g.fillRect(juce::Rectangle<float>(l, static_cast<float>(rh - 7), x1 - l, 7.f));
             }
         }
