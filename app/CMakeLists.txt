@@ -30,6 +30,7 @@ set(YNOT_APP_SOURCES
     src/MovieReader.cpp
     src/AiVideoPanel.cpp
     src/ProjectEditors.cpp
+    src/LyricsRecognizer.cpp
     src/MidiClock.cpp
     src/MainComponent.cpp
     src/ArrangeView.cpp
@@ -94,7 +95,6 @@ if(YNOT_WITH_WHISPER)
         GIT_TAG v1.9.6
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(whisper)
-    target_sources(YnotApp PRIVATE src/LyricsRecognizer.cpp)
     target_link_libraries(YnotApp PRIVATE whisper)
     target_compile_definitions(YnotApp PRIVATE YNOT_WITH_WHISPER=1)
 endif()
