@@ -197,7 +197,18 @@ public:
     // it the track shown in the inspector.
     // Cmd-click adds/removes the track, Shift-click selects a range; drag up or down to move
     // the selected tracks.
+    // The bottom edge: drag up or down to make this track (and its waveform) smaller or bigger;
+    // Option/Alt-drag sizes every track.
+    bool onResizeEdge(juce::Point<int> p) const { return !stacked_ && p.y >= getHeight() - 6; }
+    void mouseMove(const juce::MouseEvent& e) override {
+        setMouseCursor(onResizeEdge(e.getPosition()) ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
+    }
     void mouseDown(const juce::MouseEvent& e) override {
+        resizing_ = onResizeEdge(e.getPosition()) && !e.mods.isPopupMenu();
+        if (resizing_) {
+            resizeStart_ = owner_.trackHeight(id_);
+            return;
+        }
         const bool toggle = e.mods.isCommandDown() && !e.mods.isPopupMenu();
         const bool range = e.mods.isShiftDown() && !e.mods.isPopupMenu();
         modClick_ = toggle || range;
@@ -205,12 +216,22 @@ public:
         owner_.selectTrackClick(id_, toggle, range);
     }
     void mouseDrag(const juce::MouseEvent& e) override {
+        if (resizing_) {
+            const int h = resizeStart_ + e.getDistanceFromDragStartY();
+            if (e.mods.isAltDown()) owner_.setAllTrackHeights(h);
+            else owner_.setTrackHeight(id_, h);
+            return;
+        }
         if (modClick_ || std::abs(e.getDistanceFromDragStartY()) < 8) return;
         reordering_ = true;
         owner_.trackDropY_ = e.getEventRelativeTo(getParentComponent()).position.y;
         if (auto* p = getParentComponent()) p->repaint();
     }
     void mouseUp(const juce::MouseEvent& e) override {
+        if (resizing_) {
+            resizing_ = false;
+            return;
+        }
         if (reordering_) {
             reordering_ = false;
             owner_.finishTrackDrag();
@@ -270,7 +291,8 @@ public:
 
     void resized() override {
         auto r = getLocalBounds().reduced(8, 5);
-        if (!stacked_) r = r.removeFromBottom(r.getHeight() / 2 + 4);  // controls under the name
+        // Controls under the name, a fixed size however tall the track is.
+        if (!stacked_) r = r.removeFromBottom(std::min(r.getHeight() / 2 + 4, kControlRowH));
         const int unit = r.getHeight();
         if (freeze_.isVisible()) freeze_.setBounds(r.removeFromRight(unit * 2));
         for (auto* b : {&lowLat_, &solo_, &mute_, &arm_}) {
@@ -285,8 +307,9 @@ public:
     }
 
 private:
+    static constexpr int kControlRowH = 34;
     int controlsWidth() const {
-        const int unit = getHeight() - 10;
+        const int unit = stacked_ ? getHeight() - 10 : std::min((getHeight() - 10) / 2 + 4, kControlRowH);
         int w = (freeze_.isVisible() ? unit * 4 : unit * 2) + 16;
         if (arm_.isVisible()) w += unit + 4;
         if (lowLat_.isVisible()) w += unit + 4;
@@ -303,6 +326,8 @@ private:
     bool modClick_ = false, reordering_ = false;
     juce::Rectangle<int> routingArea_, menuArea_;
     int clickToken_ = 0;
+    bool resizing_ = false;
+    int resizeStart_ = 0;
 };
 
 // ============================================================== ruler
@@ -541,9 +566,10 @@ public:
                 r.lane = {0, y + owner_.rowHeight_, getWidth(), owner_.laneHeight_};
                 y += owner_.rowHeight_ + owner_.laneHeight_ + 6;
             } else {
-                r.header = {0, y, owner_.headerWidth_, owner_.rowHeight_};
-                r.lane = {owner_.headerWidth_, y, getWidth() - owner_.headerWidth_, owner_.rowHeight_};
-                y += owner_.rowHeight_ + 2;
+                const int h = owner_.trackHeight(t->id);
+                r.header = {0, y, owner_.headerWidth_, h};
+                r.lane = {owner_.headerWidth_, y, getWidth() - owner_.headerWidth_, h};
+                y += h + 2;
             }
             out.push_back(r);
         }
@@ -552,7 +578,10 @@ public:
 
     int contentHeight() const {
         const auto n = static_cast<int>(owner_.session_.project().tracks.size());
-        return owner_.stacked_ ? n * (owner_.rowHeight_ + owner_.laneHeight_ + 6) : n * (owner_.rowHeight_ + 2);
+        if (owner_.stacked_) return n * (owner_.rowHeight_ + owner_.laneHeight_ + 6);
+        int h = 0;
+        for (const auto& t : owner_.session_.project().tracks) h += owner_.trackHeight(t.id) + 2;
+        return h;
     }
 
     void syncHeaders() {
@@ -1585,6 +1614,16 @@ ArrangeView::ArrangeView(Session& session, JucePluginHost& host, const Theme& th
     viewport_.setViewedComponent(lanes_.get(), false);
     viewport_.setScrollBarsShown(true, false);
     addAndMakeVisible(viewport_);
+    // Up/down arrows on the right of the tracks: scroll a track at a time (hold to keep going).
+    for (auto* b : {&scrollUp_, &scrollDown_}) {
+        b->setRepeatSpeed(350, 90);
+        b->setMouseClickGrabsKeyboardFocus(false);
+        addAndMakeVisible(*b);
+    }
+    scrollUp_.setTooltip("Scroll up");
+    scrollDown_.setTooltip("Scroll down");
+    scrollUp_.onClick = [this] { scrollTracks(-1); };
+    scrollDown_.onClick = [this] { scrollTracks(1); };
     setWantsKeyboardFocus(true);
     startTimerHz(30);  // playhead
 }
@@ -1720,6 +1759,13 @@ void ArrangeView::resized() {
     lanes_->setSize(viewport_.getMaximumVisibleWidth(), std::max(lanes_->contentHeight(), r.getHeight()));
     lanes_->setSize(viewport_.getMaximumVisibleWidth(), std::max(lanes_->contentHeight(), r.getHeight()));
     if (session_.hasProject()) lanes_->syncHeaders();
+    // The scroll arrows sit at the right edge of the tracks, at the top and the bottom.
+    const int aw = 22;
+    scrollUp_.setBounds(r.getRight() - aw - (viewport_.isVerticalScrollBarShown() ? viewport_.getScrollBarThickness() : 0) - 2,
+                        r.getY() + 2, aw, aw);
+    scrollDown_.setBounds(scrollUp_.getX(), r.getBottom() - aw - 2, aw, aw);
+    scrollUp_.toFront(false);
+    scrollDown_.toFront(false);
 }
 
 void ArrangeView::paint(juce::Graphics& g) { g.fillAll(theme_.background); }
@@ -2000,6 +2046,31 @@ bool ArrangeView::moveSelectionAcrossTracks(int rows) {
     session_.edit([&](ynot::Project& p) { ok = ynot::moveClipsAcross(p, refs, 0, rows); });
     setSelection(refs);
     return ok;
+}
+
+int ArrangeView::trackHeight(const std::string& id) const {
+    if (auto it = trackHeights_.find(id); it != trackHeights_.end()) return it->second;
+    return rowHeight_;
+}
+
+void ArrangeView::setTrackHeight(const std::string& id, int h) {
+    trackHeights_[id] = std::clamp(h, kMinTrackHeight, kMaxTrackHeight);
+    resized();
+    repaint();
+}
+
+void ArrangeView::setAllTrackHeights(int h) {
+    h = std::clamp(h, kMinTrackHeight, kMaxTrackHeight);
+    if (session_.hasProject())
+        for (const auto& t : session_.project().tracks) trackHeights_[t.id] = h;
+    resized();
+    repaint();
+}
+
+void ArrangeView::scrollTracks(int dir) {
+    const int step = std::max(40, rowHeight_ + 2);
+    const auto pos = viewport_.getViewPosition();
+    viewport_.setViewPosition(pos.x, std::max(0, pos.y + dir * step));
 }
 
 void ArrangeView::setMood(const std::optional<ynot::MoodFrame>& frame) {

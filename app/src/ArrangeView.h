@@ -154,6 +154,12 @@ public:
     // while the song plays, S cuts the selected region (or the selected track's region under
     // the playhead) at the playhead; stopped, S solos the track.
     std::function<bool()> onSliceKey;
+    // Track heights: drag a track's bottom edge (Option/Alt: every track).
+    static constexpr int kMinTrackHeight = 44, kMaxTrackHeight = 360;
+    int trackHeight(const std::string& id) const;
+    void setTrackHeight(const std::string& id, int h);
+    void setAllTrackHeights(int h);
+    void scrollTracks(int dir);  // the up/down arrows: one track's worth
     bool sliceAtPlayheadOnTheFly();
     // A region dragged onto another panel (e.g. the Sampler) instead of the tracks.
     std::function<bool(juce::Point<int> screen)> canDropRegionAt;
@@ -221,6 +227,8 @@ private:
     std::string focusTrack_;
     std::vector<std::string> selectedTracks_;
     std::optional<ynot::MoodFrame> mood_;
+    std::map<std::string, int> trackHeights_;
+    juce::ArrowButton scrollUp_{"Scroll up", 0.75f, juce::Colour(0xffb8b8c8)}, scrollDown_{"Scroll down", 0.25f, juce::Colour(0xffb8b8c8)};
     FollowMode follow_ = FollowMode::Continuous;
     double userScrolledAt_ = -1e9;
     float trackDropY_ = -1;  // while dragging track names: where they'd land (Lanes coordinates)

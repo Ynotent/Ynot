@@ -321,3 +321,9 @@ developers also ship VST3/AU versions of those.
 ## Time stretch modes
 Monophonic, Polyphonic, Slicing, Rhythmic (pitch kept), Speed (FX: speed and pitch together, like
 tape) and Granular (FX: a stuttery tape-chop texture).
+
+## Track height and scrolling
+- Drag a track's bottom edge (on its name panel) up or down to make it smaller or bigger, so its
+  waveform is bigger; Option/Alt-drag sizes every track.
+- The arrows at the right of the tracks scroll up and down (hold to keep going); the mouse wheel
+  and trackpad still work.
