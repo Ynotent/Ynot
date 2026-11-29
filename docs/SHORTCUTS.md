@@ -395,3 +395,8 @@ Recorded notes are what you heard (transposed). Your MIDI keyboard needs no driv
 ## Ynot Drums kits
 Ynot Drums has two kits (Kit menu in its window, or pick **Ynot '80s Drum Machine** from the instrument menu):
 **Ynot Analog** (deep, boomy) and **'80s Machine** (punchy, bright, gated snare, deep sweeping toms, a little early-digital grit), with Tune for the whole kit. Both are synthesized by Ynot (no samples), royalty-free.
+
+## Zoom sliders and the arrangement's right-click menu
+- **Width** and **Height** sliders (top right of the tracks): drag Width to zoom time in/out, Height to size every track (bigger waveforms). Double-click Width for the normal zoom. They follow Cmd+scroll, pinch and Z.
+- **Right-click empty space** in the tracks: Move playhead here, Paste here, Create MIDI region here (instrument tracks), Import audio file here (audio tracks), Loop Browser, New track, Loop this bar, Select (all, following, inside loop, muted), Snap, Tools, and **View**.
+- **View** (also in the View menu as "Arrangement view"): Arrangement look (Compact, Standard, Large, Detail), Track height for all tracks, Zoom (in, out, fit the song, to selection), Automation, Follow playhead, Waveform colour, and showing the Inspector, Mixer, Step sequencer, Piano Roll, Keyboard, Controller view and Mood light.

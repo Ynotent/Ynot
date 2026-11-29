@@ -139,6 +139,15 @@ public:
     std::function<void()> onToolChanged;
     // Every tool and region function in one menu (the toolbar's Tools button).
     juce::PopupMenu toolsAndFunctionsMenu();
+    // Right-click on empty space in the tracks: like a pro DAW's workspace menu (paste here,
+    // new region, add tracks, import, loop, select, snap, tools) and a View submenu to change
+    // how the arrangement looks (track size presets, zoom, automation, follow, waveforms).
+    void showWorkspaceMenu(juce::Point<int> screenPos, const std::string& trackId, int64_t tick);
+    juce::PopupMenu viewMenu(bool withWindowItems = true);
+    // Window-level view items (Inspector, Mixer, Keys, Mood light...) added by the main window.
+    std::function<void(juce::PopupMenu&)> addWindowViewItems;
+    std::function<void()> onOpenLoopBrowser;
+    std::function<void(ynot::TrackKind)> onNewTrack;
     // Automation (A): each track's lane shows one parameter's curve over its regions.
     // Click to add a point, drag to move, Option/Alt-click to delete, right-click to choose
     // the parameter (Volume, Pan, or a plugin's).

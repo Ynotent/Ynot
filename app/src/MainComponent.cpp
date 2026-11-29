@@ -435,6 +435,27 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         importFiles(files, trackId, tick);
     };
     arrange_.onImportRequest = [this](const std::string& trackId) { importAudio(trackId); };
+    arrange_.onOpenLoopBrowser = [this] { LoopBrowser::show(session_, theme_); };
+    arrange_.onNewTrack = [this](ynot::TrackKind kind) {
+        std::string id;
+        session_.edit([&](ynot::Project& p) { id = ynot::addTrack(p, kind); });
+        arrange_.focusTrack(id);
+    };
+    arrange_.addWindowViewItems = [this](juce::PopupMenu& v) {
+        v.addItem("Inspector (I)", true, inspectorVisible_, [this] { inspectorVisible_ = !inspectorVisible_; resized(); });
+        v.addItem("Mixer (X)", true, mixer_.isVisible(), [this] { toggleMixer(); });
+        v.addItem("Step sequencer (B)", true, steps_.isVisible(), [this] { toggleSteps(); });
+        v.addItem("Piano Roll (P)", true, pianoRoll_.isVisible(), [this] { togglePianoRoll(); });
+        v.addItem("Keyboard (Cmd+K)", true, keyboard_.isVisible(), [this] { showKeyboard(!keyboard_.isVisible()); });
+        v.addItem("Controller view", keyboard_.isVisible(), playControls_.controllerView(),
+                  [this] { playControls_.setControllerView(!playControls_.controllerView()); });
+        if (mood_) {
+            v.addItem("Mood light", true, mood_->settings.on, [this] {
+                mood_->settings.on = !mood_->settings.on;
+                mood_->apply();
+            });
+        }
+    };
     session_.onChange = [this] { refresh(); };
     // Crash recovery: a song with unsaved changes from a session that didn't end normally.
     session_.onAutosaveFound = [this] { offerRecovery(); };
@@ -1487,6 +1508,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             addAiItems(m);
             break;
         case 5: {  // View
+            m.addSubMenu("Arrangement view (also: right-click empty space)", arrange_.viewMenu(false), session_.hasProject());
+            m.addSeparator();
             add("Mixer", "X", true, mixer_.isVisible(), [this] { toggleMixer(); });
             m.addSubMenu("Mood Light", mood_->menu());
             {

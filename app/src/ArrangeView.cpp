@@ -777,7 +777,13 @@ public:
         if (!e.mods.isPopupMenu() && owner_.tool_ != Tool::Pointer && useTool(e, hit)) return;
         if (!hit) {
             // Empty space: a click moves the playhead; a drag draws a selection box.
-            if (e.mods.isPopupMenu() || e.source.isTouch()) {
+            if (e.mods.isPopupMenu()) {  // the workspace menu, like a pro DAW
+                auto row = laneAt(e.position);
+                const int64_t at = std::max<int64_t>(0, ynot::snapTick(owner_.xToTick(e.x), owner_.gridTicks()));
+                owner_.showWorkspaceMenu(e.getScreenPosition(), row ? row->track->id : std::string(), at);
+                return;
+            }
+            if (e.source.isTouch()) {
                 owner_.clearSelection();
                 if (laneAt(e.position)) owner_.session_.seekToTick(ynot::snapTick(owner_.xToTick(e.x), owner_.gridTicks()));
                 owner_.repaint();
@@ -2526,6 +2532,103 @@ void ArrangeView::setTool(Tool t) {
     if (onToolChanged) onToolChanged();
     if (onMessage) onMessage(juce::String(toolName(t)) + " tool" + (t == Tool::Pointer ? "" : " (Esc for the Pointer)"));
     repaint();
+}
+
+juce::PopupMenu ArrangeView::viewMenu(bool withWindowItems) {
+    juce::PopupMenu v;
+    // Arrangement looks: track size and zoom together.
+    juce::PopupMenu looks;
+    struct Look { const char* name; int height; double ppb; };
+    for (const auto& l : {Look{"Compact (many tracks at once)", kMinTrackHeight, 30}, Look{"Standard", 76, 60},
+                          Look{"Large (big waveforms)", 160, 90}, Look{"Detail (editing up close)", 260, 220}})
+        looks.addItem(l.name, [this, l] {
+            setAllTrackHeights(l.height);
+            zoomAround(laneX0(), l.ppb / pixelsPerBeat_);
+            syncZoomSliders();
+        });
+    v.addSubMenu("Arrangement look", looks);
+    juce::PopupMenu heights;
+    for (auto [name, h] : {std::pair<const char*, int>{"Small", 50}, {"Medium", 76}, {"Large", 140}, {"Extra large", 240}})
+        heights.addItem(name, [this, h = h] { setAllTrackHeights(h); syncZoomSliders(); });
+    v.addSubMenu("Track height (all tracks)", heights);
+    juce::PopupMenu zoom;
+    zoom.addItem("Zoom in", [this] { zoomAround(laneX0(), 1.5); syncZoomSliders(); });
+    zoom.addItem("Zoom out", [this] { zoomAround(laneX0(), 1 / 1.5); syncZoomSliders(); });
+    zoom.addItem("Fit the song (Z)", [this] { clearSelection(); zoomToSelection(); syncZoomSliders(); });
+    if (hasSelection()) zoom.addItem("Zoom to selection (Z)", [this] { zoomToSelection(); syncZoomSliders(); });
+    v.addSubMenu("Zoom", zoom);
+    v.addSeparator();
+    v.addItem("Automation (A)", true, showAutomation_, [this] { setAutomationVisible(!showAutomation_); });
+    juce::PopupMenu follow;
+    follow.addItem("Scroll with the playhead", true, follow_ == FollowMode::Continuous, [this] { follow_ = FollowMode::Continuous; });
+    follow.addItem("Page by page", true, follow_ == FollowMode::Page, [this] { follow_ = FollowMode::Page; });
+    follow.addItem("Don't follow", true, follow_ == FollowMode::Off, [this] { follow_ = FollowMode::Off; });
+    v.addSubMenu("Follow playhead", follow);
+    juce::PopupMenu wave;
+    const char* waves[] = {"Track colour", "White", "Black", "Contrast"};
+    for (int i = 0; i < 4; ++i) wave.addItem(waves[i], true, waveColour_ == i, [this, i] { setWaveformColour(i); });
+    v.addSubMenu("Waveform colour", wave);
+    if (withWindowItems && addWindowViewItems) {
+        v.addSeparator();
+        addWindowViewItems(v);
+    }
+    return v;
+}
+
+void ArrangeView::showWorkspaceMenu(juce::Point<int> screenPos, const std::string& trackId, int64_t tick) {
+    if (!session_.hasProject()) return;
+    juce::PopupMenu m;
+    const auto* t = session_.project().findTrack(trackId);
+    const auto barLen = session_.project().barTicks();
+    const int64_t bar = tick / barLen * barLen;
+    m.addItem("Move playhead here", [this, tick] { session_.seekToTick(tick); });
+    m.addItem("Paste here (Cmd+V)", [this, tick] { session_.seekToTick(tick); paste(); });
+    if (t && t->kind == ynot::TrackKind::Instrument)
+        m.addItem("Create MIDI region here (1 bar)", [this, trackId, bar, barLen] {
+            const std::string cid = ynot::newId();
+            session_.edit([&](ynot::Project& p) {
+                if (auto* x = p.findTrack(trackId)) x->midiClips.push_back({cid, bar, barLen, {}, std::nullopt, {}});
+            });
+            selectOnly({trackId, cid});
+            repaint();
+        });
+    if (t && t->kind == ynot::TrackKind::Audio && onImportFiles)
+        m.addItem("Import audio file here...", [this, trackId, tick] {
+            session_.seekToTick(tick);
+            if (onImportRequest) onImportRequest(trackId);
+        });
+    if (onOpenLoopBrowser) m.addItem("Loop Browser (O)...", [this] { onOpenLoopBrowser(); });
+    m.addSeparator();
+    if (onNewTrack) {
+        juce::PopupMenu nt;
+        nt.addItem("Audio track", [this] { onNewTrack(ynot::TrackKind::Audio); });
+        nt.addItem("Software instrument track", [this] { onNewTrack(ynot::TrackKind::Instrument); });
+        nt.addItem("Aux (bus)", [this] { onNewTrack(ynot::TrackKind::Bus); });
+        m.addSubMenu("New track", nt);
+    }
+    m.addItem("Loop this bar", [this, bar, barLen] {
+        session_.setLoopRange(bar, bar + barLen);
+        session_.setLoopEnabled(true);
+        if (onLoopChanged) onLoopChanged();
+        repaint();
+    });
+    m.addSeparator();
+    juce::PopupMenu sel;
+    sel.addItem("Select all (Cmd+A)", [this] { selectAll(); repaint(); });
+    sel.addItem("Select all following (Shift+F)", [this] { selectAllFollowing(); });
+    sel.addItem("Select inside the loop (Shift+I)", [this] { selectInsideCycle(); });
+    sel.addItem("Select muted regions (Shift+M)", [this] { selectMutedRegions(); });
+    sel.addItem("Deselect all", [this] { clearSelection(); repaint(); });
+    m.addSubMenu("Select", sel);
+    juce::PopupMenu snapM;
+    const auto now = snap();
+    for (auto v : snapChoices(session_.project()))
+        snapM.addItem(snapName(v, session_.project()), true, v == now, [this, v] { setSnap(v); });
+    m.addSubMenu("Snap: " + snapName(now, session_.project()), snapM);
+    m.addSubMenu("Tools", toolsAndFunctionsMenu());
+    m.addSeparator();
+    m.addSubMenu("View", viewMenu());
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea({screenPos.x, screenPos.y, 1, 1}));
 }
 
 juce::PopupMenu ArrangeView::toolsAndFunctionsMenu() {
