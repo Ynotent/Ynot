@@ -165,7 +165,11 @@ the "+ send" slot adds one to any bus or a new reverb/delay return or empty bus)
 ## Factory plugins (built in, no installs)
 Effects: Ynot EQ, Compressor, Limiter, Reverb, Delay, Tune (pitch correction), Lowpass, Gain,
 **Chorus, Flanger, Phaser, Tremolo/Auto-pan, Drive (tape/tube/fuzz), Bitcrusher, Gate, De-Esser,
-Stereo Width (mono bass), Auto Filter (LFO or touch-wah)**.
+Stereo Width (mono bass), Auto Filter (LFO or touch-wah), Pitch Shifter, Tape Echo, Transient
+Shaper, Room, Tilt EQ, Utility (gain, pan, mono, swap, polarity)**.
+Every category in the plugin menu (EQ, Dynamics, Reverb, Delay, Pitch, Filter, Modulation,
+Distortion, Imaging, Utility; Synthesizer, Keyboards, Bass, Drums, Sampler) has Ynot's own
+plugins first, with your installed plugins of the same kind below them.
 Instruments: Ynot Synth, Drums, Sampler, **Keys (electric piano), Organ (drawbars), Bass (mono,
 glide), Pad (string ensemble), Pluck (plucked string)**.
 
@@ -233,6 +237,10 @@ group bus, else Stereo Out.
 Ynot's own effects and instruments open a window of knobs. Drag up/down (Shift for fine),
 double-click a knob for its default. Bypass, Reset, and Expand (bigger knobs); the window can
 also be resized. Every move can be undone.
+Click or double-click any effect or instrument slot (Mixer, Inspector, the track's own strip) to
+open its interface: Ynot's knobs, or the plugin's own window for installed plugins (or a
+generic one if it has none). Each copy of a plugin gets its own window, and bypassed plugins
+open too.
 
 ## Tools button (toolbar)
 Every editing tool (Pointer, Pencil, Eraser, Scissors, Glue, Mute, Fade) plus the region

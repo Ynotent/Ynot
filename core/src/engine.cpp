@@ -311,6 +311,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                      const EngineOptions& opts) {
     opts_ = opts;
     tracks_.clear();
+    parked_.clear();
     lowLatencyBypassed_ = 0;
     issues_.clear();
     tempo_ = TempoMap(project);
@@ -349,7 +350,10 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             ts->gainLane = t.lane("track.gainDb");
             ts->panLane = t.lane("track.pan");
             for (auto& p : t.inserts) {
-                if (p.bypassed) continue;
+                if (p.bypassed) {
+                    if (!isolate) if (auto proc = host.load(p, sr, opts.maxBlock)) parked_.push_back(std::move(proc));
+                    continue;
+                }
                 if (auto proc = withChannels(host.load(p, sr, opts.maxBlock), p.channels)) {
                     if ((opts.lowLatency || opts.lowLatencyTracks.count(t.id)) && proc->latencySamples() > 0) ++lowLatencyBypassed_;
                     else ts->inserts.push_back(std::move(proc));
@@ -482,7 +486,10 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
         ts->blockEvents.reserve(ts->events.size() + kMaxLiveMidiPerBlock + 2);
 
         for (auto& p : t.inserts) {
-            if (p.bypassed) continue;
+            if (p.bypassed) {
+                if (!isolate) if (auto proc = host.load(p, sr, opts.maxBlock)) parked_.push_back(std::move(proc));
+                continue;
+            }
             auto proc = withChannels(host.load(p, sr, opts.maxBlock), p.channels);
             if (!proc) {
                 issues_.push_back({t.id, "Effect '" + p.name + "' (" + toString(p.format) +
@@ -515,7 +522,10 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
     masterFx_.clear();
     if (!isolate)
         for (const auto& pl : project.masterInserts) {
-            if (pl.bypassed) continue;
+            if (pl.bypassed) {
+                if (auto proc = host.load(pl, sr, opts.maxBlock)) parked_.push_back(std::move(proc));  // (master: never isolated here)
+                continue;
+            }
             if (auto proc = withChannels(host.load(pl, sr, opts.maxBlock), pl.channels)) {
                 if (opts.lowLatency && proc->latencySamples() > 0) ++lowLatencyBypassed_;
                 else masterFx_.push_back(std::move(proc));

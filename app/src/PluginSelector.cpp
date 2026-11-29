@@ -85,7 +85,8 @@ juce::String pluginCategory(const juce::PluginDescription& d) {
     if (d.isInstrument) {
         if (c.contains("drum")) return "Drums";
         if (c.contains("sampler")) return "Sampler";
-        if (c.contains("piano")) return "Piano & Keys";
+        if (c.contains("piano") || c.contains("keys") || c.contains("organ") || c.contains("rhodes")) return "Keyboards";
+        if (c.contains("bass")) return "Bass";
         return "Synthesizer";
     }
     if (c.contains("reverb")) return "Reverb";

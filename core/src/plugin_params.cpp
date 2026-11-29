@@ -104,6 +104,17 @@ std::map<std::string, std::vector<ParamSpec>> makeSpecs() {
                        P("rangeDb", "Range", 0, 90, 80, "dB")};
     m[kBuiltinDeEsser] = {Log(P("frequencyHz", "Frequency", 2000, 12000, 6500, "Hz")),
                           P("thresholdDb", "Threshold", -60, 0, -28, "dB"), P("rangeDb", "Range", 0, 24, 10, "dB")};
+    m[kBuiltinPitchShift] = {P("semitones", "Semitones", -24, 24, 12, "st"), P("cents", "Fine", -50, 50, 0, "ct"), Pct("mix", "Mix", 1)};
+    m[kBuiltinTapeEcho] = {Log(P("timeMs", "Time", 20, 1500, 350, "ms")), P("feedback", "Feedback", 0, 0.95, 0.45, "%"),
+                           Pct("wow", "Wow & flutter", 0.3), Pct("tone", "Tone", 0.5), Pct("drive", "Drive", 0.3), Pct("mix", "Mix", 0.35)};
+    m[kBuiltinTransient] = {P("attack", "Attack", -1, 1, 0.5, "%"), P("sustain", "Sustain", -1, 1, 0, "%"),
+                            P("outputDb", "Output", -24, 12, 0, "dB")};
+    m[kBuiltinRoom] = {Pct("size", "Size", 0.4), Pct("decay", "Decay", 0.4), Pct("tone", "Tone", 0.5), Pct("mix", "Mix", 0.3)};
+    m[kBuiltinTiltEq] = {P("tiltDb", "Tilt (warm - bright)", -12, 12, 3, "dB"), P("lowCutHz", "Low cut", 0, 300, 0, "Hz"),
+                         P("outputDb", "Output", -24, 12, 0, "dB")};
+    m[kBuiltinUtility] = {P("gainDb", "Gain", -60, 24, 0, "dB"), P("pan", "Pan", -1, 1, 0), Toggle("mono", "Mono", false),
+                          Toggle("swap", "Swap L/R", false), Toggle("invertL", "Flip left", false),
+                          Toggle("invertR", "Flip right", false)};
     m[kBuiltinWidth] = {P("width", "Width", 0, 2, 1.4, "%"), P("monoBassHz", "Mono bass", 0, 300, 120, "Hz")};
     m[kBuiltinAutoFilter] = {Log(P("cutoffHz", "Cutoff", 20, 18000, 1200, "Hz")), Pct("resonance", "Resonance", 0.3),
                              Menu("type", "Type", {"Low-pass", "Band-pass", "High-pass"}, 0),

@@ -23,6 +23,12 @@ inline constexpr const char* kBuiltinGate = "ynot.fx.gate";            // thresh
 inline constexpr const char* kBuiltinDeEsser = "ynot.fx.deesser";      // frequencyHz, thresholdDb, rangeDb
 inline constexpr const char* kBuiltinWidth = "ynot.fx.width";          // width 0..2 (0 mono, 1 as is), monoBassHz 0..300
 inline constexpr const char* kBuiltinAutoFilter = "ynot.fx.autofilter";// cutoffHz, resonance 0..1, type 0 lp|1 bp|2 hp, lfoRate Hz, lfoDepth 0..1, envDepth 0..1, mix
+inline constexpr const char* kBuiltinPitchShift = "ynot.fx.pitchshift";  // semitones -24..24, cents -50..50, mix 0..1
+inline constexpr const char* kBuiltinTapeEcho = "ynot.fx.tapeecho";      // timeMs, feedback 0..0.95, wow 0..1, tone 0..1, drive 0..1, mix
+inline constexpr const char* kBuiltinTransient = "ynot.fx.transient";    // attack -1..1, sustain -1..1, outputDb
+inline constexpr const char* kBuiltinRoom = "ynot.fx.room";              // size 0..1, decay 0..1, tone 0..1, mix 0..1
+inline constexpr const char* kBuiltinTiltEq = "ynot.fx.tilteq";          // tiltDb -12..12 (+ = brighter), lowCutHz 0..300, outputDb
+inline constexpr const char* kBuiltinUtility = "ynot.fx.utility";        // gainDb, pan -1..1, mono 0|1, swap 0|1, invertL/invertR 0|1
 
 // ---- instruments
 inline constexpr const char* kBuiltinKeys = "ynot.inst.keys";    // electric piano: tone 0..1, decay 0..1, tremolo 0..1, level

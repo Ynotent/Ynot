@@ -798,6 +798,293 @@ private:
     double bright_, decay_;
 };
 
+// ------------------------------------------------------------------ newer built-ins
+
+// Pitch shifter: two read heads sweep through a short delay line at the pitch ratio, each faded
+// in and out with a raised-cosine window half a cycle apart (smooth, low-latency).
+class PitchShift : public PluginProcessor {
+public:
+    PitchShift(const Json& p, double sr) {
+        semis_ = std::clamp(num(p, "semitones", 12), -24.0, 24.0);
+        cents_ = std::clamp(num(p, "cents", 0), -50.0, 50.0);
+        mix_ = std::clamp(num(p, "mix", 1.0), 0.0, 1.0);
+        window_ = 0.05 * sr;  // 50 ms grains
+        for (auto& d : dl_) d.init(static_cast<size_t>(window_ * 2 + 8));
+    }
+    void process(float* l, float* r, int n, const MidiEvent*, int) override {
+        const double ratio = std::pow(2.0, (semis_ + cents_ / 100.0) / 12.0);
+        const double step = (1.0 - ratio) / window_;  // phase advance per sample
+        float* io[2] = {l, r};
+        for (int i = 0; i < n; ++i) {
+            phase_ += step;
+            phase_ -= std::floor(phase_);
+            const double p2 = phase_ + 0.5 - std::floor(phase_ + 0.5);
+            const double g1 = 0.5 - 0.5 * std::cos(kTwoPi * phase_), g2 = 0.5 - 0.5 * std::cos(kTwoPi * p2);
+            for (int c = 0; c < 2; ++c) {
+                dl_[c].push(io[c][i]);
+                const float wet = static_cast<float>(dl_[c].read(1 + phase_ * window_) * g1 + dl_[c].read(1 + p2 * window_) * g2);
+                io[c][i] = static_cast<float>(io[c][i] * (1 - mix_) + wet * mix_);
+            }
+        }
+    }
+    void setParameter(const std::string& id, double v) override {
+        if (id == "semitones") semis_ = -24 + 48 * std::clamp(v, 0.0, 1.0);
+        else if (id == "cents") cents_ = -50 + 100 * std::clamp(v, 0.0, 1.0);
+        else if (id == "mix") mix_ = std::clamp(v, 0.0, 1.0);
+    }
+    void reset() override {
+        for (auto& d : dl_) d.clear();
+        phase_ = 0;
+    }
+
+private:
+    double semis_, cents_, mix_, window_, phase_ = 0;
+    std::array<DelayLine, 2> dl_;
+};
+
+// Tape echo: a delay whose time wobbles (wow and flutter), with a darkening, saturating
+// feedback path, so repeats get warmer and softer as they fade.
+class TapeEcho : public PluginProcessor {
+public:
+    TapeEcho(const Json& p, double sr) : sr_(sr) {
+        timeMs_ = std::clamp(num(p, "timeMs", 350), 20.0, 1500.0);
+        feedback_ = std::clamp(num(p, "feedback", 0.45), 0.0, 0.95);
+        wow_ = std::clamp(num(p, "wow", 0.3), 0.0, 1.0);
+        tone_ = std::clamp(num(p, "tone", 0.5), 0.0, 1.0);
+        drive_ = std::clamp(num(p, "drive", 0.3), 0.0, 1.0);
+        mix_ = std::clamp(num(p, "mix", 0.35), 0.0, 1.0);
+        for (auto& d : dl_) d.init(static_cast<size_t>(sr * 1.6));
+    }
+    void process(float* l, float* r, int n, const MidiEvent*, int) override {
+        const double base = timeMs_ * 0.001 * sr_;
+        const double g = svfG(1200.0 * std::pow(10.0, tone_ * 1.0), sr_);
+        const double hp = svfG(80.0, sr_);
+        const double k = 1.0 + drive_ * 4.0;
+        float* io[2] = {l, r};
+        for (int i = 0; i < n; ++i) {
+            wowPh_ += 0.6 / sr_;
+            flutPh_ += 7.1 / sr_;
+            wowPh_ -= std::floor(wowPh_);
+            flutPh_ -= std::floor(flutPh_);
+            const double mod = wow_ * (0.004 * std::sin(kTwoPi * wowPh_) + 0.0008 * std::sin(kTwoPi * flutPh_)) * sr_;
+            for (int c = 0; c < 2; ++c) {
+                const double d = std::max(2.0, base + mod + (c ? 0.003 * sr_ * wow_ : 0.0));
+                double e = dl_[c].read(d);
+                e = lp_[c].run(e, g, 1.4)[0];          // darker each pass
+                e = e - hpf_[c].run(e, hp, 1.4)[0];    // and thinner at the bottom
+                const double fb = std::tanh(k * (io[c][i] + feedback_ * e)) / k;
+                dl_[c].push(static_cast<float>(fb));
+                io[c][i] = static_cast<float>(io[c][i] * (1 - mix_ * 0.5) + e * mix_);
+            }
+        }
+    }
+    void setParameter(const std::string& id, double v) override {
+        v = std::clamp(v, 0.0, 1.0);
+        if (id == "feedback") feedback_ = v * 0.95;
+        else if (id == "wow") wow_ = v;
+        else if (id == "tone") tone_ = v;
+        else if (id == "drive") drive_ = v;
+        else if (id == "mix") mix_ = v;
+        else if (id == "timeMs") timeMs_ = 20 + v * 1480;
+    }
+    void reset() override {
+        for (auto& d : dl_) d.clear();
+        for (auto& f : lp_) f.reset();
+        for (auto& f : hpf_) f.reset();
+    }
+
+private:
+    double sr_, timeMs_, feedback_, wow_, tone_, drive_, mix_, wowPh_ = 0, flutPh_ = 0;
+    std::array<DelayLine, 2> dl_;
+    std::array<Svf, 2> lp_, hpf_;
+};
+
+// Transient shaper: a fast and a slow envelope follower; where the fast one is above the slow
+// one is the attack (punch), where it's below is the sustain (body and room).
+class TransientShaper : public PluginProcessor {
+public:
+    TransientShaper(const Json& p, double sr) {
+        attack_ = std::clamp(num(p, "attack", 0.5), -1.0, 1.0);
+        sustain_ = std::clamp(num(p, "sustain", 0.0), -1.0, 1.0);
+        out_ = dbToLin(num(p, "outputDb", 0));
+        auto c = [sr](double s) { return std::exp(-1.0 / (s * sr)); };
+        a1_ = c(0.001), a30_ = c(0.03), r30_ = c(0.03), r150_ = c(0.15), r400_ = c(0.4), sm_ = c(0.002), r20_ = c(0.02);
+    }
+    void process(float* l, float* r, int n, const MidiEvent*, int) override {
+        auto follow = [](double& e, double x, double att, double rel) { e = x > e ? att * e + (1 - att) * x : rel * e + (1 - rel) * x; };
+        for (int i = 0; i < n; ++i) {
+            // Level: instant attack, 20 ms release, so a steady note reads as a steady level.
+            const double in = std::max(std::abs(l[i]), std::abs(r[i]));
+            level_ = in > level_ ? in : r20_ * level_ + (1 - r20_) * in;
+            const double x = level_;
+            // Attack: a fast-attack follower runs ahead of a slow-attack one at the start of a hit.
+            follow(aFast_, x, a1_, r150_);
+            follow(aSlow_, x, a30_, r150_);
+            // Sustain: a slow-release follower stays above a fast-release one while a sound decays.
+            follow(sFast_, x, a1_, r30_);
+            follow(sSlow_, x, a1_, r400_);
+            const double att = std::clamp(std::log2((aFast_ + 1e-5) / (aSlow_ + 1e-5)), 0.0, 1.0);
+            const double sus = std::clamp(std::log2((sSlow_ + 1e-5) / (sFast_ + 1e-5)), 0.0, 1.0);
+            const double target = 12.0 * (attack_ * att + sustain_ * sus);  // up to +/-12 dB
+            db_ = sm_ * db_ + (1 - sm_) * target;
+            const double g = std::pow(10.0, db_ / 20.0) * out_;
+            l[i] = static_cast<float>(l[i] * g);
+            r[i] = static_cast<float>(r[i] * g);
+        }
+    }
+    void setParameter(const std::string& id, double v) override {
+        v = std::clamp(v, 0.0, 1.0);
+        if (id == "attack") attack_ = v * 2 - 1;
+        else if (id == "sustain") sustain_ = v * 2 - 1;
+    }
+    void reset() override { level_ = aFast_ = aSlow_ = sFast_ = sSlow_ = db_ = 0; }
+
+private:
+    double attack_, sustain_, out_, a1_, a30_, r30_, r150_, r400_, sm_, r20_;
+    double level_ = 0, aFast_ = 0, aSlow_ = 0, sFast_ = 0, sSlow_ = 0, db_ = 0;
+};
+
+// Room: a small space. Early reflections (tapped delays, different per side) into a short
+// diffuse tail (allpass diffusers into a damped feedback comb network).
+class Room : public PluginProcessor {
+public:
+    Room(const Json& p, double sr) : sr_(sr) {
+        size_ = std::clamp(num(p, "size", 0.4), 0.0, 1.0);
+        decay_ = std::clamp(num(p, "decay", 0.4), 0.0, 1.0);
+        tone_ = std::clamp(num(p, "tone", 0.5), 0.0, 1.0);
+        mix_ = std::clamp(num(p, "mix", 0.3), 0.0, 1.0);
+        er_.init(static_cast<size_t>(sr * 0.12));
+        for (auto& a : ap_) a.init(static_cast<size_t>(sr * 0.02));
+        for (auto& c : comb_) c.init(static_cast<size_t>(sr * 0.1));
+    }
+    void process(float* l, float* r, int n, const MidiEvent*, int) override {
+        static constexpr double kTaps[6] = {0.0043, 0.0089, 0.0127, 0.0191, 0.0241, 0.0317};
+        static constexpr double kComb[4] = {0.0297, 0.0371, 0.0411, 0.0437};
+        static constexpr double kAp[2] = {0.0050, 0.0017};
+        const double scale = 0.5 + size_ * 1.5;
+        const double fb = 0.55 + decay_ * 0.4;
+        const double damp = 0.2 + (1 - tone_) * 0.6;
+        for (int i = 0; i < n; ++i) {
+            const double in = 0.5 * (l[i] + r[i]);
+            er_.push(static_cast<float>(in));
+            double el = 0, erR = 0;
+            for (int t = 0; t < 6; ++t) {
+                const double v = er_.read(kTaps[t] * scale * sr_) * (1.0 - t * 0.12);
+                (t % 2 ? erR : el) += v;
+            }
+            // Diffuse tail from the early reflections.
+            double x = 0.5 * (el + erR) * 0.6;
+            for (int a = 0; a < 2; ++a) {
+                const double d = ap_[static_cast<size_t>(a)].read(kAp[a] * scale * sr_);
+                const double y = -0.6 * x + d;
+                ap_[static_cast<size_t>(a)].push(static_cast<float>(x + 0.6 * y));
+                x = y;
+            }
+            double tl = 0, tr = 0;
+            for (int c = 0; c < 4; ++c) {
+                const auto ci = static_cast<size_t>(c);
+                const double y = comb_[ci].read(kComb[c] * scale * sr_);
+                lpState_[ci] = y * (1 - damp) + lpState_[ci] * damp;
+                comb_[ci].push(static_cast<float>(x + lpState_[ci] * fb));
+                (c % 2 ? tr : tl) += y;
+            }
+            const double wl = 0.5 * el + 0.35 * tl, wr = 0.5 * erR + 0.35 * tr;
+            l[i] = static_cast<float>(l[i] * (1 - mix_ * 0.5) + wl * mix_);
+            r[i] = static_cast<float>(r[i] * (1 - mix_ * 0.5) + wr * mix_);
+        }
+    }
+    void setParameter(const std::string& id, double v) override {
+        v = std::clamp(v, 0.0, 1.0);
+        if (id == "size") size_ = v;
+        else if (id == "decay") decay_ = v;
+        else if (id == "tone") tone_ = v;
+        else if (id == "mix") mix_ = v;
+    }
+    void reset() override {
+        er_.clear();
+        for (auto& a : ap_) a.clear();
+        for (auto& c : comb_) c.clear();
+        lpState_.fill(0);
+    }
+
+private:
+    double sr_, size_, decay_, tone_, mix_;
+    DelayLine er_;
+    std::array<DelayLine, 2> ap_;
+    std::array<DelayLine, 4> comb_;
+    std::array<double, 4> lpState_{};
+};
+
+// Tilt EQ: one knob from warm (lows up, highs down) to bright, around 1 kHz, plus a low cut.
+class TiltEq : public PluginProcessor {
+public:
+    TiltEq(const Json& p, double sr) : sr_(sr) {
+        tilt_ = std::clamp(num(p, "tiltDb", 3), -12.0, 12.0);
+        lowCut_ = std::clamp(num(p, "lowCutHz", 0), 0.0, 300.0);
+        out_ = dbToLin(num(p, "outputDb", 0));
+    }
+    void process(float* l, float* r, int n, const MidiEvent*, int) override {
+        const double g = svfG(1000.0, sr_), hg = svfG(std::max(lowCut_, 10.0), sr_);
+        const double up = dbToLin(tilt_ / 2), down = dbToLin(-tilt_ / 2);
+        float* io[2] = {l, r};
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < n; ++i) {
+                double x = io[c][i];
+                if (lowCut_ > 0) x = hp_[c].run(x, hg, 1.414)[2];
+                const auto b = split_[c].run(x, g, 1.414);
+                const double low = b[0], high = x - low;
+                io[c][i] = static_cast<float>((low * down + high * up) * out_);
+            }
+    }
+    void setParameter(const std::string& id, double v) override {
+        v = std::clamp(v, 0.0, 1.0);
+        if (id == "tiltDb") tilt_ = -12 + 24 * v;
+        else if (id == "lowCutHz") lowCut_ = 300 * v;
+    }
+    void reset() override {
+        for (auto& f : split_) f.reset();
+        for (auto& f : hp_) f.reset();
+    }
+
+private:
+    double sr_, tilt_, lowCut_, out_;
+    std::array<Svf, 2> split_, hp_;
+};
+
+// Utility: gain, pan (balance), mono, swap sides, flip either side's polarity.
+class Utility : public PluginProcessor {
+public:
+    explicit Utility(const Json& p) {
+        gain_ = num(p, "gainDb", 0);
+        pan_ = std::clamp(num(p, "pan", 0), -1.0, 1.0);
+        mono_ = num(p, "mono", 0) > 0.5;
+        swap_ = num(p, "swap", 0) > 0.5;
+        invL_ = num(p, "invertL", 0) > 0.5;
+        invR_ = num(p, "invertR", 0) > 0.5;
+    }
+    void process(float* l, float* r, int n, const MidiEvent*, int) override {
+        const double g = dbToLin(gain_);
+        const double gl = g * (invL_ ? -1 : 1) * std::min(1.0, 1 - pan_), gr = g * (invR_ ? -1 : 1) * std::min(1.0, 1 + pan_);
+        for (int i = 0; i < n; ++i) {
+            double a = l[i], b = r[i];
+            if (swap_) std::swap(a, b);
+            if (mono_) a = b = 0.5 * (a + b);
+            l[i] = static_cast<float>(a * gl);
+            r[i] = static_cast<float>(b * gr);
+        }
+    }
+    void setParameter(const std::string& id, double v) override {
+        v = std::clamp(v, 0.0, 1.0);
+        if (id == "gainDb") gain_ = -60 + 84 * v;
+        else if (id == "pan") pan_ = v * 2 - 1;
+    }
+    void reset() override {}
+
+private:
+    double gain_, pan_;
+    bool mono_, swap_, invL_, invR_;
+};
+
 }  // namespace
 
 const std::vector<FactoryPlugin>& factoryPlugins() {
@@ -812,6 +1099,12 @@ const std::vector<FactoryPlugin>& factoryPlugins() {
         {kBuiltinDeEsser, "Ynot De-Esser", "Dynamics", false, "Tames harsh S and T sounds on vocals."},
         {kBuiltinWidth, "Ynot Stereo Width", "Imaging", false, "Wider or narrower stereo, with the bass kept mono."},
         {kBuiltinAutoFilter, "Ynot Auto Filter", "Filter", false, "Resonant filter swept by an LFO or by your playing (auto-wah)."},
+        {kBuiltinPitchShift, "Ynot Pitch Shifter", "Pitch", false, "Shifts pitch up or down (octaves, fifths, detune) in real time."},
+        {kBuiltinTapeEcho, "Ynot Tape Echo", "Delay", false, "Warm echoes that wobble and darken as they repeat."},
+        {kBuiltinTransient, "Ynot Transient Shaper", "Dynamics", false, "More or less punch on hits, more or less body and room after them."},
+        {kBuiltinRoom, "Ynot Room", "Reverb", false, "A small room: early reflections and a short, natural tail."},
+        {kBuiltinTiltEq, "Ynot Tilt EQ", "EQ", false, "One knob from warm to bright, with a low cut."},
+        {kBuiltinUtility, "Ynot Utility", "Utility", false, "Gain, pan, mono, swap sides and polarity flips."},
         {kBuiltinKeys, "Ynot Keys", "Keyboards", true, "Electric piano: bell-like tines, velocity-sensitive, stereo tremolo."},
         {kBuiltinOrgan, "Ynot Organ", "Keyboards", true, "Tonewheel-style organ: drawbars, percussion, vibrato."},
         {kBuiltinBass, "Ynot Bass", "Bass", true, "Mono synth bass: saw or square, sub, filter envelope, glide."},
@@ -831,6 +1124,12 @@ std::unique_ptr<PluginProcessor> makeFactoryPlugin(const std::string& uid, const
     if (uid == kBuiltinGate) return std::make_unique<Gate>(p, sr);
     if (uid == kBuiltinDeEsser) return std::make_unique<DeEsser>(p, sr);
     if (uid == kBuiltinWidth) return std::make_unique<Width>(p, sr);
+    if (uid == kBuiltinPitchShift) return std::make_unique<PitchShift>(p, sr);
+    if (uid == kBuiltinTapeEcho) return std::make_unique<TapeEcho>(p, sr);
+    if (uid == kBuiltinTransient) return std::make_unique<TransientShaper>(p, sr);
+    if (uid == kBuiltinRoom) return std::make_unique<Room>(p, sr);
+    if (uid == kBuiltinTiltEq) return std::make_unique<TiltEq>(p, sr);
+    if (uid == kBuiltinUtility) return std::make_unique<Utility>(p);
     if (uid == kBuiltinAutoFilter) return std::make_unique<AutoFilter>(p, sr);
     if (uid == kBuiltinKeys) return std::make_unique<Keys>(p, sr);
     if (uid == kBuiltinOrgan) return std::make_unique<Organ>(p, sr);

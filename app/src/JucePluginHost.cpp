@@ -291,8 +291,9 @@ bool JucePluginHost::openEditor(const std::string& instanceId) {
         return true;
     }
     if (!adapter) return false;
-    for (auto& w : editorWindows_)  // already open: bring it forward
-        if (w->getName() == adapter->processor().getName() && w->isVisible()) {
+    for (auto& w : editorWindows_)  // this instance's window is already open: bring it forward
+        if (w->getComponentID() == juce::String(instanceId)) {
+            w->setVisible(true);
             w->toFront(true);
             return true;
         }
@@ -301,6 +302,7 @@ bool JucePluginHost::openEditor(const std::string& instanceId) {
                                             [w](const auto& p) { return p.get() == w; }),
                              editorWindows_.end());
     }));
+    editorWindows_.back()->setComponentID(juce::String(instanceId));  // one window per instance
     return true;
 }
 

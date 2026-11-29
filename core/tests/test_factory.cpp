@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdio>
 
 #include "helpers.hpp"
 #include "test.hpp"
@@ -47,7 +48,7 @@ TEST("factory: every effect is available, stable and changes the sound") {
         CHECK(finiteAndBounded(l) && finiteAndBounded(r));
         double diff = 0;
         for (size_t i = 0; i < l.size(); ++i) diff += std::abs(l[i] - l0[i]) + std::abs(r[i] - r0[i]);
-        CHECK(diff > 1.0);  // it did something
+        if (std::string(f.uid) != kBuiltinUtility) CHECK(diff > 1.0);  // it did something (Utility starts neutral)
     }
 }
 
@@ -158,4 +159,69 @@ TEST("factory: aux presets for parallel compression and saturation") {
     CHECK(host.isAvailable(p.findTrack(sat)->inserts[0]));
     const auto empty = addAux(p, AuxPreset::Empty);
     CHECK(p.findTrack(empty)->inserts.empty());
+}
+
+TEST("factory: pitch shifter, transient shaper, tilt EQ and utility do what they say") {
+    BuiltinPluginHost host;
+    auto load = [&](const char* uid, Json params) {
+        PluginInstance pi = makeBuiltin(uid, uid);
+        pi.params = std::move(params);
+        return host.load(pi, kSr, 512);
+    };
+    auto runBlocks = [](PluginProcessor& p, std::vector<float>& l, std::vector<float>& r) {
+        for (size_t i = 0; i < l.size(); i += 512)
+            p.process(l.data() + i, r.data() + i, static_cast<int>(std::min<size_t>(512, l.size() - i)), nullptr, 0);
+    };
+    auto zeroCrossings = [](const std::vector<float>& v, size_t from) {
+        int z = 0;
+        for (size_t i = from + 1; i < v.size(); ++i) z += (v[i - 1] < 0) != (v[i] < 0);
+        return z;
+    };
+    {   // +12 semitones: about twice as many zero crossings.
+        auto p = load(kBuiltinPitchShift, Json::parse(R"({"semitones":12,"mix":1})"));
+        std::vector<float> l(48000), r(48000);
+        for (size_t i = 0; i < l.size(); ++i) l[i] = r[i] = 0.5f * static_cast<float>(std::sin(2 * 3.14159265 * 220 * double(i) / kSr));
+        const int before = zeroCrossings(l, 9600);
+        runBlocks(*p, l, r);
+        const double ratio = double(zeroCrossings(l, 9600)) / before;
+        CHECK(ratio > 1.8 && ratio < 2.2);
+    }
+    {   // Attack +: the first hit of a burst comes out louder than the plain input.
+        auto p = load(kBuiltinTransient, Json::parse(R"({"attack":1,"sustain":0})"));
+        std::vector<float> l(24000, 0.f), r;
+        for (size_t i = 4800; i < l.size(); ++i) l[i] = 0.3f * static_cast<float>(std::sin(2 * 3.14159265 * 200 * double(i) / kSr));
+        r = l;
+        auto peak = [](const std::vector<float>& v, size_t a, size_t b) {
+            float m = 0;
+            for (size_t i = a; i < b; ++i) m = std::max(m, std::abs(v[i]));
+            return m;
+        };
+        runBlocks(*p, l, r);
+        CHECK(peak(l, 4800, 5400) > 0.36f);                     // the hit is boosted
+        CHECK(std::abs(peak(l, 20000, 24000) - 0.3f) < 0.03f);  // steady tone untouched
+    }
+    {   // Tilt bright: highs up, lows down.
+        auto p = load(kBuiltinTiltEq, Json::parse(R"({"tiltDb":12})"));
+        std::vector<float> lo(48000), hi(48000), r(48000);
+        for (size_t i = 0; i < lo.size(); ++i) {
+            lo[i] = 0.3f * static_cast<float>(std::sin(2 * 3.14159265 * 100 * double(i) / kSr));
+            hi[i] = 0.3f * static_cast<float>(std::sin(2 * 3.14159265 * 8000 * double(i) / kSr));
+        }
+        auto r2 = r;
+        runBlocks(*p, lo, r);
+        auto p2 = load(kBuiltinTiltEq, Json::parse(R"({"tiltDb":12})"));
+        runBlocks(*p2, hi, r2);
+        CHECK(rms(lo, 24000) < 0.3 * 0.7071 * 0.6);
+        CHECK(rms(hi, 24000) > 0.3 * 0.7071 * 1.6);
+    }
+    {   // Utility: mono sums the sides, swap swaps them.
+        auto p = load(kBuiltinUtility, Json::parse(R"({"mono":1})"));
+        std::vector<float> l(512, 1.f), r(512, 0.f);
+        p->process(l.data(), r.data(), 512, nullptr, 0);
+        CHECK(std::abs(l[10] - 0.5f) < 1e-6f && std::abs(r[10] - 0.5f) < 1e-6f);
+        auto s = load(kBuiltinUtility, Json::parse(R"({"swap":1})"));
+        std::vector<float> a(512, 1.f), b(512, 0.f);
+        s->process(a.data(), b.data(), 512, nullptr, 0);
+        CHECK(a[10] == 0.f && b[10] == 1.f);
+    }
 }

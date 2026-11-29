@@ -189,6 +189,8 @@ private:
     TempoMap tempo_;
     std::vector<std::pair<double, std::unique_ptr<detail::SincTable>>> sincTables_;
     std::vector<std::unique_ptr<PluginProcessor>> masterFx_;  // mastering chain
+    // Bypassed effects stay loaded (not processed) so their windows open and keep their settings.
+    std::vector<std::unique_ptr<PluginProcessor>> parked_;
     int lowLatencyBypassed_ = 0;
     int64_t pos_ = 0;
     std::vector<float> scratchL_, scratchR_;
