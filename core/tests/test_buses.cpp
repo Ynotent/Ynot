@@ -44,7 +44,7 @@ TEST("buses: a reverb send adds a tail; post-fader follows the fader, pre-fader 
     CHECK(setSend(p, synth, rev, -6, true));
     CHECK(p.findTrack(synth)->sends.size() == 1);  // changed, not added
     CHECK(rmsBetween(render(p), 0.6, 1.2) > 1e-3);
-    // Buses don't send; sends go only to buses.
+    // Sends go only to buses, and never to themselves.
     CHECK(!setSend(p, rev, rev, 0));
     CHECK(!setSend(p, synth, synth, 0));
 }
@@ -67,7 +67,7 @@ TEST("buses: a group bus carries its tracks; its fader and mute act on all of th
     CHECK_NEAR(rmsBetween(render(p), 0, 0.2) / rmsBetween(direct, 0, 0.2), 0.5, 0.01);
     p.findTrack(group)->mute = true;
     CHECK(rmsBetween(render(p), 0, 1) < 1e-6);
-    CHECK(!setTrackOutput(p, group, group));  // buses go to the master
+    CHECK(!setTrackOutput(p, group, group));  // not into itself
 }
 
 TEST("buses: solo keeps the soloed track's effect return; removing a bus cleans up; saved") {
@@ -126,4 +126,61 @@ TEST("buses: delay repeats at its time; a latent effect on a group stays in time
     for (size_t i = 0; i < direct.samples.size(); ++i)
         maxErr = std::max(maxErr, static_cast<double>(std::abs(direct.samples[i] - viaLatentBus.samples[i])));
     CHECK(maxErr < 1e-4);
+}
+
+TEST("buses: a bus can route and send into another bus (like a pro DAW), never in a loop") {
+    Project p = song();
+    const auto synth = p.tracks[0].id;
+    const auto group = addBus(p, "Group");
+    const auto master2 = addBus(p, "Sub Mix");
+    const auto rev = addEffectReturn(p, kBuiltinReverb);
+    CHECK(setTrackOutput(p, synth, group));
+    CHECK(setTrackOutput(p, group, master2));  // bus -> bus
+    CHECK(routesTo(p, synth, master2));
+    // The note still arrives, through both buses.
+    CHECK(rmsBetween(render(p), 0, 0.2) > 1e-3);
+    p.findTrack(master2)->mute = true;
+    CHECK(rmsBetween(render(p), 0, 1) < 1e-6);  // muting the last bus silences the chain
+    p.findTrack(master2)->mute = false;
+    // A bus sends to the reverb: the tail appears.
+    CHECK(setSend(p, group, rev, -6));
+    CHECK(rmsBetween(render(p), 0.6, 1.2) > 1e-3);
+    // Loops are refused: Sub Mix can't go back into Group, nor send to it, nor to itself.
+    CHECK(wouldLoop(p, master2, group));
+    CHECK(!setTrackOutput(p, master2, group));
+    CHECK(!setSend(p, master2, group, 0));
+    CHECK(!setSend(p, rev, rev, 0));
+    // Solo the synth: every bus on its way stays audible.
+    p.findTrack(synth)->solo = true;
+    CHECK(isAudible(p, *p.findTrack(group)) && isAudible(p, *p.findTrack(master2)) && isAudible(p, *p.findTrack(rev)));
+    // A loop written by hand in a file (not through edits) doesn't hang or silence the song.
+    p.findTrack(synth)->solo = false;
+    p.findTrack(master2)->outputBusId = group;
+    CHECK(rmsBetween(render(p), 0, 0.2) > 1e-3);
+}
+
+TEST("buses: a channel can go straight to an interface output pair (direct out), not the master") {
+    Project p = song();
+    const auto synth = p.tracks[0].id;
+    CHECK(hardwareOutputPair(hardwareOutputId(2)) == 2 && hardwareOutputPair("bus1") == -1 && hardwareOutputPair("out:x") == -1);
+    CHECK(setTrackOutput(p, synth, hardwareOutputId(1)));  // outputs 3-4
+    PackageMediaProvider media(th::tempDir("hw-media"));
+    BuiltinPluginHost host;
+    Engine e;
+    EngineOptions o;
+    o.sampleRate = kSr;
+    o.maxBlock = 512;
+    e.prepare(p, media, host, o);
+    CHECK(e.hardwareOutputPairs() == 2);
+    std::vector<float> l(512), r(512);
+    double master = 0, direct = 0;
+    for (int b = 0; b < 10; ++b) {
+        e.process(l.data(), r.data(), 512);
+        for (int i = 0; i < 512; ++i) {
+            master += std::abs(l[static_cast<size_t>(i)]);
+            direct += std::abs(e.hardwareOutput(1, 0)[i]);
+        }
+    }
+    CHECK(master < 1e-6);
+    CHECK(direct > 1.0);
 }

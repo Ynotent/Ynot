@@ -78,6 +78,8 @@ public:
     void recordUndoStep() { if (loaded_) history_.record(project_); }  // before edit(fn, false) series
     // Step editor: the open pattern's track hears auditions (and live MIDI) even when not armed.
     void setAuditionTrack(const std::string& trackId);
+    // The selected track plays from the MIDI keyboard without arming it (like a pro DAW).
+    void setSelectedTrack(const std::string& trackId);
     void auditionNote(int note, int velocity);
     void freeze(const std::string& trackId);
     void reload() { rebuild(); }  // re-resolve plugins/media without an undo step
@@ -462,7 +464,7 @@ private:
     static constexpr int64_t kNoSeek = std::numeric_limits<int64_t>::min();
     std::atomic<int64_t> pendingSeek_{kNoSeek};
     int simulatedInputs_ = 0, simulatedOutputs_ = 2;
-    std::string auditionTrack_;
+    std::string auditionTrack_, selectedTrack_;
     static constexpr int kMaxMeteredInputs = 64;
     std::atomic<float> inputPeaks_[kMaxMeteredInputs] = {};
     std::atomic<int> mainOutputPair_{0};

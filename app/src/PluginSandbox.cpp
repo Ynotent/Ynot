@@ -291,8 +291,10 @@ void SandboxedProcessor::process(float* left, float* right, int frames, const yn
     sh->requestSeq.store(n, std::memory_order_release);
     impl_->wake.post();
 
-    // Wait at most ~60% of the block's duration (at least 1.5 ms) for the result.
-    const double budgetSec = std::max(0.0015, 0.6 * frames / std::max(1.0, spec_.sampleRate));
+    // Wait at most ~85% of the block's duration (at least 1.5 ms) for the result: samplers
+    // streaming from disk (drum and orchestral players) need the time; the rest of the mix is
+    // already done by the time we wait here.
+    const double budgetSec = std::max(0.0015, 0.85 * frames / std::max(1.0, spec_.sampleRate));
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(budgetSec);
     int spins = 0;
     while (sh->doneSeq.load(std::memory_order_acquire) < n) {

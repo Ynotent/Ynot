@@ -169,7 +169,9 @@ std::unique_ptr<ynot::PluginProcessor> JucePluginHost::load(const ynot::PluginIn
         live_.erase(it);  // gone, or crashed: create a fresh one
     }
 
-    const auto state = decodeState(p.stateBase64);
+    // The newest state we've seen for this instance (snapshots), else the saved one.
+    const auto last = lastState_.find(p.id);
+    const auto state = decodeState(last != lastState_.end() && !last->second.empty() ? last->second : p.stateBase64);
     LiveEntry entry;
     entry.instanceId = p.id;
     if (sandboxed) {
@@ -517,6 +519,7 @@ void JucePluginHost::captureState(ynot::Project& project) const {
             juce::MemoryBlock mb;
             if (!entry.getState(mb)) continue;
             p.stateBase64 = encodeState(mb);
+            lastState_[p.id] = p.stateBase64;
             p.seenOn.insert(ynot::currentPlatform());
             return;
         }
@@ -524,6 +527,21 @@ void JucePluginHost::captureState(ynot::Project& project) const {
     for (auto& t : project.tracks) {
         if (t.instrument) capture(*t.instrument);
         for (auto& p : t.inserts) capture(p);
+    }
+}
+
+void JucePluginHost::snapshotStates() {
+    std::vector<std::pair<std::string, std::function<bool(juce::MemoryBlock&)>>> todo;
+    {
+        std::lock_guard<std::mutex> lock(liveMutex_);
+        for (const auto& [key, entry] : live_)
+            if (entry.getState && !entry.processor.expired()) todo.push_back({entry.instanceId, entry.getState});
+    }
+    for (auto& [id, get] : todo) {  // outside the lock: a sandbox answers over IPC
+        juce::MemoryBlock mb;
+        if (!get(mb) || mb.getSize() == 0) continue;
+        std::lock_guard<std::mutex> lock(liveMutex_);
+        lastState_[id] = encodeState(mb);
     }
 }
 

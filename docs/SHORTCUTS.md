@@ -276,3 +276,19 @@ almost every developer makes. Each plugin runs in its own protected process.
 - **Rescan All**: after updating plugins.
 Not possible: AAX plugins (Avid licenses them only to Pro Tools) and CLAP-only plugins; most
 developers also ship VST3/AU versions of those.
+
+## Routing (every track and aux)
+- Each track shows where it goes and its sends on its name line ("-> Group . Reverb -12");
+  click that for the Sends / Output menu. Click a track to select it; the track menu opens from
+  its name or a right-click.
+- Auxes have sends and an output too, so buses can feed other buses (no loops: those choices
+  aren't offered).
+- Output can also be an interface output pair (Interface outputs: Out 3-4, 5-6...), straight to
+  your audio interface, bypassing the master. Every input of the interface can be used (mono or
+  stereo pairs, up to 256).
+
+## Playing and recording
+- Count-in: Off, 1, 2, 3 or 4 bars (the Count-in button or Transport menu).
+- The selected instrument track plays from your MIDI keyboard without arming it.
+- R with nothing armed arms the selected track for that take and disarms it afterwards.
+- View > Follow Playhead: Scroll with the music (default), Page by page, or Off.

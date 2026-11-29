@@ -142,6 +142,11 @@ public:
         title << "  \xe2\x96\xbe";  // ▾: click/tap for the track menu (instrument, effects...)
         const auto titleArea = stacked_ ? text : text.withTrimmedTop(4);
         g.drawText(title, titleArea, juce::Justification::centredLeft, true);
+        {   // The name and its arrow open the track menu; elsewhere a click only selects.
+            const juce::Font tf(juce::FontOptions(th.bodySize + 1.f, juce::Font::bold));
+            const int w = static_cast<int>(juce::GlyphArrangement::getStringWidth(tf, title)) + 8;
+            menuArea_ = titleArea.withWidth(std::min(w, titleArea.getWidth()));
+        }
         // Plugin chain after the name, e.g. "Ynot Synth > Gain > ProVerb (off)".
         juce::String chain;
         auto add = [&](const ynot::PluginInstance& pl) {
@@ -150,12 +155,34 @@ public:
         };
         if (track_.instrument) add(*track_.instrument);
         for (auto& pl : track_.inserts) add(pl);
-        if (chain.isNotEmpty()) {
+        {
             const juce::Font titleFont(juce::FontOptions(th.bodySize + 1.f, juce::Font::bold));
             const int used = static_cast<int>(juce::GlyphArrangement::getStringWidth(titleFont, title)) + 12;
-            g.setColour(th.textMuted);
-            g.setFont(juce::FontOptions(th.bodySize - 1.f));
-            g.drawText(chain, titleArea.withTrimmedLeft(used), juce::Justification::centredLeft, true);
+            auto rest = titleArea.withTrimmedLeft(used);
+            // Routing on the right of the name line: where it goes and its sends (click it for
+            // the Sends / Output menu).
+            const juce::String dot(juce::CharPointer_UTF8(" \xc2\xb7 "));
+            juce::String out(juce::CharPointer_UTF8("\xe2\x86\x92 "));
+            out << (track_.outputBusId.empty() ? juce::String("Stereo Out") : outputName(owner_.session_, track_));
+            for (const auto& snd : track_.sends)
+                if (const auto* b = owner_.session_.project().findTrack(snd.busId))
+                    out << dot << juce::String(b->name) << " " << juce::String(snd.levelDb, 0);
+            if (track_.sends.empty()) out << dot << "+ send";
+            const juce::Font small(juce::FontOptions(th.bodySize - 2.f));
+            const int want = static_cast<int>(juce::GlyphArrangement::getStringWidth(small, out)) + 8;
+            routingArea_ = rest.removeFromRight(std::min(want, std::max(0, rest.getWidth() - 40) * 3 / 5));
+            if (routingArea_.getWidth() > 30) {
+                g.setColour(th.secondary);
+                g.setFont(small);
+                g.drawText(out, routingArea_, juce::Justification::centredRight, true);
+            } else {
+                routingArea_ = {};
+            }
+            if (chain.isNotEmpty()) {
+                g.setColour(th.textMuted);
+                g.setFont(juce::FontOptions(th.bodySize - 1.f));
+                g.drawText(chain, rest, juce::Justification::centredLeft, true);
+            }
         }
         if (recordingHere) {
             g.setColour(th.record);
@@ -189,8 +216,16 @@ public:
             return;
         }
         if (e.mouseWasDraggedSinceMouseDown() || modClick_) return;
+        if (routingArea_.contains(e.getPosition())) {  // the routing text: just sends and output
+            juce::PopupMenu m;
+            if (const auto* t = owner_.session_.project().findTrack(id_)) addRoutingItems(m, owner_.session_, *t);
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this));
+            return;
+        }
         owner_.setSelectedTracks({id_});  // a plain click ends a multi-track selection
-        owner_.showTrackMenu(id_, this);
+        // The track menu opens from the name (with its arrow) or a right-click; clicking
+        // anywhere else on the track only selects it.
+        if (e.mods.isPopupMenu() || menuArea_.contains(e.getPosition())) owner_.showTrackMenu(id_, this);
     }
     void triggerFreeze() { freeze_.triggerClick(); }
     bool canFreeze() const { return canFreeze_; }
@@ -228,6 +263,7 @@ private:
     bool canFreeze_ = true;
     juce::TextButton input_{"In 1"}, arm_{"R"}, mute_{"M"}, solo_{"S"}, lowLat_{"L"}, freeze_{"Freeze"};
     bool modClick_ = false, reordering_ = false;
+    juce::Rectangle<int> routingArea_, menuArea_;
 };
 
 // ============================================================== ruler
@@ -774,6 +810,7 @@ public:
         } else if (e.mods.isShiftDown() || std::abs(w.deltaX) > std::abs(w.deltaY)) {
             const float d = std::abs(w.deltaX) > 0 ? w.deltaX : w.deltaY;
             owner_.scrollByPixels(-d * 400.0);
+            owner_.userScrolled();
         } else {
             Component::mouseWheelMove(e, w);  // vertical: passes up to the viewport
         }
@@ -1623,11 +1660,21 @@ void ArrangeView::paint(juce::Graphics& g) { g.fillAll(theme_.background); }
 
 void ArrangeView::timerCallback() {
     if (!session_.hasProject()) return;
-    // Follow the playhead while playing.
-    if (session_.isPlaying()) {
-        const double x = tickToX(session_.positionTick());
-        const double right = getWidth() - 40;
-        if (x > right) scrollByPixels(x - laneX0() - (getWidth() - laneX0()) * 0.25);
+    // Follow the playhead while playing (paused for 3 s after the user scrolls by hand).
+    const bool userRecently = juce::Time::getMillisecondCounterHiRes() - userScrolledAt_ < 3000;
+    if (session_.isPlaying() && follow_ != FollowMode::Off && !userRecently) {
+        const double laneW = getWidth() - laneX0();
+        const double playBeat = static_cast<double>(session_.positionTick()) / ynot::kTicksPerQuarter;
+        if (follow_ == FollowMode::Continuous) {
+            // The playhead sits a quarter of the way in; the song slides past it.
+            const double want = std::max(0.0, playBeat - laneW * 0.25 / pixelsPerBeat_);
+            const double jump = std::abs(want - scrollBeat_) * pixelsPerBeat_;
+            scrollBeat_ = jump > laneW * 0.5 ? want : scrollBeat_ + (want - scrollBeat_) * 0.5;  // loop jumps: at once
+        } else {
+            const double x = tickToX(session_.positionTick());
+            if (x > getWidth() - 40 || x < laneX0())
+                scrollBeat_ = std::max(0.0, playBeat - laneW * 0.05 / pixelsPerBeat_);
+        }
     }
     ruler_->repaint();
     lanes_->repaint();
@@ -1734,7 +1781,7 @@ void ArrangeView::showTrackMenu(const std::string& trackId, juce::Component* tar
         openPluginWindowSoon(session_, theme_, pl.id);  // Tune opens its own panel
     });
     m.addSubMenu("Add effect", addFx);
-    if (track.kind != ynot::TrackKind::Bus) addRoutingItems(m, session, track);
+    addRoutingItems(m, session, track);
     m.addSeparator();
 
     if (auto* header = dynamic_cast<TrackHeader*>(target))

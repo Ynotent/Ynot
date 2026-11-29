@@ -274,6 +274,7 @@ struct Engine::TrackState {
     bool isBus = false;
     std::vector<float> busInL, busInR;
     int outBus = -1;  // index in tracks_ of the bus this track plays into (-1 = master)
+    int hwPair = -1;  // direct out: an interface output pair instead of the master
     struct SendDst { int bus; float gain; bool pre; };
     std::vector<SendDst> sends;
 };
@@ -510,25 +511,61 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
         }
     // Routing: outputs into buses and sends. A bus's own delay (latent effects) is made up by
     // the tracks routed into it reading further ahead.
+    busOrder_.clear();
     if (!isolate) {
+        // Bus-to-bus routing is fine as long as it never loops (edits refuse loops; a file
+        // edited elsewhere could still have one, so loops are dropped here too: that bus goes
+        // to the master instead).
         for (auto& ts : tracks_) {
-            if (ts->isBus) continue;
             const Track& t = ts->track;
-            if (!t.outputBusId.empty()) {
-                const int b = trackIndex(t.outputBusId);
-                if (b >= 0 && tracks_[static_cast<size_t>(b)]->isBus) ts->outBus = b;
-            }
-            for (const auto& snd : t.sends) {
-                const int b = trackIndex(snd.busId);
-                if (b >= 0 && tracks_[static_cast<size_t>(b)]->isBus)
+            auto okBus = [&](const std::string& id) {
+                const int b = trackIndex(id);
+                return b >= 0 && tracks_[static_cast<size_t>(b)]->isBus && !wouldLoop(project, t.id, id) ? b : -1;
+            };
+            if (const int hw = hardwareOutputPair(t.outputBusId); hw >= 0) ts->hwPair = hw;
+            else if (!t.outputBusId.empty()) ts->outBus = okBus(t.outputBusId);
+            for (const auto& snd : t.sends)
+                if (const int b = okBus(snd.busId); b >= 0)
                     ts->sends.push_back({b, static_cast<float>(dbToGain(snd.levelDb)), snd.preFader});
-            }
             if (ts->outBus >= 0) {
                 int64_t busLatency = 0;
                 for (auto& ins : tracks_[static_cast<size_t>(ts->outBus)]->inserts) busLatency += ins->latencySamples();
                 ts->latency += busLatency;
             }
         }
+    }
+    {
+        int pairs = 0;
+        for (const auto& ts : tracks_) pairs = std::max(pairs, ts->hwPair + 1);
+        hwOut_.assign(static_cast<size_t>(pairs * 2), std::vector<float>(static_cast<size_t>(opts.maxBlock), 0.f));
+    }
+    // Bus order: a bus is processed once everything feeding it has been (Kahn's algorithm).
+    {
+        const int n = static_cast<int>(tracks_.size());
+        std::vector<int> waiting(static_cast<size_t>(n), 0);
+        for (int i = 0; i < n; ++i) {
+            const auto& ts = *tracks_[static_cast<size_t>(i)];
+            if (!ts.isBus) continue;
+            if (ts.outBus >= 0) ++waiting[static_cast<size_t>(ts.outBus)];
+            for (const auto& snd : ts.sends) ++waiting[static_cast<size_t>(snd.bus)];
+        }
+        std::vector<int> ready;
+        for (int i = 0; i < n; ++i)
+            if (tracks_[static_cast<size_t>(i)]->isBus && waiting[static_cast<size_t>(i)] == 0) ready.push_back(i);
+        while (!ready.empty()) {
+            const int i = ready.front();
+            ready.erase(ready.begin());
+            busOrder_.push_back(i);
+            const auto& ts = *tracks_[static_cast<size_t>(i)];
+            auto done = [&](int b) {
+                if (--waiting[static_cast<size_t>(b)] == 0) ready.push_back(b);
+            };
+            if (ts.outBus >= 0) done(ts.outBus);
+            for (const auto& snd : ts.sends) done(snd.bus);
+        }
+        for (int i = 0; i < n; ++i)  // safety: anything left (can't happen without a loop) still plays
+            if (tracks_[static_cast<size_t>(i)]->isBus && std::find(busOrder_.begin(), busOrder_.end(), i) == busOrder_.end())
+                busOrder_.push_back(i);
     }
     continueFrom(0);  // fresh processors: nothing to reset
 }
@@ -600,6 +637,8 @@ void Engine::process(float* left, float* right, int frames, const float* const* 
                      bool transportRunning, const MidiEvent* liveMidi, int numLiveMidi) {
     const detail::ScopedFlushDenormals noDenormals;
     frames = std::min(frames, opts_.maxBlock);
+    for (auto& ch : hwOut_) std::fill(ch.begin(), ch.begin() + frames, 0.f);
+    hwOffset_ = 0;
     const bool loop = transportRunning && loopOn_.load(std::memory_order_relaxed);
     const int64_t ls = loopStart_.load(std::memory_order_relaxed), le = loopEnd_.load(std::memory_order_relaxed);
     if (!loop || le <= ls || pos_ >= le || pos_ + frames < le) {
@@ -608,7 +647,7 @@ void Engine::process(float* left, float* right, int frames, const float* const* 
     }
     // The block reaches the loop end: render up to it, jump back, render the rest (repeating
     // for loops shorter than a block).
-    constexpr int kMaxInputs = 64;
+    constexpr int kMaxInputs = 256;
     const float* ins[kMaxInputs];
     const int numIns = std::min(numInputs, kMaxInputs);
     for (int done = 0; done < frames;) {
@@ -622,6 +661,7 @@ void Engine::process(float* left, float* right, int frames, const float* const* 
                 liveScratch_[static_cast<size_t>(numLive)] = liveMidi[k];
                 liveScratch_[static_cast<size_t>(numLive++)].frameOffset -= done;
             }
+        hwOffset_ = done;
         processSegment(left + done, right + done, n, inputs ? ins : nullptr, numIns, transportRunning,
                        liveScratch_.data(), numLive);
         done += n;
@@ -642,11 +682,11 @@ void Engine::processSegment(float* left, float* right, int frames, const float* 
             std::fill(tsp->busInL.begin(), tsp->busInL.begin() + frames, 0.f);
             std::fill(tsp->busInR.begin(), tsp->busInR.begin() + frames, 0.f);
         }
-    // Tracks first (they feed the buses), then the buses.
-    for (int pass = 0; pass < 2; ++pass)
-    for (auto& tsp : tracks_) {
-        TrackState& ts = *tsp;
-        if (ts.isBus != (pass == 1)) continue;
+    // Tracks first (they feed the buses), then the buses in feeding order.
+    const size_t nonBus = tracks_.size();
+    for (size_t step = 0; step < nonBus + busOrder_.size(); ++step) {
+        TrackState& ts = step < nonBus ? *tracks_[step] : *tracks_[static_cast<size_t>(busOrder_[step - nonBus])];
+        if (step < nonBus && ts.isBus) continue;
         float* l = scratchL_.data();
         float* r = scratchR_.data();
         if (ts.isBus) {
@@ -774,6 +814,9 @@ void Engine::processSegment(float* left, float* right, int frames, const float* 
         if (ts.outBus >= 0) {
             outL = tracks_[static_cast<size_t>(ts.outBus)]->busInL.data();
             outR = tracks_[static_cast<size_t>(ts.outBus)]->busInR.data();
+        } else if (ts.hwPair >= 0) {
+            outL = hwOut_[static_cast<size_t>(ts.hwPair * 2)].data() + hwOffset_;
+            outR = hwOut_[static_cast<size_t>(ts.hwPair * 2 + 1)].data() + hwOffset_;
         }
         float pl = 0, pr = 0;
         for (int i = 0; i < frames; ++i) {

@@ -295,7 +295,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         addAndMakeVisible(*c);
 
     recordButton_.setColour(juce::TextButton::buttonOnColourId, theme_.record);
-    for (auto* b : {&clickButton_, &countInButton_, &monitorButton_}) b->setClickingTogglesState(true);
+    for (auto* b : {&clickButton_, &monitorButton_}) b->setClickingTogglesState(true);
     keyboard_.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, theme_.primary);
     keyboard_.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, theme_.primary.withAlpha(0.3f));
 
@@ -366,7 +366,10 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     recordButton_.setTooltip("Record armed tracks");
     addAndMakeVisible(counter_);
     addAndMakeVisible(inspector_);
-    arrange_.onFocusTrackChanged = [this](const std::string&) { inspector_.refresh(); };
+    arrange_.onFocusTrackChanged = [this](const std::string& id) {
+        inspector_.refresh();
+        session_.setSelectedTrack(id);  // its instrument plays from the MIDI keyboard
+    };
 #if JUCE_MAC
     juce::MenuBarModel::setMacMainMenu(this);
 #elif !(JUCE_IOS || JUCE_ANDROID)
@@ -374,7 +377,12 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
 #endif
     recordButton_.onClick = [this] { toggleRecording(); };
     clickButton_.onClick = [this] { session_.setMetronome(clickButton_.getToggleState()); };
-    countInButton_.onClick = [this] { session_.setCountInBars(countInButton_.getToggleState() ? 1 : 0); };
+    countInButton_.setTooltip("Count-in before recording: how many bars of click (Off, 1, 2, 3 or 4)");
+    countInButton_.onClick = [this] {
+        juce::PopupMenu m;
+        addCountInItems(m);
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(countInButton_));
+    };
     monitorButton_.onClick = [this] { session_.setMonitoring(monitorButton_.getToggleState()); };
     undoButton_.onClick = [this] { session_.undo(); };
     redoButton_.onClick = [this] { session_.redo(); };
@@ -850,6 +858,8 @@ void MainComponent::updateQuickHelp() {
 
 void MainComponent::timerCallback() {
     updateQuickHelp();
+    // Every 5 s: remember each plugin's state, so a plugin that has to restart keeps its sound.
+    if (++stateTicks_ % 50 == 0) host_.snapshotStates();
     if (cpuLabel_.isVisible()) {
         const double cpu = session_.device().manager().getCpuUsage() * 100.0;
         cpuLabel_.setText("CPU\n" + juce::String(juce::roundToInt(cpu)) + "%", juce::dontSendNotification);
@@ -927,6 +937,7 @@ void MainComponent::refresh() {
     undoButton_.setEnabled(session_.canUndo() && !session_.isRecording());
     punchButton_.setToggleState(session_.punchEnabled(), juce::dontSendNotification);
     loopButton_.setToggleState(session_.loopEnabled(), juce::dontSendNotification);
+    updateCountInButton();
     mixerButton_.setToggleState(mixer_.isVisible(), juce::dontSendNotification);
     stepsButton_.setToggleState(steps_.isVisible(), juce::dontSendNotification);
     samplerButton_.setToggleState(sampler_.isVisible(), juce::dontSendNotification);
@@ -1105,6 +1116,21 @@ void MainComponent::newDemo() {
     auto dir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
                    .getChildFile("Ynot").getNonexistentChildFile("Demo Song", ".ynot");
     session_.newDemo(dir);
+}
+
+void MainComponent::addCountInItems(juce::PopupMenu& m) {
+    for (int bars = 0; bars <= 4; ++bars)
+        m.addItem(bars == 0 ? juce::String("Off") : juce::String(bars) + (bars == 1 ? " bar" : " bars"), true, session_.countInBars() == bars,
+                  [this, bars] {
+                      session_.setCountInBars(bars);
+                      updateCountInButton();
+                  });
+}
+
+void MainComponent::updateCountInButton() {
+    const int n = session_.countInBars();
+    countInButton_.setToggleState(n > 0, juce::dontSendNotification);
+    countInButton_.setButtonText(n == 0 ? juce::String("Count-in") : "Count-in " + juce::String(n));
 }
 
 void MainComponent::updateMoodButton() {
@@ -1372,10 +1398,11 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                     session_.setLowLatency(!session_.lowLatency());
                     refresh();
                 });
-            add("Count-in (1 bar)", {}, true, session_.countInBars() > 0, [this] {
-                session_.setCountInBars(session_.countInBars() > 0 ? 0 : 1);
-                countInButton_.setToggleState(session_.countInBars() > 0, juce::dontSendNotification);
-            });
+            {
+                juce::PopupMenu ci;
+                addCountInItems(ci);
+                m.addSubMenu("Count-in", ci);
+            }
             juce::PopupMenu punch, tempo, ts, rate;
             addPunchItems(punch);
             addTempoItems(tempo);
@@ -1396,6 +1423,17 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
         case 5: {  // View
             add("Mixer", "X", true, mixer_.isVisible(), [this] { toggleMixer(); });
             m.addSubMenu("Mood Light", mood_->menu());
+            {
+                juce::PopupMenu follow;
+                const auto fm = arrange_.followMode();
+                follow.addItem("Scroll with the music (playhead stays, the song moves)", true, fm == ArrangeView::FollowMode::Continuous,
+                               [this] { arrange_.setFollowMode(ArrangeView::FollowMode::Continuous); });
+                follow.addItem("Page by page", true, fm == ArrangeView::FollowMode::Page,
+                               [this] { arrange_.setFollowMode(ArrangeView::FollowMode::Page); });
+                follow.addItem("Off (the view stays put)", true, fm == ArrangeView::FollowMode::Off,
+                               [this] { arrange_.setFollowMode(ArrangeView::FollowMode::Off); });
+                m.addSubMenu("Follow Playhead", follow);
+            }
             add("Step Sequencer", "B", true, steps_.isVisible(), [this] { toggleSteps(); });
             add("Piano Roll", "P", true, pianoRoll_.isVisible(), [this] { togglePianoRoll(); });
             add("Event List (selected MIDI region)", "D", arrange_.hasSelection() && arrange_.selectedIsMidi(), false, [this] {
@@ -1601,10 +1639,11 @@ void MainComponent::showMoreMenu() {
     m.addItem("Save As...", [this] { saveAs(); });
     m.addItem("Export song...", [this] { ExportPanel::show(session_, theme_); });
     m.addSeparator();
-    m.addItem("Count-in (1 bar)", true, session_.countInBars() > 0, [this] {
-        session_.setCountInBars(session_.countInBars() > 0 ? 0 : 1);
-        countInButton_.setToggleState(session_.countInBars() > 0, juce::dontSendNotification);
-    });
+    {
+        juce::PopupMenu ci;
+        addCountInItems(ci);
+        m.addSubMenu("Count-in", ci);
+    }
     m.addItem("Monitor input", true, session_.monitoring(), [this] {
         session_.setMonitoring(!session_.monitoring());
         monitorButton_.setToggleState(session_.monitoring(), juce::dontSendNotification);
@@ -2045,6 +2084,11 @@ void MainComponent::showCompatibilityDialog() {
 void MainComponent::toggleRecording() {
     if (session_.isRecording()) {
         auto result = session_.stopRecording();
+        if (!autoArmed_.empty()) {  // armed only for this take: back to normal playback
+            const auto id = autoArmed_;
+            autoArmed_.clear();
+            session_.edit([&](ynot::Project& p) { if (auto* t = p.findTrack(id)) t->armed = false; }, false);
+        }
         juce::String msg;
         if (result.droppedMidiEvents > 0)
             msg << juce::String(result.droppedMidiEvents) << " MIDI events were lost (take too dense).\n";
@@ -2060,11 +2104,19 @@ void MainComponent::toggleRecording() {
         for (const auto& t : session_.project().tracks) anyArmed = anyArmed || t.armed;
         if (!anyArmed) {
             const auto id = arrange_.focusedTrackId();
-            if (const auto* t = session_.project().findTrack(id); t && t->kind != ynot::TrackKind::Bus && !t->frozen)
-                session_.edit([&](ynot::Project& p) { p.findTrack(id)->armed = true; });
+            if (const auto* t = session_.project().findTrack(id); t && t->kind != ynot::TrackKind::Bus && !t->frozen) {
+                session_.edit([&](ynot::Project& p) { p.findTrack(id)->armed = true; }, false);
+                autoArmed_ = id;  // disarmed again when this recording stops
+            }
         }
         std::string error;
-        if (!session_.startRecording(error))
+        const bool started = session_.startRecording(error);
+        if (!started && !autoArmed_.empty()) {
+            const auto id = autoArmed_;
+            autoArmed_.clear();
+            session_.edit([&](ynot::Project& p) { if (auto* t = p.findTrack(id)) t->armed = false; }, false);
+        }
+        if (!started)
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Can't record yet", error);
     }
     refresh();

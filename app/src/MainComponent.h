@@ -184,6 +184,8 @@ private:
     juce::Slider masterVolume_;
     juce::Label masterLabel_{{}, "Master"}, cpuLabel_;
     bool masterDragging_ = false;
+    int stateTicks_ = 0;
+    std::string autoArmed_;  // the track R armed for a take
     juce::TextButton clickButton_{"Click"};
     juce::TextButton countInButton_{"Count-in"}, monitorButton_{"Monitor"};
     DragValueButton tempoButton_{"120 BPM"};
@@ -200,6 +202,8 @@ private:
     juce::TextButton moodButton_{"Mood"}, moodMenuButton_{juce::String(juce::CharPointer_UTF8("\xe2\x96\xbe"))};
     std::unique_ptr<class MoodController> mood_;
     void updateMoodButton();
+    void addCountInItems(juce::PopupMenu& m);
+    void updateCountInButton();
     // File/device actions: toolbar on larger screens, "More" menu on phones.
     juce::TextButton newButton_{"New Demo"}, openButton_{"Open"}, saveButton_{"Save"};
     juce::TextButton audioButton_{"Audio"}, scanButton_{"Scan Plugins"}, moreButton_{"More"};

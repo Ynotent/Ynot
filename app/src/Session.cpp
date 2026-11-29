@@ -340,6 +340,15 @@ void Session::setAuditionTrack(const std::string& trackId) {
     rebuild();
 }
 
+void Session::setSelectedTrack(const std::string& trackId) {
+    if (selectedTrack_ == trackId) return;
+    const auto* before = project_.findTrack(selectedTrack_);
+    const auto* after = project_.findTrack(trackId);
+    const bool matters = (before && before->kind == ynot::TrackKind::Instrument) || (after && after->kind == ynot::TrackKind::Instrument);
+    selectedTrack_ = trackId;
+    if (matters) rebuild();
+}
+
 void Session::auditionNote(int note, int velocity) {
     // Same path as a MIDI keyboard: lock-free into the audio thread.
     collector_.addMessageToQueue(juce::MidiMessage::noteOn(1, note, static_cast<juce::uint8>(std::clamp(velocity, 1, 127)))
@@ -507,7 +516,7 @@ void Session::rebuild(bool resetPlugins) {
             if (t->armed && t->kind == ynot::TrackKind::Audio) opts.monitorInputs[t->id] = inputFor(t->id);
     bool liveMidi = false;
     for (const auto* t : project_.orderedTracks())
-        if (t->kind == ynot::TrackKind::Instrument && (t->armed || t->id == auditionTrack_)) {
+        if (t->kind == ynot::TrackKind::Instrument && (t->armed || t->id == auditionTrack_ || t->id == selectedTrack_)) {
             opts.liveMidiTracks.insert(t->id);  // armed instruments play from MIDI input
             liveMidi = true;
         }
@@ -1539,8 +1548,8 @@ void Session::audioCallback(const float* const* ins, int numIns, float* const* o
     }
     if (engine && (running || monitoring_.load() || liveMidiActive_.load())) {
         // Drivers may deliver blocks larger than requested; render in chunks.
-        const float* chunkIns[16] = {};
-        const int numChunkIns = std::min(numIns, 16);
+        const float* chunkIns[256] = {};
+        const int numChunkIns = std::min(numIns, 256);
         for (int done = 0; done < frames;) {
             int n = std::min(frames - done, engine->maxBlock());
             for (int c = 0; c < numChunkIns; ++c) chunkIns[c] = ins[c] ? ins[c] + done : nullptr;
@@ -1553,6 +1562,14 @@ void Session::audioCallback(const float* const* ins, int numIns, float* const* o
                 }
             }
             engine->process(l + done, r + done, n, chunkIns, numChunkIns, running, chunkMidi_.data(), numChunkMidi);
+            // Direct outs: channels routed to other interface output pairs.
+            for (int pair = 0; pair < engine->hardwareOutputPairs(); ++pair)
+                for (int ch = 0; ch < 2; ++ch) {
+                    const int dev = pair * 2 + ch;
+                    if (dev >= numOuts || !outs[dev]) continue;
+                    if (dev != base && dev != base + 1 && done == 0) juce::FloatVectorOperations::clear(outs[dev], frames);
+                    juce::FloatVectorOperations::add(outs[dev] + done, engine->hardwareOutput(pair, ch), n);
+                }
             done += n;
         }
         position_ = engine->position();
@@ -1582,8 +1599,11 @@ void Session::audioCallback(const float* const* ins, int numIns, float* const* o
         recentPos_.store(pos, std::memory_order_release);
         outputRms_.store(frames > 0 ? std::sqrt(sum / static_cast<float>(2 * frames)) : 0.f, std::memory_order_relaxed);
     }
+    // Every other output is silent, except direct outs written above.
+    const auto* eng = active_.load();
+    const int directChannels = eng && (running || monitoring_.load() || liveMidiActive_.load()) ? eng->hardwareOutputPairs() * 2 : 0;
     for (int c = 0; c < numOuts; ++c)
-        if (c != base && c != base + 1) juce::FloatVectorOperations::clear(outs[c], frames);
+        if (c != base && c != base + 1 && c >= directChannels) juce::FloatVectorOperations::clear(outs[c], frames);
     inCallback_ = false;
 }
 

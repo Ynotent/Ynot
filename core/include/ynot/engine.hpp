@@ -141,6 +141,9 @@ public:
     void process(float* left, float* right, int frames, const float* const* inputs = nullptr,
                  int numInputs = 0, bool transportRunning = true, const MidiEvent* liveMidi = nullptr,
                  int numLiveMidi = 0);
+    // Direct outs from the last process(): channels routed to interface output pairs ("out:N").
+    int hardwareOutputPairs() const { return static_cast<int>(hwOut_.size() / 2); }
+    const float* hardwareOutput(int pair, int channel) const { return hwOut_[static_cast<size_t>(pair * 2 + channel)].data(); }
     void seek(int64_t frame);
     // Position without resetting instruments and effects (sustained notes and reverb tails
     // carry on): used when the song is rebuilt after an edit while it plays.
@@ -177,6 +180,10 @@ public:
 private:
     struct TrackState;
     std::vector<std::unique_ptr<TrackState>> tracks_;
+    std::vector<int> busOrder_;
+    // Direct outs: what's routed to interface output pairs (index = pair), for the last process().
+    std::vector<std::vector<float>> hwOut_;
+    int hwOffset_ = 0;  // buses in an order where every bus comes after the buses feeding it
     std::vector<EngineIssue> issues_;
     EngineOptions opts_;
     TempoMap tempo_;

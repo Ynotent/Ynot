@@ -10,12 +10,13 @@
 
 namespace ynotapp {
 
-// Adds "Sends" and "Output" submenus for `track` (not a bus) to `m`.
+// Adds "Sends" and "Output" submenus for `track` (any track or aux) to `m`. Choices that
+// would make a loop (a bus feeding itself) aren't offered.
 inline void addRoutingItems(juce::PopupMenu& m, Session& session, const ynot::Track& track) {
     // Routing: sends to effect returns, and the output (master or a group bus).
     std::vector<const ynot::Track*> buses;
     for (const auto* t2 : session.project().orderedTracks())
-        if (t2->kind == ynot::TrackKind::Bus) buses.push_back(t2);
+        if (t2->kind == ynot::TrackKind::Bus && !ynot::wouldLoop(session.project(), track.id, t2->id)) buses.push_back(t2);
     juce::PopupMenu sends, output;
     for (const auto* b : buses) {
         double level = 1;  // 1 = no send
@@ -45,8 +46,20 @@ inline void addRoutingItems(juce::PopupMenu& m, Session& session, const ynot::Tr
                           session.edit([&](ynot::Project& p) { ynot::setSend(p, tid, ynot::addAux(p, preset), -12); });
                       });
     m.addSubMenu("Sends" + (track.sends.empty() ? juce::String() : " (" + juce::String(static_cast<int>(track.sends.size())) + ")"), sends);
+    // Interface outputs (direct outs, bypassing the master), like a pro DAW's output slot.
+    if (session.numOutputPairs() > 1) {
+        juce::PopupMenu hw;
+        for (int pair = 0; pair < session.numOutputPairs(); ++pair) {
+            const auto id = ynot::hardwareOutputId(pair);
+            hw.addItem(juce::String(session.outputPairName(pair)), true, track.outputBusId == id, [&session, tid = track.id, id] {
+                session.edit([&](ynot::Project& p) { ynot::setTrackOutput(p, tid, id); });
+            });
+        }
+        output.addSeparator();
+        output.addSubMenu("Interface outputs (direct)", hw);
+    }
     output.addSeparator();
-    output.addItem("Master", true, track.outputBusId.empty(), [&session, tid = track.id] {
+    output.addItem("Stereo Out (Master)", true, track.outputBusId.empty(), [&session, tid = track.id] {
         session.edit([&](ynot::Project& p) { ynot::setTrackOutput(p, tid, {}); });
     });
     m.addSubMenu("Output", output);
@@ -54,7 +67,8 @@ inline void addRoutingItems(juce::PopupMenu& m, Session& session, const ynot::Tr
 
 // Where a track's sound goes, for labels: "Master" or the bus name.
 inline juce::String outputName(const Session& session, const ynot::Track& t) {
-    if (t.kind == ynot::TrackKind::Bus) return "Master";
+    if (const int hw = ynot::hardwareOutputPair(t.outputBusId); hw >= 0)
+        return "Out " + juce::String(hw * 2 + 1) + "-" + juce::String(hw * 2 + 2);
     const auto* b = session.project().findTrack(t.outputBusId);
     return b ? juce::String(b->name) : juce::String("Master");
 }

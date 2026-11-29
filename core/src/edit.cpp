@@ -560,9 +560,48 @@ bool isBusId(const Project& p, const std::string& id) {
 }
 }  // namespace
 
+std::string hardwareOutputId(int pair) { return "out:" + std::to_string(std::max(0, pair)); }
+
+int hardwareOutputPair(const std::string& id) {
+    if (id.rfind("out:", 0) != 0 || id.size() < 5) return -1;
+    int n = 0;
+    for (size_t i = 4; i < id.size(); ++i) {
+        if (id[i] < '0' || id[i] > '9') return -1;
+        n = n * 10 + (id[i] - '0');
+        if (n > 255) return -1;
+    }
+    return n;
+}
+
+bool routesTo(const Project& p, const std::string& fromId, const std::string& busId) {
+    std::vector<std::string> todo{fromId}, seen;
+    while (!todo.empty()) {
+        const auto id = todo.back();
+        todo.pop_back();
+        if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
+        seen.push_back(id);
+        const Track* t = p.findTrack(id);
+        if (!t) continue;
+        auto visit = [&](const std::string& b) {
+            if (b.empty() || !isBusId(p, b)) return false;
+            if (b == busId) return true;
+            todo.push_back(b);
+            return false;
+        };
+        if (visit(t->outputBusId)) return true;
+        for (const auto& s : t->sends)
+            if (visit(s.busId)) return true;
+    }
+    return false;
+}
+
+bool wouldLoop(const Project& p, const std::string& trackId, const std::string& busId) {
+    return trackId == busId || routesTo(p, busId, trackId);
+}
+
 bool setSend(Project& p, const std::string& trackId, const std::string& busId, double levelDb, bool preFader) {
     Track* t = p.findTrack(trackId);
-    if (!t || t->kind == TrackKind::Bus || !isBusId(p, busId)) return false;
+    if (!t || !isBusId(p, busId) || wouldLoop(p, trackId, busId)) return false;
     levelDb = std::clamp(levelDb, -96.0, 12.0);
     for (auto& s : t->sends)
         if (s.busId == busId) {
@@ -585,7 +624,12 @@ bool removeSend(Project& p, const std::string& trackId, const std::string& busId
 
 bool setTrackOutput(Project& p, const std::string& trackId, const std::string& busId) {
     Track* t = p.findTrack(trackId);
-    if (!t || t->kind == TrackKind::Bus || (!busId.empty() && !isBusId(p, busId))) return false;
+    if (!t) return false;
+    if (hardwareOutputPair(busId) >= 0) {
+        t->outputBusId = busId;
+        return true;
+    }
+    if (!busId.empty() && (!isBusId(p, busId) || wouldLoop(p, trackId, busId))) return false;
     t->outputBusId = busId;
     return true;
 }
@@ -596,13 +640,10 @@ bool isAudible(const Project& p, const Track& t) {
     for (const auto& x : p.tracks) anySolo |= x.solo;
     if (!anySolo || t.solo) return true;
     if (t.kind == TrackKind::Bus) {
-        // A bus stays on while it carries a soloed track (its group or its effect).
-        for (const auto& x : p.tracks) {
-            if (!x.solo) continue;
-            if (x.outputBusId == t.id) return true;
-            for (const auto& s : x.sends)
-                if (s.busId == t.id) return true;
-        }
+        // A bus stays on while it carries a soloed track (its group or its effect, directly or
+        // through other buses).
+        for (const auto& x : p.tracks)
+            if (x.solo && x.id != t.id && routesTo(p, x.id, t.id)) return true;
         return false;
     }
     // Soloing a group bus plays what's routed into it.

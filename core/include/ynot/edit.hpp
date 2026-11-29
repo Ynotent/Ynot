@@ -61,10 +61,20 @@ enum class AuxPreset { Empty, Reverb, Delay, ParallelCompression, ParallelSatura
 const char* auxPresetName(AuxPreset a);
 std::string addAux(Project& p, AuxPreset preset);
 // Add or change a send from a track to a bus (buses don't send).
+// Any track or bus can send to a bus (not to itself, and never making a loop).
 bool setSend(Project& p, const std::string& trackId, const std::string& busId, double levelDb, bool preFader = false);
 bool removeSend(Project& p, const std::string& trackId, const std::string& busId);
 // Route a track into a bus instead of the master (empty busId = master).
 bool setTrackOutput(Project& p, const std::string& trackId, const std::string& busId);
+// A channel can also go straight to an audio interface output pair (bypassing the master,
+// like a pro DAW's direct outs): outputBusId "out:N" = outputs 2N+1 / 2N+2.
+std::string hardwareOutputId(int pair);
+int hardwareOutputPair(const std::string& outputId);  // -1: not a hardware output
+// Routing can go through buses (a track into a group, a group into another bus...), but never
+// in a circle. True if `fromId`'s sound reaches `busId` through outputs and sends.
+bool routesTo(const Project& p, const std::string& fromId, const std::string& busId);
+// True if sending or routing `trackId` into `busId` would make a loop (or is itself).
+bool wouldLoop(const Project& p, const std::string& trackId, const std::string& busId);
 // Whether the track is heard with the current mute/solo settings (a bus stays on while it
 // carries a soloed track; soloing a group bus plays the tracks routed into it).
 bool isAudible(const Project& p, const Track& t);

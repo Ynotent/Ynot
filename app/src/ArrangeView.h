@@ -145,6 +145,12 @@ public:
     void showAutomationMenu(const std::string& trackId);
     std::function<void(const juce::String&)> onMessage;
     std::function<void()> onLoopChanged;
+    // While playing: Continuous keeps the playhead still and scrolls the song past it (like
+    // watching the music go by), Page jumps a page at a time, Off leaves the view alone.
+    enum class FollowMode { Continuous, Page, Off };
+    void setFollowMode(FollowMode m) { follow_ = m; }
+    FollowMode followMode() const { return follow_; }
+    void userScrolled() { userScrolledAt_ = juce::Time::getMillisecondCounterHiRes(); }  // pauses following briefly
     // Mood light behind the tracks (nullopt: off).
     void setMood(const std::optional<ynot::MoodFrame>& frame);
     std::function<void(juce::Graphics&, juce::Rectangle<float>, float)> moodPainter;  // set: draws the mood  // the loop was drawn, moved or switched in the ruler  // short status note for the user
@@ -202,6 +208,8 @@ private:
     std::string focusTrack_;
     std::vector<std::string> selectedTracks_;
     std::optional<ynot::MoodFrame> mood_;
+    FollowMode follow_ = FollowMode::Continuous;
+    double userScrolledAt_ = -1e9;
     float trackDropY_ = -1;  // while dragging track names: where they'd land (Lanes coordinates)
     int trackDropIndex() const;
     void finishTrackDrag();

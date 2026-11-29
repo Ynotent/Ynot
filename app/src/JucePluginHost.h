@@ -136,6 +136,10 @@ public:
 
     // Writes each live plugin's current state back into the project (before save/handoff).
     void captureState(ynot::Project& project) const;
+    // Message thread, every few seconds: remembers each live plugin's state (a sampler's loaded
+    // kit, a synth's patch). A plugin that has to be created again (its protected process
+    // restarted, plugins reloaded) comes back with this newest state, not the last saved one.
+    void snapshotStates();
 
 private:
     juce::AudioPluginFormatManager formats_;
@@ -157,6 +161,7 @@ private:
     juce::File sandboxExecutable_;
     bool sandboxEnabled_ = true;
     juce::StringArray extraFolders_;
+    mutable std::map<std::string, std::string> lastState_;  // instance id -> newest state (base64)
 };
 
 }  // namespace ynotapp

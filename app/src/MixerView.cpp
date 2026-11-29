@@ -314,25 +314,27 @@ public:
                 const auto* t = session_.project().findTrack(id_);
                 if (!t) return;
                 juce::PopupMenu m;
-                if (t->kind == ynot::TrackKind::Bus) {
-                    m.addSectionHeader("This bus goes to the Master");
-                    m.addItem("Add Ynot Reverb here", [this] {
-                        session_.edit([&](ynot::Project& p) { ynot::addInsert(p, id_, ynot::makeBuiltin(ynot::kBuiltinReverb, "Ynot Reverb")); });
-                    });
-                    m.addItem("Add Ynot Delay here", [this] {
-                        session_.edit([&](ynot::Project& p) { ynot::addInsert(p, id_, ynot::makeBuiltin(ynot::kBuiltinDelay, "Ynot Delay")); });
-                    });
-                } else {
+                {
                     // Output, like a console's output slot: the stereo out, a bus, or a new group.
                     m.addSectionHeader("Output");
                     m.addItem("Stereo Out (Master)", true, t->outputBusId.empty(), [this] {
                         session_.edit([&](ynot::Project& p) { ynot::setTrackOutput(p, id_, {}); });
                     });
                     for (const auto* b : session_.project().orderedTracks())
-                        if (b->kind == ynot::TrackKind::Bus)
+                        if (b->kind == ynot::TrackKind::Bus && !ynot::wouldLoop(session_.project(), id_, b->id))
                             m.addItem(b->name, true, t->outputBusId == b->id, [this, bid = b->id] {
                                 session_.edit([&](ynot::Project& p) { ynot::setTrackOutput(p, id_, bid); });
                             });
+                    if (session_.numOutputPairs() > 1) {
+                        juce::PopupMenu hw;
+                        for (int pair = 0; pair < session_.numOutputPairs(); ++pair) {
+                            const auto oid = ynot::hardwareOutputId(pair);
+                            hw.addItem(juce::String(session_.outputPairName(pair)), true, t->outputBusId == oid, [this, oid] {
+                                session_.edit([&](ynot::Project& p) { ynot::setTrackOutput(p, id_, oid); });
+                            });
+                        }
+                        m.addSubMenu("Interface outputs (direct)", hw);
+                    }
                     m.addSeparator();
                     m.addItem("New Group Bus", [this] {
                         session_.edit([&](ynot::Project& p) { ynot::setTrackOutput(p, id_, ynot::addBus(p, "Group")); });
@@ -527,7 +529,7 @@ public:
         juce::String sig;
         for (const auto& x : c) sig << x.pluginId << x.name << (x.bypassed ? "1" : "0") << ";";
         const auto* tr = id_.empty() ? nullptr : session_.project().findTrack(id_);
-        const bool hasSends = tr && tr->kind != ynot::TrackKind::Bus;
+        const bool hasSends = tr != nullptr;  // every channel, auxes too
         if (hasSends)
             for (const auto& snd : tr->sends) sig << "S" << snd.busId << ":" << juce::roundToInt(snd.levelDb * 10) << (snd.preFader ? "p" : "") << ";";
         if (sig == slotSignature_ && !slots_.empty()) return;
@@ -627,7 +629,7 @@ public:
         const bool pre = cur && cur->preFader;
         m.addSectionHeader(cur ? "Send to" : "Add a send to");
         for (const auto* b : session_.project().orderedTracks()) {
-            if (b->kind != ynot::TrackKind::Bus || b->id == t->outputBusId) continue;
+            if (b->kind != ynot::TrackKind::Bus || b->id == t->outputBusId || ynot::wouldLoop(session_.project(), id_, b->id)) continue;
             m.addItem(b->name, true, b->id == currentBus, [safe, currentBus, bid = b->id, level, pre] {
                 if (!safe) return;
                 safe->session_.edit([&](ynot::Project& p) {
@@ -746,8 +748,7 @@ public:
                 input_.setButtonText("Aux in");
                 input_.setTooltip("This aux is fed by sends and tracks routed to it (click to see which)");
             }
-            if (t->kind == ynot::TrackKind::Bus) route_.setButtonText("Stereo Out");
-            else route_.setButtonText(t->outputBusId.empty() ? juce::String("Stereo Out") : outputName(session_, *t));
+            route_.setButtonText(t->outputBusId.empty() ? juce::String("Stereo Out") : outputName(session_, *t));
         }
         fader_.updateText();
         updating_ = false;
