@@ -584,6 +584,15 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     if (key == juce::KeyPress('i', cmd, 0)) return importAudio({}), true;
     if (key.getTextCharacter() == '?') return helpButton_.triggerClick(), true;  // Quick Help
     // Logic-style key commands.
+    {  // Bounce in Place: Ctrl+Cmd+B on a Mac, Ctrl+Alt+B elsewhere
+        const auto m = key.getModifiers();
+#if JUCE_MAC
+        const bool bip = m.isCtrlDown() && m.isCommandDown();
+#else
+        const bool bip = m.isCtrlDown() && m.isAltDown();
+#endif
+        if (bip && (key.getKeyCode() == 'B' || key.getKeyCode() == 'b')) return arrange_.bounceInPlace(), true;
+    }
     if (key == juce::KeyPress('b', cmd, 0)) return ExportPanel::show(session_, theme_), true;  // bounce
     if (key == juce::KeyPress('k', cmd, 0)) {  // musical typing
         showKeyboard(!keyboard_.isVisible());
@@ -1079,6 +1088,12 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Split Regions at Playhead", cmd + "T", sel, false, [this] { arrange_.splitSelectedAtPlayhead(); });
             add("Join Regions", cmd + "J", arrange_.selectionCount() >= 2, false, [this] { arrange_.joinSelection(); });
             add("Repeat Regions", cmd + "R", sel, false, [this] { arrange_.duplicateSelection(); });
+#if JUCE_MAC
+            const juce::String bipKey = ctrl + cmd + "B";
+#else
+            const juce::String bipKey = "Ctrl+Alt+B";
+#endif
+            add("Bounce in Place", bipKey, hasSong, false, [this] { arrange_.bounceInPlace(); });
             add("Mute / Unmute Regions", ctrl + "M", sel, false, [this] { arrange_.toggleRegionMute(); });
             add("Nudge Left", alt + juce::String(juce::CharPointer_UTF8("\xe2\x86\x90")), sel, false, [this] { arrange_.nudgeSelection(-1); });
             add("Nudge Right", alt + juce::String(juce::CharPointer_UTF8("\xe2\x86\x92")), sel, false, [this] { arrange_.nudgeSelection(1); });

@@ -34,6 +34,13 @@ Help > Keyboard Shortcuts.
 | Up / Down | Select the track above / below |
 | M | Mute the selected track |
 | S | Solo the selected track |
+| Click a track name | Select that track (and open its menu) |
+| Cmd-click a track name | Add or remove a track from the track selection |
+| Shift-click a track name | Select every track between the last one and this one |
+| Shift+Up / Shift+Down | Add the track above / below to the track selection |
+| Drag track names up / down | Move the selected tracks together (a blue line shows where they land) |
+| Option+Cmd+Up / Down | Move the selected tracks up / down one row |
+| Ctrl+Cmd+B (Ctrl+Alt+B on Windows) | Bounce in Place: render the selected regions, or the selected tracks, with their instrument and effects onto a new audio track below; the originals are muted, not deleted |
 
 ## Regions
 | Keys | Does |
@@ -47,6 +54,8 @@ Help > Keyboard Shortcuts.
 | Cmd+J | Join the selected regions (MIDI merges; audio is mixed into one new region) |
 | Ctrl+M | Mute / unmute the selected regions |
 | Option+Left / Right | Nudge by the grid |
+| Option+Up / Down | Move the selected regions to the track above / below |
+| Drag selected regions | Move them together in any direction: left/right in time, up/down across tracks (audio stays on audio tracks, MIDI on instrument tracks) |
 | Q | Quantize the selected MIDI regions to 1/16 |
 | Delete / Backspace | Delete |
 | Esc | Back to the Pointer tool, then clear the selection |

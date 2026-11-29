@@ -303,3 +303,59 @@ TEST("selection: move, copy/paste, duplicate and delete several clips together")
     CHECK(clipsInRange(p, {"a", "k"}, 0, kBeat).empty());
     CHECK(pasteClips(p, {}, 0).empty());
 }
+
+TEST("edit: a selection moves across tracks together, keeping its layout") {
+    Project p;
+    p.id = "p";
+    const auto a = addTrack(p, TrackKind::Audio, "A");
+    const auto b = addTrack(p, TrackKind::Audio, "B");
+    const auto c = addTrack(p, TrackKind::Audio, "C");
+    const auto keys = addTrack(p, TrackKind::Instrument, "Keys");
+    auto clip = [](const char* id, int64_t start) {
+        AudioClip c;
+        c.id = id;
+        c.mediaId = "m";
+        c.startTick = start;
+        c.lengthTick = 960;
+        return c;
+    };
+    p.findTrack(a)->audioClips.push_back(clip("x", 0));
+    p.findTrack(b)->audioClips.push_back(clip("y", 1920));
+    std::vector<ClipRef> sel{{a, "x"}, {b, "y"}};
+    CHECK(moveClipsAcross(p, sel, 960, 1));  // one track down, a beat later
+    CHECK(p.findTrack(a)->audioClips.empty());
+    CHECK_EQ(p.findTrack(b)->audioClips.size(), size_t(1));
+    CHECK_EQ(p.findTrack(b)->audioClips[0].id, std::string("x"));
+    CHECK_EQ(p.findTrack(b)->audioClips[0].startTick, int64_t(960));
+    CHECK_EQ(p.findTrack(c)->audioClips[0].startTick, int64_t(2880));
+    CHECK(sel[0].trackId == b || sel[1].trackId == b);
+    // Down again would put audio on the instrument track: stays put vertically.
+    CHECK(moveClipsAcross(p, sel, 0, 1));
+    CHECK_EQ(p.findTrack(c)->audioClips.size(), size_t(1));
+    CHECK(p.findTrack(keys)->audioClips.empty());
+    // Up past the top is limited.
+    CHECK(moveClipsAcross(p, sel, 0, -9));
+    CHECK_EQ(p.findTrack(a)->audioClips.size(), size_t(1));
+}
+
+TEST("edit: several tracks move up or down as a block") {
+    Project p;
+    p.id = "p";
+    const auto a = addTrack(p, TrackKind::Audio, "A");
+    const auto b = addTrack(p, TrackKind::Audio, "B");
+    const auto c = addTrack(p, TrackKind::Audio, "C");
+    const auto d = addTrack(p, TrackKind::Audio, "D");
+    auto names = [&] {
+        std::string s;
+        for (const auto* t : p.orderedTracks()) s += t->name;
+        return s;
+    };
+    CHECK(moveTracks(p, {c, a}, 2));  // A and C after B and D
+    CHECK_EQ(names(), std::string("BDAC"));
+    CHECK(nudgeTracks(p, {a, c}, -1));
+    CHECK_EQ(names(), std::string("BACD"));
+    CHECK(nudgeTracks(p, {b}, 3));
+    CHECK_EQ(names(), std::string("ACDB"));
+    CHECK(!nudgeTracks(p, {b}, 1));  // already at the bottom
+    (void)d;
+}

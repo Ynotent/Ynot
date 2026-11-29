@@ -93,6 +93,16 @@ struct ClipRef {
 // would push a clip before the song start is limited so the earliest clip lands at 0.
 // Audio clips cover what they land on, as when moving one clip.
 bool moveClips(Project& p, const std::vector<ClipRef>& clips, int64_t deltaTicks);
+// Moves the clips in time and `trackShift` tracks up (negative) or down (positive) together,
+// keeping their layout. The shift is limited to the top and bottom tracks; if any clip would land
+// on a track of another kind (audio on an instrument track), they stay on their own tracks.
+// `clips` is updated to the clips' new tracks.
+bool moveClipsAcross(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks, int trackShift);
+// Reorders tracks: the given tracks (kept in their current order relative to each other) are
+// moved together so the first lands at `toIndex` among the remaining tracks (0 = top).
+bool moveTracks(Project& p, const std::vector<std::string>& trackIds, int toIndex);
+// Moves the given tracks up (-1) or down (+1) by `rows` as a block.
+bool nudgeTracks(Project& p, const std::vector<std::string>& trackIds, int rows);
 bool deleteClips(Project& p, const std::vector<ClipRef>& clips);
 // Clipboard: copies of clips, remembered with their tracks.
 struct ClipboardItem {

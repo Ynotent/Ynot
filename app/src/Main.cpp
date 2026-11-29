@@ -1521,6 +1521,47 @@ public:
                     expect(av.selectionCount() == static_cast<int>(ynot::selectMuted(s.project()).size()),
                            "Shift+M selects the muted regions");
                 }
+                {  // track selection and moving tracks
+                    auto order = [&] {
+                        std::vector<std::string> v;
+                        for (const auto* t : s.project().orderedTracks()) v.push_back(t->id);
+                        return v;
+                    };
+                    const auto o0 = order();
+                    if (o0.size() >= 3) {
+                        av.selectTrackClick(o0[0], false, false);
+                        av.selectTrackClick(o0[1], true, false);  // Cmd-click adds
+                        expect(av.selectedTracks().size() == 2, "Cmd-click selects two tracks");
+                        press(juce::KeyPress::downKey, cmd | alt);
+                        const auto o1 = order();
+                        expect(o1[1] == o0[0] && o1[2] == o0[1], "Option+Cmd+Down moves both selected tracks down");
+                        av.moveSelectedTracksTo(0);
+                        expect(order() == o0, "dragging them back to the top restores the order");
+                        av.selectTrackClick(o0[0], false, false);
+                        av.selectTrackClick(o0[2], false, true);  // Shift-click: a range
+                        expect(av.selectedTracks().size() == 3, "Shift-click selects a range of tracks");
+                        av.setSelectedTracks({});
+                    }
+                }
+                {  // Bounce in Place
+                    const size_t tracksBefore = s.project().tracks.size();
+                    s.edit([&](ynot::Project& p) { p.findTrack(kid)->mutedClips.clear(); });  // muted by Ctrl+M above
+                    av.clearSelection();
+                    av.setSelectedTracks({kid});
+                    av.focusTrack(kid);
+#if JUCE_MAC
+                    press('B', cmd | juce::ModifierKeys::ctrlModifier);
+#else
+                    press('B', juce::ModifierKeys::ctrlModifier | alt);
+#endif
+                    bool bounced = s.project().tracks.size() == tracksBefore + 1;
+                    for (const auto& t : s.project().tracks)
+                        if (t.name == "Keys Bounce") bounced = bounced && t.audioClips.size() == 1;
+                    expect(bounced && ynot::isRegionMuted(*keys(), keys()->midiClips[0].id),
+                           "Bounce in Place renders Keys to a new audio track and mutes its regions");
+                    s.undo();
+                    expect(s.project().tracks.size() == tracksBefore, "Cmd+Z undoes the bounce");
+                }
                 press('a', 0, 'a');
                 expect(av.automationVisible(), "A shows automation");
                 press('a', 0, 'a');

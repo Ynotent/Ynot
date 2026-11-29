@@ -283,6 +283,70 @@ bool moveClips(Project& p, const std::vector<ClipRef>& clips, int64_t deltaTicks
     return true;
 }
 
+bool moveClipsAcross(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks, int trackShift) {
+    auto items = copyClips(p, clips);
+    if (items.empty()) return false;
+    const auto ordered = p.orderedTracks();
+    auto indexOf = [&](const std::string& id) {
+        for (size_t i = 0; i < ordered.size(); ++i)
+            if (ordered[i]->id == id) return static_cast<int>(i);
+        return -1;
+    };
+    int lo = static_cast<int>(ordered.size()), hi = -1;
+    for (const auto& i : items) {
+        const int k = indexOf(i.trackId);
+        lo = std::min(lo, k);
+        hi = std::max(hi, k);
+    }
+    trackShift = std::clamp(trackShift, -lo, static_cast<int>(ordered.size()) - 1 - hi);
+    if (trackShift != 0)
+        for (const auto& i : items) {
+            const Track* to = ordered[static_cast<size_t>(indexOf(i.trackId) + trackShift)];
+            const bool ok = i.audio ? to->kind == TrackKind::Audio : to->kind == TrackKind::Instrument;
+            if (!ok) {
+                trackShift = 0;
+                break;
+            }
+        }
+    int64_t earliest = startOf(items.front());
+    for (const auto& i : items) earliest = std::min(earliest, startOf(i));
+    deltaTicks = std::max(deltaTicks, -earliest);
+    if (deltaTicks == 0 && trackShift == 0) return true;
+    for (auto& i : items) i.trackId = ordered[static_cast<size_t>(indexOf(i.trackId) + trackShift)]->id;
+    deleteClips(p, clips);
+    clips = place(p, std::move(items), deltaTicks, false);
+    return true;
+}
+
+bool moveTracks(Project& p, const std::vector<std::string>& trackIds, int toIndex) {
+    const auto ordered = p.orderedTracks();
+    std::vector<std::string> moving, rest;
+    for (const auto* t : ordered)
+        (std::find(trackIds.begin(), trackIds.end(), t->id) != trackIds.end() ? moving : rest).push_back(t->id);
+    if (moving.empty()) return false;
+    toIndex = std::clamp(toIndex, 0, static_cast<int>(rest.size()));
+    rest.insert(rest.begin() + toIndex, moving.begin(), moving.end());
+    bool changed = false;
+    for (size_t i = 0; i < rest.size(); ++i) {
+        Track* t = p.findTrack(rest[i]);
+        if (t->order != static_cast<int>(i)) changed = true;
+        t->order = static_cast<int>(i);
+    }
+    return changed;
+}
+
+bool nudgeTracks(Project& p, const std::vector<std::string>& trackIds, int rows) {
+    const auto ordered = p.orderedTracks();
+    int first = -1;
+    for (size_t i = 0; i < ordered.size(); ++i)
+        if (std::find(trackIds.begin(), trackIds.end(), ordered[i]->id) != trackIds.end()) {
+            first = static_cast<int>(i);
+            break;
+        }
+    if (first < 0) return false;
+    return moveTracks(p, trackIds, first + rows);
+}
+
 std::vector<ClipRef> pasteClips(Project& p, const std::vector<ClipboardItem>& items, int64_t atTick) {
     if (items.empty()) return {};
     int64_t earliest = startOf(items.front());

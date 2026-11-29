@@ -138,3 +138,32 @@ TEST("regions: automation points are added in order, can't pass neighbours, and 
     BuiltinPluginHost host;
     CHECK(th::rms(renderProject(f.p, media, host, 48000, 0.0)) < 0.002);
 }
+
+TEST("regions: bounce in place renders the track's regions with effects to a new audio track and mutes them") {
+    const auto dir = th::tempDir("bounce");
+    Project p;
+    p.id = "p";
+    p.tempoBpm = 120;
+    const auto keys = addTrack(p, TrackKind::Instrument, "Keys");
+    PluginInstance synth = makeBuiltin(kBuiltinSynth, "Ynot Synth");
+    setInstrument(p, keys, synth);
+    p.findTrack(keys)->midiClips.push_back({"m1", 0, 4 * kQ, {{0, 2 * kQ, 60, 100}}, std::nullopt, {}});
+    p.findTrack(keys)->midiClips.push_back({"m2", 8 * kQ, 4 * kQ, {{0, kQ, 64, 100}}, std::nullopt, {}});
+    PackageMediaProvider media(dir);
+    BuiltinPluginHost host;
+    std::string err;
+    const auto bt = bounceInPlace(p, dir, media, host, keys, 0, 4 * kQ, 48000, 1.0, &err);
+    CHECK(!bt.empty());
+    const Track* b = p.findTrack(bt);
+    CHECK(b && b->kind == TrackKind::Audio && b->audioClips.size() == 1);
+    CHECK_EQ(b->order, p.findTrack(keys)->order + 1);
+    CHECK(isRegionMuted(*p.findTrack(keys), "m1"));
+    CHECK(!isRegionMuted(*p.findTrack(keys), "m2"));  // outside the range
+    // The song sounds the same in that range: the bounce replaces the muted region.
+    PackageMediaProvider media2(dir);
+    const auto out = renderProject(p, media2, host, 48000, 0.0);
+    CHECK(th::rms(out, 0, 48000) > 0.01);
+    // Nothing to bounce: an empty range.
+    CHECK(bounceInPlace(p, dir, media2, host, keys, 20 * kQ, 24 * kQ, 48000, 0.5, &err).empty());
+    CHECK(!err.empty());
+}

@@ -53,6 +53,17 @@ public:
     // The track shown in the inspector: the last clicked track or clip (else the first track).
     std::string focusedTrackId() const;
     void focusTrack(const std::string& trackId);
+    // Track selection: click a track name to select it, Cmd-click to add or remove one,
+    // Shift-click to select a range. Drag selected track names up or down to reorder them
+    // together; Option+Cmd+Up/Down moves them one row.
+    const std::vector<std::string>& selectedTracks() const { return selectedTracks_; }
+    bool isTrackSelected(const std::string& id) const;
+    void selectTrackClick(const std::string& id, bool toggle, bool range);
+    void setSelectedTracks(std::vector<std::string> ids);
+    bool moveSelectedTracks(int rows);
+    bool moveSelectedTracksTo(int toIndex);
+    // Option+Up/Down: the selected regions move to the track above/below, keeping their layout.
+    bool moveSelectionAcrossTracks(int rows);
     std::function<void(const std::string& trackId)> onFocusTrackChanged;
     // Open a MIDI clip in the step sequencer (set by the main window).
     std::function<void(const std::string& trackId, const std::string& clipId)> onOpenPattern;
@@ -70,6 +81,10 @@ public:
     bool duplicateSelection();
     // Logic-style region commands (act on the selection). Each returns false if nothing to do.
     bool joinSelection();          // Cmd+J / Glue tool
+    // Bounce in Place (Ctrl+Cmd+B): the selected regions (or, with none, the selected tracks'
+    // regions) are rendered with their instrument and effects onto a new audio track below,
+    // and the originals are muted.
+    bool bounceInPlace();
     bool toggleRegionMute();       // Ctrl+M / Mute tool
     bool nudgeSelection(int dir);  // Option+Left/Right, by the grid
     bool quantizeSelection();      // Q
@@ -168,6 +183,10 @@ private:
     bool showAutomation_ = false;
     std::map<std::string, std::string> autoTarget_;
     std::string focusTrack_;
+    std::vector<std::string> selectedTracks_;
+    float trackDropY_ = -1;  // while dragging track names: where they'd land (Lanes coordinates)
+    int trackDropIndex() const;
+    void finishTrackDrag();
 
     std::unique_ptr<Ruler> ruler_;
     std::unique_ptr<Lanes> lanes_;

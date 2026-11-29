@@ -322,4 +322,75 @@ bool clearAutomation(Project& p, const std::string& trackId, const std::string& 
     return t->automation.size() != n;
 }
 
+std::string bounceInPlace(Project& p, const std::string& packageDir, MediaProvider& media, PluginHost& host,
+                          const std::string& trackId, int64_t fromTick, int64_t toTick, double sampleRate,
+                          double tailSeconds, std::string* error) {
+    const Track* src = p.findTrack(trackId);
+    if (!src || src->kind == TrackKind::Bus || toTick <= fromTick) {
+        fail(error, "Select regions on an audio or instrument track to bounce.");
+        return {};
+    }
+    // Render a copy where the track plays only what's inside the range.
+    Project copy = p;
+    Track* t = copy.findTrack(trackId);
+    t->frozen = false;
+    t->mute = false;
+    auto outside = [&](int64_t s, int64_t len) { return s + len <= fromTick || s >= toTick; };
+    t->audioClips.erase(std::remove_if(t->audioClips.begin(), t->audioClips.end(),
+                                       [&](const AudioClip& c) { return outside(c.startTick, c.lengthTick) || isRegionMuted(*t, c.id); }),
+                        t->audioClips.end());
+    t->midiClips.erase(std::remove_if(t->midiClips.begin(), t->midiClips.end(),
+                                      [&](const MidiClip& c) { return outside(c.startTick, c.lengthTick) || isRegionMuted(*t, c.id); }),
+                       t->midiClips.end());
+    const AudioBuffer full = renderTrackPreFader(copy, trackId, media, host, sampleRate, tailSeconds);
+    const TempoMap tm(p);
+    const int64_t a = std::clamp<int64_t>(tm.tickToFrame(fromTick, sampleRate), 0, full.frames());
+    const int64_t b = std::clamp<int64_t>(tm.tickToFrame(toTick, sampleRate) + static_cast<int64_t>(tailSeconds * sampleRate), a,
+                                          full.frames());
+    AudioBuffer part;
+    part.sampleRate = sampleRate;
+    part.channels = 2;
+    part.samples.assign(full.samples.begin() + static_cast<std::ptrdiff_t>(a * 2), full.samples.begin() + static_cast<std::ptrdiff_t>(b * 2));
+    // Trim silent tail (keep the tail only as long as it rings).
+    int64_t last = part.frames();
+    while (last > tm.tickToFrame(toTick, sampleRate) - a && last > 0 &&
+           std::abs(part.samples[static_cast<size_t>((last - 1) * 2)]) < 1e-5f &&
+           std::abs(part.samples[static_cast<size_t>((last - 1) * 2 + 1)]) < 1e-5f)
+        --last;
+    part.samples.resize(static_cast<size_t>(std::max<int64_t>(1, last) * 2));
+    float peak = 0;
+    for (float v : part.samples) peak = std::max(peak, std::abs(v));
+    if (peak < 1e-6f) {
+        fail(error, "There's nothing to bounce in that range (it renders silent).");
+        return {};
+    }
+    const std::string mediaId = addMedia(p, packageDir, part, "bounce").id;
+    const Track* orig = p.findTrack(trackId);
+    const std::string name = orig->name + " Bounce";
+    const std::string color = orig->color;
+    const int order = orig->order;
+    const std::string outBus = orig->outputBusId;
+    const std::string newId = addTrack(p, TrackKind::Audio, name);
+    Track* nt = p.findTrack(newId);
+    nt->color = color;
+    // Just below the original.
+    for (auto& x : p.tracks)
+        if (x.order > order && x.id != newId) ++x.order;
+    nt->order = order + 1;
+    nt->outputBusId = outBus;
+    AudioClip c;
+    c.id = ynot::newId();
+    c.mediaId = mediaId;
+    c.startTick = fromTick;
+    c.lengthTick = std::max<int64_t>(kMinClipTicks, ticksSpanning(p, fromTick, part.frames(), sampleRate));
+    nt->audioClips.push_back(c);
+    // Mute what was bounced.
+    Track* o = p.findTrack(trackId);
+    for (const auto& ac : o->audioClips)
+        if (!outside(ac.startTick, ac.lengthTick) && !isRegionMuted(*o, ac.id)) o->mutedClips.push_back(ac.id);
+    for (const auto& mc : o->midiClips)
+        if (!outside(mc.startTick, mc.lengthTick) && !isRegionMuted(*o, mc.id)) o->mutedClips.push_back(mc.id);
+    return newId;
+}
+
 }  // namespace ynot

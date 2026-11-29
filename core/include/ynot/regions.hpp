@@ -37,6 +37,14 @@ std::vector<ClipRef> joinClips(Project& p, const std::string& packageDir, MediaP
 bool reverseClip(Project& p, const std::string& packageDir, MediaProvider& media, const std::string& trackId,
                  const std::string& clipId, std::string* error = nullptr);
 
+// Bounce in Place: renders `trackId` (its regions in [fromTick, toTick) through its instrument
+// and effects, before the fader) onto a new audio track just below it, starting at fromTick,
+// with `tailSeconds` extra so reverb and delay tails aren't cut. The original regions in the
+// range are muted (not deleted), like a pro DAW. Returns the new track's id ("" on failure).
+std::string bounceInPlace(Project& p, const std::string& packageDir, MediaProvider& media, PluginHost& host,
+                          const std::string& trackId, int64_t fromTick, int64_t toTick, double sampleRate,
+                          double tailSeconds = 2.0, std::string* error = nullptr);
+
 // Sets the clip gain so its loudest sample is at `targetDb` dBFS. Returns the new gain in
 // dB, or nothing for a silent or missing clip.
 std::optional<double> normalizeClip(Project& p, MediaProvider& media, const std::string& trackId,

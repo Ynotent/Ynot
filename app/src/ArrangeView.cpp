@@ -116,6 +116,12 @@ public:
             g.setColour(th.text.withAlpha(0.08f));
             g.fillRoundedRectangle(r.toFloat(), 6.f);
         }
+        if (owner_.isTrackSelected(id_)) {  // part of the track selection
+            g.setColour(th.primary.withAlpha(0.16f));
+            g.fillRoundedRectangle(r.toFloat(), 6.f);
+            g.setColour(th.primary.withAlpha(0.7f));
+            g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 6.f, 1.f);
+        }
         if (track_.armed) {   // armed: red outline so it's obvious which tracks will record
             g.setColour(th.record);
             g.drawRoundedRectangle(r.toFloat().reduced(1.f), 6.f, recordingHere ? 2.5f : 1.5f);
@@ -157,9 +163,29 @@ public:
 
     // Click the track name: instrument, effects, freeze, rename, delete. Any click also makes
     // it the track shown in the inspector.
-    void mouseDown(const juce::MouseEvent&) override { owner_.focusTrack(id_); }
+    // Cmd-click adds/removes the track, Shift-click selects a range; drag up or down to move
+    // the selected tracks.
+    void mouseDown(const juce::MouseEvent& e) override {
+        const bool toggle = e.mods.isCommandDown() && !e.mods.isPopupMenu();
+        const bool range = e.mods.isShiftDown() && !e.mods.isPopupMenu();
+        modClick_ = toggle || range;
+        reordering_ = false;
+        owner_.selectTrackClick(id_, toggle, range);
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (modClick_ || std::abs(e.getDistanceFromDragStartY()) < 8) return;
+        reordering_ = true;
+        owner_.trackDropY_ = e.getEventRelativeTo(getParentComponent()).position.y;
+        if (auto* p = getParentComponent()) p->repaint();
+    }
     void mouseUp(const juce::MouseEvent& e) override {
-        if (e.mouseWasDraggedSinceMouseDown()) return;
+        if (reordering_) {
+            reordering_ = false;
+            owner_.finishTrackDrag();
+            return;
+        }
+        if (e.mouseWasDraggedSinceMouseDown() || modClick_) return;
+        owner_.setSelectedTracks({id_});  // a plain click ends a multi-track selection
         owner_.showTrackMenu(id_, this);
     }
     void triggerFreeze() { freeze_.triggerClick(); }
@@ -197,6 +223,7 @@ private:
     bool stacked_ = false;
     bool canFreeze_ = true;
     juce::TextButton input_{"In 1"}, arm_{"R"}, mute_{"M"}, solo_{"S"}, lowLat_{"L"}, freeze_{"Freeze"};
+    bool modClick_ = false, reordering_ = false;
 };
 
 // ============================================================== ruler
@@ -461,10 +488,14 @@ public:
         if (drag_.mode == DragMode::Move && drag_.moved && groupMove()) {
             g.setColour(th.text.withAlpha(0.9f));
             const int64_t delta = groupDelta();
+            const auto rs = rows();
+            const int shift = groupRowShift();
             for (const auto& k : owner_.selection_)
                 if (auto span = ynot::findClip(owner_.session_.project(), k.trackId, k.clipId))
-                    for (auto& r : rows())
-                        if (r.track->id == k.trackId) {
+                    for (size_t ri = 0; ri < rs.size(); ++ri)
+                        if (rs[ri].track->id == k.trackId) {
+                            const auto& r = rs[static_cast<size_t>(std::clamp<int>(static_cast<int>(ri) + shift, 0,
+                                                                                   static_cast<int>(rs.size()) - 1))];
                             const int x0 = static_cast<int>(owner_.tickToX(std::max<int64_t>(0, span->startTick + delta)));
                             const int x1 = static_cast<int>(owner_.tickToX(span->startTick + delta + span->lengthTick));
                             g.drawRoundedRectangle(juce::Rectangle<int>(x0, r.lane.getY() + 3, std::max(2, x1 - x0),
@@ -479,6 +510,19 @@ public:
                 g.setColour(th.text.withAlpha(0.9f));
                 g.drawRoundedRectangle(g2->toFloat().reduced(1.f), 4.f, 2.f);
             }
+        }
+        if (owner_.trackDropY_ >= 0) {  // where dragged track names will land
+            const auto rs = rows();
+            const int idx = owner_.trackDropIndex();
+            int y = 0, n = 0;
+            for (const auto& r : rs) {
+                if (owner_.isTrackSelected(r.track->id)) continue;
+                if (n++ == idx) break;
+                y = r.header.getBottom() + 1;
+            }
+            if (n <= idx) y = rs.empty() ? 0 : rs.back().header.getBottom() + 1;
+            g.setColour(th.primary);
+            g.fillRect(0, y - 1, getWidth(), 3);
         }
         if (drag_.mode == DragMode::Marquee && drag_.moved) {  // the selection box
             const auto box = juce::Rectangle<float>(drag_.start, drag_.current);
@@ -1096,6 +1140,18 @@ private:
     bool groupMove() const {
         return owner_.selection_.size() > 1 && owner_.isSelected(drag_.clip.trackId, drag_.clip.clipId);
     }
+    // How many tracks up (-) or down (+) a group drag has moved.
+    int groupRowShift() const {
+        const auto rs = rows();
+        int from = -1, to = -1;
+        for (size_t i = 0; i < rs.size(); ++i) {
+            if (rs[i].track->id == drag_.clip.trackId) from = static_cast<int>(i);
+            if (drag_.current.y >= static_cast<float>(rs[i].lane.getY()) && drag_.current.y < static_cast<float>(rs[i].lane.getBottom()))
+                to = static_cast<int>(i);
+        }
+        if (from < 0 || to < 0) return 0;
+        return to - from;
+    }
     int64_t groupDelta() const {
         const auto c = drag_.clip;
         return std::max<int64_t>(0, ynot::snapTick(c.startTick + dragDeltaTicks(), owner_.gridTicks())) - c.startTick;
@@ -1120,8 +1176,10 @@ private:
         const int64_t delta = dragDeltaTicks();
         if (drag_.mode == DragMode::Move && groupMove()) {
             const int64_t d = groupDelta();
-            const auto refs = owner_.selectionRefs();
-            owner_.session_.edit([&](ynot::Project& p) { ynot::moveClips(p, refs, d); });
+            const int shift = groupRowShift();
+            auto refs = owner_.selectionRefs();
+            owner_.session_.edit([&](ynot::Project& p) { ynot::moveClipsAcross(p, refs, d, shift); });
+            owner_.setSelection(refs);
             return;
         }
         const std::string target = dropTrack();
@@ -1387,6 +1445,11 @@ void ArrangeView::refresh() {
     // Drop waveform caches for media no longer in the project.
     for (auto it = peaks_.begin(); it != peaks_.end();)
         it = session_.project().findMedia(it->first) ? std::next(it) : peaks_.erase(it);
+    selectedTracks_.erase(std::remove_if(selectedTracks_.begin(), selectedTracks_.end(),
+                                         [this](const std::string& id) {
+                                             return !session_.hasProject() || !session_.project().findTrack(id);
+                                         }),
+                          selectedTracks_.end());
     if (!session_.hasProject()) selected_ = {};
     else if (!ynot::findClip(session_.project(), selected_.trackId, selected_.clipId)) selected_ = {};
     selection_.erase(std::remove_if(selection_.begin(), selection_.end(),
@@ -1582,6 +1645,89 @@ void ArrangeView::stretchClip(const std::string& trackId, const std::string& cli
         if (err.isNotEmpty())
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Time stretch", err);
     });
+}
+
+bool ArrangeView::isTrackSelected(const std::string& id) const {
+    return std::find(selectedTracks_.begin(), selectedTracks_.end(), id) != selectedTracks_.end();
+}
+
+void ArrangeView::setSelectedTracks(std::vector<std::string> ids) {
+    selectedTracks_ = std::move(ids);
+    lanes_->repaint();
+    for (auto* c : lanes_->getChildren()) c->repaint();
+}
+
+void ArrangeView::selectTrackClick(const std::string& id, bool toggle, bool range) {
+    if (!session_.hasProject()) return;
+    auto sel = selectedTracks_;
+    if (toggle) {
+        auto it = std::find(sel.begin(), sel.end(), id);
+        if (it != sel.end()) sel.erase(it);
+        else sel.push_back(id);
+    } else if (range) {
+        const auto ordered = session_.project().orderedTracks();
+        int a = -1, b = -1;
+        for (size_t i = 0; i < ordered.size(); ++i) {
+            if (ordered[i]->id == focusedTrackId()) a = static_cast<int>(i);
+            if (ordered[i]->id == id) b = static_cast<int>(i);
+        }
+        if (a < 0) a = b;
+        sel.clear();
+        for (int i = std::min(a, b); i <= std::max(a, b) && i >= 0; ++i) sel.push_back(ordered[static_cast<size_t>(i)]->id);
+    } else if (!isTrackSelected(id)) {
+        sel = {id};  // clicking one of several selected keeps them, so they can be dragged together
+    }
+    setSelectedTracks(sel);
+    if (!range || !isTrackSelected(focusedTrackId())) focusTrack(id);
+}
+
+bool ArrangeView::moveSelectedTracks(int rows) {
+    if (!session_.hasProject()) return false;
+    auto ids = selectedTracks_;
+    if (ids.empty() && !focusedTrackId().empty()) ids = {focusedTrackId()};
+    if (ids.empty()) return false;
+    bool moved = false;
+    session_.edit([&](ynot::Project& p) { moved = ynot::nudgeTracks(p, ids, rows); });
+    refresh();
+    return moved;
+}
+
+bool ArrangeView::moveSelectedTracksTo(int toIndex) {
+    if (!session_.hasProject() || selectedTracks_.empty()) return false;
+    bool moved = false;
+    const auto ids = selectedTracks_;
+    session_.edit([&](ynot::Project& p) { moved = ynot::moveTracks(p, ids, toIndex); });
+    refresh();
+    return moved;
+}
+
+int ArrangeView::trackDropIndex() const {
+    // Among the tracks that aren't moving: how many sit above the drop point.
+    int idx = 0;
+    for (const auto& r : lanes_->rows()) {
+        if (isTrackSelected(r.track->id)) continue;
+        if (static_cast<float>(r.header.getCentreY()) < trackDropY_) ++idx;
+    }
+    return idx;
+}
+
+void ArrangeView::finishTrackDrag() {
+    if (trackDropY_ < 0) return;
+    const int idx = trackDropIndex();
+    trackDropY_ = -1;
+    if (selectedTracks_.empty()) setSelectedTracks({focusedTrackId()});
+    if (moveSelectedTracksTo(idx) && onMessage)
+        onMessage(juce::String(static_cast<int>(selectedTracks_.size())) + (selectedTracks_.size() == 1 ? " track moved" : " tracks moved"));
+    lanes_->repaint();
+}
+
+bool ArrangeView::moveSelectionAcrossTracks(int rows) {
+    if (!session_.hasProject() || selection_.empty()) return false;
+    auto refs = selectionRefs();
+    bool ok = false;
+    session_.edit([&](ynot::Project& p) { ok = ynot::moveClipsAcross(p, refs, 0, rows); });
+    setSelection(refs);
+    return ok;
 }
 
 void ArrangeView::focusTrack(const std::string& trackId) {
@@ -1903,6 +2049,48 @@ bool ArrangeView::joinSelection() {
     return true;
 }
 
+bool ArrangeView::bounceInPlace() {
+    auto* media = session_.mediaProvider();
+    if (!media || !session_.hasProject()) return false;
+    // Per track: the range to bounce.
+    std::map<std::string, std::pair<int64_t, int64_t>> ranges;
+    auto widen = [&](const std::string& tid, int64_t a, int64_t b) {
+        auto it = ranges.find(tid);
+        if (it == ranges.end()) ranges[tid] = {a, b};
+        else it->second = {std::min(it->second.first, a), std::max(it->second.second, b)};
+    };
+    if (!selection_.empty()) {
+        for (const auto& k : selection_)
+            if (auto span = ynot::findClip(session_.project(), k.trackId, k.clipId))
+                widen(k.trackId, span->startTick, span->startTick + span->lengthTick);
+    } else {
+        auto ids = selectedTracks_;
+        if (ids.empty() && !focusedTrackId().empty()) ids = {focusedTrackId()};
+        for (const auto& id : ids)
+            if (const auto* t = session_.project().findTrack(id)) {
+                for (const auto& c : t->audioClips) widen(id, c.startTick, c.startTick + c.lengthTick);
+                for (const auto& c : t->midiClips) widen(id, c.startTick, c.startTick + c.lengthTick);
+            }
+    }
+    if (ranges.empty()) {
+        if (onMessage) onMessage("Select regions or a track to bounce in place.");
+        return false;
+    }
+    const std::string dir = session_.packageDir().getFullPathName().toStdString();
+    std::string err;
+    int made = 0;
+    session_.edit([&](ynot::Project& p) {
+        for (const auto& [tid, r] : ranges)
+            if (!ynot::bounceInPlace(p, dir, *media, session_.pluginHost(), tid, r.first, r.second,
+                                     session_.sampleRate() > 0 ? session_.sampleRate() : 48000.0, 2.0, &err).empty())
+                ++made;
+    });
+    clearSelection();
+    if (onMessage) onMessage(made > 0 ? juce::String(made) + (made == 1 ? " track bounced in place" : " tracks bounced in place")
+                                      : juce::String(err));
+    return made > 0;
+}
+
 bool ArrangeView::toggleRegionMute() {
     if (selection_.empty()) return false;
     const auto refs = selectionRefs();
@@ -2110,6 +2298,22 @@ bool ArrangeView::keyPressed(const juce::KeyPress& key) {
     if (key == juce::KeyPress(juce::KeyPress::rightKey, cmd, 0)) { zoomAround(laneX0(), 1.25); return true; }
     if (key == juce::KeyPress('=', cmd, 0)) { zoomAround(laneX0(), 1.25); return true; }
     if (key == juce::KeyPress('-', cmd, 0)) { zoomAround(laneX0(), 0.8); return true; }
+    // Option+Cmd+Up/Down: move the selected tracks; Option+Up/Down: move the selected regions to
+    // the track above/below; Shift+Up/Down: add the track above/below to the track selection.
+    if (key == juce::KeyPress(juce::KeyPress::upKey, cmd | alt, 0)) return moveSelectedTracks(-1), true;
+    if (key == juce::KeyPress(juce::KeyPress::downKey, cmd | alt, 0)) return moveSelectedTracks(1), true;
+    if (key == juce::KeyPress(juce::KeyPress::upKey, alt, 0)) return moveSelectionAcrossTracks(-1);
+    if (key == juce::KeyPress(juce::KeyPress::downKey, alt, 0)) return moveSelectionAcrossTracks(1);
+    if (key.getKeyCode() == juce::KeyPress::upKey || key.getKeyCode() == juce::KeyPress::downKey)
+        if (mods.isShiftDown() && !mods.isCommandDown() && !mods.isAltDown()) {
+            const int dir = key.getKeyCode() == juce::KeyPress::upKey ? -1 : 1;
+            auto sel = selectedTracks_;
+            if (sel.empty()) sel.push_back(focusedTrackId());
+            selectAdjacentTrack(dir);
+            if (!isTrackSelected(focusedTrackId())) sel.push_back(focusedTrackId());
+            setSelectedTracks(sel);
+            return true;
+        }
     if (key == juce::KeyPress(juce::KeyPress::upKey, 0, 0)) return selectAdjacentTrack(-1), true;
     if (key == juce::KeyPress(juce::KeyPress::downKey, 0, 0)) return selectAdjacentTrack(1), true;
     if (key == juce::KeyPress(juce::KeyPress::leftKey, 0, 0)) return selectAdjacentRegion(-1), true;
