@@ -1,5 +1,7 @@
 #include "Session.h"
 
+#include "YnotFolders.h"
+
 #include <thread>
 
 #include "AudioImporter.h"
@@ -222,7 +224,7 @@ juce::String Session::exportSongFile(const juce::File& file) {
     juce::ZipFile::Builder zip;
     for (const auto& f : dir_.findChildFiles(juce::File::findFiles, true)) {
         const auto rel = f.getRelativePathFrom(dir_).replaceCharacter('\\', '/');
-        if (rel.endsWith(".tmp") || rel == "project.autosave.json") continue;
+        if (rel.endsWith(".tmp") || rel == "project.autosave.json" || rel.startsWith("Autosave/")) continue;
         zip.addFile(f, 6, rel);
     }
     file.deleteFile();
@@ -243,8 +245,7 @@ juce::String Session::importSongFile(const juce::File& file, juce::File& openedD
         if (name.contains("..") || name.startsWithChar('/') || name.startsWithChar('\\') || name.contains(":"))
             return "This song file looks damaged and wasn't opened.";
     }
-    const auto dir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
-                         .getChildFile("Ynot").getNonexistentChildFile(file.getFileNameWithoutExtension(), ".ynot");
+    const auto dir = ynotFolder().getNonexistentChildFile(file.getFileNameWithoutExtension(), ".ynot");
     dir.createDirectory();
     const auto r = zip.uncompressTo(dir, false);
     if (r.failed()) return "Couldn't unpack the song: " + r.getErrorMessage();
@@ -277,6 +278,7 @@ void Session::autosaveNow() {
     if (!loaded_ || !modified_) return;
     try {
         host_.captureState(project_);
+        autosaveFile().getParentDirectory().createDirectory();
         const auto tmp = autosaveFile().withFileExtension(".tmp");
         tmp.replaceWithText(juce::String(ynot::projectToJson(project_).dump(2)));
         tmp.moveFileTo(autosaveFile());

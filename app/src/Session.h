@@ -62,7 +62,8 @@ public:
     bool hasRecoverableAutosave() const;  // a recovery file newer than the saved song
     bool recoverAutosave();               // load it (as unsaved changes)
     void discardAutosave();
-    juce::File autosaveFile() const { return dir_.getChildFile("project.autosave.json"); }
+    // The crash-recovery copy, inside the song's package (Autosave/, like a pro DAW).
+    juce::File autosaveFile() const { return dir_.getChildFile("Autosave").getChildFile("project.autosave.json"); }
     std::function<void()> onAutosaveFound;  // called after open() when there is one
     // Recently used projects on this device (most recent first).
     static juce::StringArray recentProjects();

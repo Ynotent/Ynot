@@ -1,5 +1,7 @@
 #include "MainComponent.h"
 
+#include "YnotFolders.h"
+
 #include "NewSongPanel.h"
 #include "MoodLight.h"
 #include "VisualizerStudio.h"
@@ -1125,8 +1127,7 @@ void MainComponent::addMidiControllerItems(juce::PopupMenu& m) {
 }
 
 void MainComponent::newDemo() {
-    auto dir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
-                   .getChildFile("Ynot").getNonexistentChildFile("Demo Song", ".ynot");
+    auto dir = ynotFolder().getNonexistentChildFile("Demo Song", ".ynot");
     session_.newDemo(dir);
 }
 
@@ -1194,7 +1195,7 @@ void MainComponent::newTracksDialog() {
 
 void MainComponent::newSong(const std::function<void(ynot::Project&)>& setup) {
     // Documents/Ynot, or (if macOS doesn't allow access to Documents) Ynot's own folder.
-    const juce::File places[] = {juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Ynot"),
+    const juce::File places[] = {ynotFolder(),
                                  juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                                      .getChildFile("Ynot").getChildFile("Songs")};
     juce::String lastError;
@@ -1482,7 +1483,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
 void MainComponent::openProject() {
     chooser_ = std::make_unique<juce::FileChooser>(
         "Open a Ynot song (a .ynot folder, or a .ynotsong file someone sent you)",
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.ynotsong;*.ynot");
+        ynotFolder(), "*.ynotsong;*.ynot");
     chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories |
                               juce::FileBrowserComponent::canSelectFiles,
                           [this](const juce::FileChooser& fc) {

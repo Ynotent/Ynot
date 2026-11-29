@@ -29,6 +29,7 @@
 #include "SceneVisualizer.h"
 #include "VisualizerStudio.h"
 #include "PluginManager.h"
+#include "YnotFolders.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
 #include "VideoRenderer.h"
@@ -978,6 +979,11 @@ static int runSmokeTest(const juce::File& dir) {
                                session.isModified();
         session.save();
         session.onAutosaveFound = nullptr;
+        expect(session.autosaveFile().getParentDirectory().getFileName() == "Autosave" &&
+                   session.autosaveFile().isAChildOf(session.packageDir()),
+               "the autosave lives in the song's own Autosave folder");
+        expect(ynotFolder().getFileName() == "Ynot" && bouncesFolder().isDirectory() && bouncesFolder().isAChildOf(ynotFolder()),
+               "Ynot's folder (Music/Ynot) with Bounces inside");
         expect(written && offered && beforeRecover && recovered && !session.autosaveFile().existsAsFile(),
                "autosave keeps unsaved changes through a crash; recovering restores them; saving clears it");
         session.edit([&](ynot::Project& p) { p.tracks[0].name = "Lead vocal"; });
