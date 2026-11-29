@@ -16,7 +16,7 @@ bool isBlack(int pitch) {
 }
 }  // namespace
 
-PianoRollView::PianoRollView(Session& session, const Theme& theme) : session_(session), theme_(theme) {
+PianoRollView::PianoRollView(Session& session, const Theme& theme) : session_(session), theme_(theme), score_(session, theme) {
     title_.setFont(juce::FontOptions(theme.bodySize + 1.f, juce::Font::bold));
     addAndMakeVisible(title_);
     auto toolButton = [this](juce::TextButton& b, Tool t, const char* tip) {
@@ -56,6 +56,13 @@ PianoRollView::PianoRollView(Session& session, const Theme& theme) : session_(se
         b->setWantsKeyboardFocus(false);
         addAndMakeVisible(*b);
     }
+    scoreButton_.setClickingTogglesState(false);
+    scoreButton_.setColour(juce::TextButton::buttonOnColourId, theme_.primary);
+    scoreButton_.setTooltip("Score: this region in standard notation (N)");
+    scoreButton_.setWantsKeyboardFocus(false);
+    scoreButton_.onClick = [this] { setScoreMode(!scoreMode_); };
+    addAndMakeVisible(scoreButton_);
+    addChildComponent(score_);
     setWantsKeyboardFocus(true);
     setTool(Tool::Pointer);
 }
@@ -68,6 +75,7 @@ bool PianoRollView::hasClip() const { return clip() != nullptr; }
 void PianoRollView::open(const std::string& trackId, const std::string& clipId) {
     trackId_ = trackId;
     clipId_ = clipId;
+    score_.setClip(trackId, clipId);
     selection_.clear();
     scrollTick_ = 0;
     if (const auto* c = clip(); c && !c->notes.empty()) {  // centre the notes vertically
@@ -79,7 +87,17 @@ void PianoRollView::open(const std::string& trackId, const std::string& clipId) 
     refresh();
 }
 
+void PianoRollView::setScoreMode(bool on) {
+    scoreMode_ = on;
+    scoreButton_.setToggleState(on, juce::dontSendNotification);
+    score_.setVisible(on);
+    if (on) score_.setClip(trackId_, clipId_);
+    resized();
+    repaint();
+}
+
 void PianoRollView::refresh() {
+    if (scoreMode_) score_.refresh();
     const auto* c = clip();
     const auto* t = session_.project().findTrack(trackId_);
     title_.setText(c && t ? "Piano Roll - " + juce::String(t->name) : juce::String("Piano Roll: double-click a MIDI region"),
@@ -179,7 +197,10 @@ void PianoRollView::resized() {
     quantize_.setBounds(top.removeFromLeft(110));
     top.removeFromLeft(6);
     legato_.setBounds(top.removeFromLeft(80));
+    top.removeFromLeft(6);
+    scoreButton_.setBounds(top.removeFromLeft(70));
     r.removeFromTop(6);
+    score_.setBounds(r);
     velArea_ = r.removeFromBottom(kVelHeight).withTrimmedLeft(kKeysWidth);
     r.removeFromBottom(4);
     keysArea_ = r.removeFromLeft(kKeysWidth);

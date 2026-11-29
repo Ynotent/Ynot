@@ -95,7 +95,8 @@ public:
             if (safe && safe->isShowing() && !safe->hasKeyboardFocus(true)) safe->grabKeyboardFocus();
         });
     }
-    ArrangeView& arrange() { return arrange_; }  // for the key-command self test
+    ArrangeView& arrange() { return arrange_; }
+    PianoRollView& pianoRoll() { return pianoRoll_; }  // for the key-command self test
     void showKeyboard(bool show) {
         keysButton_.setToggleState(show, juce::dontSendNotification);
         keyboard_.setVisible(show);  // stays "on" in Controller view too, so musical typing keeps working

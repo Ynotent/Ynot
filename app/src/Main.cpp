@@ -1838,6 +1838,15 @@ public:
                 expect(av.automationVisible(), "A shows automation");
                 press('a', 0, 'a');
                 expect(!av.automationVisible(), "A again hides it");
+                {   // N: the selected MIDI region as a score; N again closes it.
+                    av.focusTrack(kid);
+                    s.seekToTick(0);
+                    press(juce::KeyPress::rightKey);
+                    press('n', 0, 'n');
+                    const bool shown = mc->pianoRoll().isVisible() && mc->pianoRoll().scoreMode();
+                    press('n', 0, 'n');
+                    expect(shown && !mc->pianoRoll().isVisible(), "N shows the selected region as a score; N again closes it");
+                }
                 {   // Markers: Option+' adds one at the playhead; Option+, / Option+. jump between them.
                     const size_t before = s.project().markers.size();
                     s.seekToTick(ynot::kTicksPerQuarter * 4);

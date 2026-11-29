@@ -876,6 +876,16 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     if (!key.getModifiers().isAnyModifierKeyDown() && (key.getTextCharacter() == 'b' || key.getTextCharacter() == 'B'))
         return toggleSteps(), true;
     if (!key.getModifiers().isAnyModifierKeyDown() && key.getTextCharacter() == 'p') return togglePianoRoll(), true;
+    if (!key.getModifiers().isAnyModifierKeyDown() && key.getTextCharacter() == 'n') {  // Score
+        if (!pianoRoll_.isVisible() || !pianoRoll_.scoreMode()) {
+            if (!pianoRoll_.isVisible()) togglePianoRoll();
+            pianoRoll_.setScoreMode(true);
+        } else {
+            pianoRoll_.setScoreMode(false);
+            togglePianoRoll();
+        }
+        return true;
+    }
     if (key.getModifiers().isShiftDown() && !key.getModifiers().isCommandDown() && key.getTextCharacter() == 'P')
         return toggleSampler(), true;
     if (!key.getModifiers().isAnyModifierKeyDown() && (key.getTextCharacter() == 'l' || key.getTextCharacter() == 'L')) {

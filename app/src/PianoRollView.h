@@ -16,6 +16,7 @@
 
 #include <set>
 
+#include "ScoreView.h"
 #include "Session.h"
 #include "Theme.h"
 
@@ -45,6 +46,9 @@ public:
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override;
     bool keyPressed(const juce::KeyPress& key) override;
     void visibilityChanged() override;
+    // Score mode (N): the same region in standard notation.
+    void setScoreMode(bool on);
+    bool scoreMode() const { return scoreMode_; }
 
 private:
     const ynot::MidiClip* clip() const;
@@ -69,6 +73,9 @@ private:
     juce::Label title_;
     juce::TextButton pointer_{"Pointer"}, pencil_{"Pencil"}, eraser_{"Eraser"}, quantize_{"Q  Quantize"}, legato_{"Legato"};
     juce::ComboBox snap_;
+    juce::TextButton scoreButton_{"Score"};
+    ScoreView score_;
+    bool scoreMode_ = false;
     juce::Rectangle<int> keysArea_, gridArea_, velArea_;
     double pixelsPerBeat_ = 60;
     double scrollTick_ = 0;

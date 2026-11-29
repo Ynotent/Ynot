@@ -425,3 +425,6 @@ Right-click an audio region (or the AI menu):
 - **Audio to MIDI (melody, bass or voice)**: one note at a time, onto a new Ynot Synth track.
 - **Audio to MIDI: chords**: polyphonic (piano, guitar, pads, up to 6 notes at once, C2-C7), onto a new Ynot Keys track under the original.
 Both run on this device; the original audio is untouched.
+
+## Score (N)
+Select a MIDI region and press **N** (or the **Score** button in the Piano Roll): the region in standard notation on a grand staff (treble from middle C up, bass below), with chords, rests, dotted values, ties across bar lines, ledger lines, and sharps or flats chosen from the region's key. The playhead follows and playing notes light up; click a note to hear it, click in a bar to move the playhead there; scroll for more lines. N again (or Score) goes back to the Piano Roll.

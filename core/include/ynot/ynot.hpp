@@ -35,6 +35,7 @@
 #include "ynot/preamp.hpp"
 #include "ynot/loop_library.hpp"
 #include "ynot/markers.hpp"
+#include "ynot/score.hpp"
 #include "ynot/project_format.hpp"
 #include "ynot/quantize.hpp"
 #include "ynot/recorder.hpp"
