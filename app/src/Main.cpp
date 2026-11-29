@@ -505,11 +505,10 @@ static int runSmokeTest(const juce::File& dir) {
         const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ynot-loop-test");
         dir.createDirectory();
         const auto f = dir.getChildFile("Test Beat 100bpm.wav");
+        f.deleteFile();
         {
             juce::WavAudioFormat wav;
             std::unique_ptr<juce::OutputStream> os(new juce::FileOutputStream(f));
-            f.deleteFile();
-            os.reset(new juce::FileOutputStream(f));
             std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(os.get(), 48000, 1, 16, {}, 0));
             os.release();
             juce::AudioBuffer<float> b(1, 48000 * 96 / 10);  // 9.6 s = 4 bars at 100 BPM
@@ -527,6 +526,8 @@ static int runSmokeTest(const juce::File& dir) {
             for (const auto& c : t.audioClips)
                 if (c.id == session.lastImportedClip()) clip = &c;
         const int64_t fourBars = session.project().barTicks() * 4;
+        std::cout << "  info loop: err='" << err << "' clip=" << (clip ? clip->lengthTick : -1) << " want " << fourBars
+                  << " tempo " << session.project().tempoAt(0) << " hint " << session.loopTempo(f) << std::endl;
         expect(err.isEmpty() && clip && std::abs(clip->lengthTick - fourBars) <= fourBars / 200,
                "Loop Browser: a loop added to the song follows the song's tempo (4 bars stay 4 bars)");
         session.undo();  // stretch
