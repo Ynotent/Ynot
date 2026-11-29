@@ -77,6 +77,9 @@ private:
     void tap();
     void finishTapSync();
     void showCaptionsTab(bool captions);
+    // AI caption timing: Whisper listens to the chosen vocal tracks, your lyrics take its timing.
+    void autoSyncCaptions(const std::vector<std::string>& trackIds, int modelIndex, const std::string& lyrics);
+    void downloadWhisperModel(int modelIndex, std::function<void()> then);
     void chooseStart();
     ynot::VideoClip browserItemClip() const;  // what the Browser's selection would add
     double frameDuration() const { return 1.0 / std::max(1, edit_.fps); }
@@ -102,7 +105,7 @@ private:
 
     juce::ComboBox look_, format_, fps_, codec_, cutSync_;
     juce::TextButton start_, autoEdit_{"Auto Edit to the Beat"}, import_{"Import Media..."}, selectTool_{"Select (A)"},
-        bladeTool_{"Blade (B)"}, share_{"Share..."};
+        bladeTool_{"Blade (B)"}, share_{"Share..."}, aiVideo_{"AI Video..."};
     juce::Slider length_;
     juce::Label lengthLabel_, status_;
     std::unique_ptr<Browser> browser_;
@@ -113,6 +116,8 @@ private:
     juce::TextButton inspectorTab_{"Inspector"}, captionsTab_{"Captions"};
     bool tapMode_ = false, tapWords_ = false;
     std::vector<double> taps_;
+    std::unique_ptr<juce::URL::DownloadTask> download_;
+    std::unique_ptr<juce::URL::DownloadTaskListener> downloadListener_;
     std::unique_ptr<juce::FileChooser> chooser_;
 };
 

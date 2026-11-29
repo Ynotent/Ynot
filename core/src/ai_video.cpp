@@ -1,0 +1,89 @@
+#include "ynot/ai_video.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+
+namespace ynot {
+
+std::pair<int, int> aiVideoSize(int aspect) {
+    switch (aspect) {
+        case 1: return {1280, 704};
+        case 2: return {960, 960};
+        default: return {704, 1280};
+    }
+}
+
+int aiVideoFrames(double seconds) {
+    const double s = std::clamp(seconds, 0.4, kAiVideoMaxSeconds);
+    const int n = static_cast<int>(std::lround((s * kAiVideoFps - 1.0) / 4.0));
+    return std::clamp(4 * n + 1, 9, 121);
+}
+
+std::string aiVideoPromptProblem(const std::string& prompt) {
+    std::string p;
+    for (unsigned char c : prompt) p += static_cast<char>(std::tolower(c));
+    if (p.find_first_not_of(" \t\r\n") == std::string::npos) return "Describe the shot you want.";
+    auto has = [&](const char* w) {
+        // Whole-word-ish match: the term with a non-letter (or the end) on each side.
+        const std::string word(w);
+        for (size_t pos = p.find(word); pos != std::string::npos; pos = p.find(word, pos + 1)) {
+            const bool before = pos == 0 || !std::isalpha(static_cast<unsigned char>(p[pos - 1]));
+            const size_t e = pos + word.size();
+            const bool after = e >= p.size() || !std::isalpha(static_cast<unsigned char>(p[e]));
+            if (before && after) return true;
+        }
+        return false;
+    };
+    static const char* explicitTerms[] = {"nude", "nudes", "naked", "nsfw", "porn", "porno", "pornographic", "sex",
+                                          "sexual", "sexy", "explicit", "xxx", "x-rated", "topless", "nipple", "nipples",
+                                          "genitals", "penis", "vagina", "erotic", "orgasm", "lingerie", "stripper",
+                                          "striptease", "fetish", "bdsm", "hentai", "onlyfans", "undressed", "undressing"};
+    for (const char* w : explicitTerms)
+        if (has(w)) return "Ynot doesn't make sexual or explicit videos. Describe a different scene.";
+    static const char* minorTerms[] = {"child", "children", "kid", "kids", "minor", "minors", "teen", "teens",
+                                       "teenager", "underage", "schoolgirl", "schoolboy", "toddler", "baby"};
+    static const char* bodyTerms[] = {"body", "bikini", "kiss", "kissing", "bed", "seductive", "provocative", "touching"};
+    bool minor = false, body = false;
+    for (const char* w : minorTerms) minor |= has(w);
+    for (const char* w : bodyTerms) body |= has(w);
+    if (minor && body) return "Ynot won't make that. Describe a different scene.";
+    return {};
+}
+
+std::string aiVideoPython(const std::string& engineDir) { return engineDir + "/venv/bin/python"; }
+std::string aiVideoModelDir(const std::string& engineDir) { return engineDir + "/Wan2.2-TI2V-5B-MLX"; }
+
+std::vector<Command> aiVideoSetupCommands(const std::string& uv, const std::string& engineDir, int bits) {
+    const std::string py = aiVideoPython(engineDir), src = engineDir + "/Wan2.2-TI2V-5B";
+    std::vector<Command> c;
+    c.push_back({"Creating a private Python environment", {uv, "venv", "--python", "3.12", engineDir + "/venv"}});
+    c.push_back({"Installing the video engine (mlx-video)",
+                 {uv, "pip", "install", "--python", py, "git+https://github.com/Blaizzy/mlx-video.git", "torch",
+                  "huggingface_hub"}});
+    c.push_back({"Downloading Wan 2.2 TI2V-5B (about 24 GB, once)",
+                 {py, "-c",
+                  "from huggingface_hub import snapshot_download; snapshot_download('Wan-AI/Wan2.2-TI2V-5B', local_dir='" +
+                      src + "')"}});
+    std::vector<std::string> convert = {py, "-m", "mlx_video.wan2.convert", "--checkpoint-dir", src, "--output-dir",
+                                        aiVideoModelDir(engineDir)};
+    if (bits == 4 || bits == 8) {
+        convert.insert(convert.end(), {"--quantize", "--bits", std::to_string(bits), "--group-size", "64"});
+    }
+    c.push_back({"Converting the model for Apple silicon", convert});
+    return c;
+}
+
+Command aiVideoGenerateCommand(const std::string& engineDir, const std::string& module, const AiVideoRequest& r,
+                               const std::string& outputPath) {
+    const auto [w, h] = aiVideoSize(r.aspect);
+    Command c{"Generating", {aiVideoPython(engineDir), "-m", module, "--model-dir", aiVideoModelDir(engineDir), "--prompt",
+                             r.prompt, "--width", std::to_string(w), "--height", std::to_string(h), "--num-frames",
+                             std::to_string(aiVideoFrames(r.seconds)), "--steps", std::to_string(std::clamp(r.steps, 4, 60)),
+                             "--seed", std::to_string(r.seed), "--output-path", outputPath}};
+    if (!r.imagePath.empty()) c.argv.insert(c.argv.end(), {"--image", r.imagePath});
+    if (!r.negativePrompt.empty()) c.argv.insert(c.argv.end(), {"--negative-prompt", r.negativePrompt});
+    return c;
+}
+
+}  // namespace ynot

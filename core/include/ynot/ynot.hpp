@@ -25,6 +25,8 @@
 #include "ynot/visualizer.hpp"
 #include "ynot/video_look.hpp"
 #include "ynot/video_edit.hpp"
+#include "ynot/lyrics_align.hpp"
+#include "ynot/ai_video.hpp"
 #include "ynot/packs.hpp"
 #include "ynot/platform.hpp"
 #include "ynot/pitch_correct.hpp"

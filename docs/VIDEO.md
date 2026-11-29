@@ -7,8 +7,14 @@ Videos up to **3 minutes** from your song, your photos, and Ynot's visualizers a
 beat and finished with a cinematic **Look** (colour grade, film grain, halation, bloom, lens
 vignette and fringing, handheld camera drift, zoom punches and flashes on the beat).
 
-It does not generate people or scenes (that needs very large AI models and paid cloud services);
-it makes polished visualizer, lyric-style and photo-montage videos from what you give it.
+## AI Video (Wan 2.2, free, on your Mac)
+**AI Video...** in the editor generates clips from a description (text-to-video) or brings a
+photo to life (image-to-video) with **Wan 2.2 TI2V-5B**, the strongest open video model that runs
+on a 24-32 GB Mac (Alibaba, Apache 2.0), through Apple's MLX (mlx-video, MIT). One-time setup
+downloads the engine and model (about 24 GB, converted to 6-11 GB). Clips are up to 5 s at about
+720p, 24 fps, and take several minutes each on an M2; then Ynot's looks and colour tools make
+them match. It's a strong open model but not as good as the best paid cloud services (Seedance,
+Veo, Sora). Sexual or explicit prompts are refused. Apple silicon Macs only.
 
 ## Your own video (import) and lip sync
 **Import Media...** takes photos and video files: MP4, MOV, M4V and the other formats your computer
@@ -28,11 +34,22 @@ Click the **Captions** tab (beside Inspector):
    **Tap Sync: Words** and tap every word for exact karaoke timing. Esc stops.
 3. Fine-tune: click a line to jump to it, then **-50 ms / +50 ms** or **Start at playhead**.
 
+**Auto-Sync from the Vocal (AI):** Whisper (OpenAI's open speech model, via whisper.cpp, MIT)
+listens to the vocal on this computer, on the Mac's GPU, and your lyrics are timed word by word
+to what it hears. Choose **Listen to**: the vocal tracks (best: a Suno vocal stem or your recorded
+vocal), or the whole mix. Your lyrics are the truth: misheard, missed and extra words are handled,
+and words it couldn't hear are placed between their neighbours. Models: Best (large-v3 turbo,
+1.6 GB), Faster (small, 0.5 GB), Quick draft (base, 0.15 GB); each downloads once.
+
 Styles: any font on your computer (Avenir Next, Futura, Helvetica Neue, Didot, Impact...), bold,
 UPPERCASE, outline and shadow, a box behind; animations: Karaoke (words light up as they're
 sung), Word pop, Line fade, Typewriter, Bounce; colour pairs; lower third, middle or top.
-Captions sit on top of the look, so the text stays sharp. Automatic word timing from the vocal
-isn't included (it needs speech recognition that doesn't work reliably on singing over music).
+Captions sit on top of the look, so the text stays sharp.
+
+## No watermarks
+Nothing Ynot makes carries a watermark or logo: exported videos and AI clips are clean, and AI
+prompts ask the model to avoid drawing watermark-like text. (Ynot doesn't remove watermarks from
+other people's or other services' content.)
 
 ## Sizes and formats
 | Format | Size |

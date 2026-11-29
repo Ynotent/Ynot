@@ -19,6 +19,8 @@
 #include "MixAssistantPanel.h"
 #include "MainComponent.h"
 #include "SunoFolder.h"
+#include "AiVideoPanel.h"
+#include "LyricsRecognizer.h"
 #include "MovieReader.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
@@ -1303,6 +1305,43 @@ public:
             };
             return;
         }
+        if (args.contains("--lyrics-test")) {  // --lyrics-test <whisper model> <audio file> <lyrics...>
+            const int i = args.indexOf("--lyrics-test");
+            const juce::File model(args[i + 1].unquoted()), audioFile(args[i + 2].unquoted());
+            juce::String lyricsText;
+            for (int k = i + 3; k < args.size(); ++k) lyricsText << args[k].unquoted() << "\n";
+            int failures = 0;
+            auto expect = [&](bool ok, const juce::String& what) {
+                std::cout << (ok ? "  ok   " : "  FAIL ") << what << std::endl;
+                failures += ok ? 0 : 1;
+            };
+            const auto decoded = decodeAudioFile(audioFile);
+            expect(decoded.ok, "the test vocal decodes");
+            juce::String err;
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto heard = recognizeWords(model, decoded.audio, lyricsText.toStdString(), err);
+            std::cout << "  heard:";
+            for (const auto& w : heard) std::cout << " " << w.text << "@" << juce::String(w.start, 2);
+            std::cout << "  (" << (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0 << " s)" << std::endl;
+            expect(!heard.empty(), "Whisper hears words" + (err.isEmpty() ? juce::String() : ": " + err));
+            auto lines = ynot::captionsFromLyrics(lyricsText.toStdString());
+            const auto st = ynot::alignLyrics(lines, heard);
+            expect(st.coverage() >= 0.7, "most lyric words are matched (" + juce::String(st.matched) + " of " + juce::String(st.lyricWords) + ")");
+            double last = -1;
+            bool ordered = true;
+            for (const auto& l : lines)
+                for (const auto& w : l.words) {
+                    ordered &= w.start >= last - 1e-6 && w.end > w.start;
+                    last = w.start;
+                }
+            expect(ordered, "words are timed in order");
+            const double dur = static_cast<double>(decoded.audio.frames()) / decoded.audio.sampleRate;
+            expect(!lines.empty() && lines.back().end() <= dur + 0.5 && lines.front().start() < 2.0, "timings fall inside the audio");
+            std::cout << (failures ? "LYRICS TEST FAILED" : "lyrics test passed") << std::endl;
+            setApplicationReturnValue(failures ? 1 : 0);
+            quit();
+            return;
+        }
         if (args.contains("--suno-test")) {  // Suno folder: zipped stems unpack safely and are listed
             const juce::File dir(args[args.indexOf("--suno-test") + 1].unquoted());
             dir.deleteRecursively();
@@ -1649,6 +1688,9 @@ public:
                     ed->setSize(1500, 940);
                     aiPanel_ = std::move(ed);
                 }
+                if (which == "aivideo-setup") aiVideoPreviewState = 1;
+                if (which == "aivideo-ready") aiVideoPreviewState = 2;
+                if (which.startsWith("aivideo")) aiPanel_ = std::make_unique<AiVideoPanel>(panelTheme, juce::File(), 0, juce::File());
                 if (which == "suno") aiPanel_ = std::make_unique<SunoFolderPanel>(*session_, panelTheme);
                 if (which == "packs") aiPanel_ = std::make_unique<SoundPacksPanel>(*session_, panelTheme);
                 if (which == "guide") aiPanel_.reset(HelpPanel::makeGuideForTesting(panelTheme));

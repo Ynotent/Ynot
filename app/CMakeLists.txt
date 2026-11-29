@@ -28,6 +28,7 @@ set(YNOT_APP_SOURCES
     src/VideoMaker.cpp
     src/VideoEditor.cpp
     src/MovieReader.cpp
+    src/AiVideoPanel.cpp
     src/MidiClock.cpp
     src/MainComponent.cpp
     src/ArrangeView.cpp
@@ -66,6 +67,35 @@ if(APPLE)
     target_sources(YnotApp PRIVATE src/AppleAacEncoder.cpp src/VideoWriterApple.mm src/MovieReaderApple.mm)  # M4A + MP4
     set_source_files_properties(src/VideoWriterApple.mm src/MovieReaderApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(YnotApp PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+endif()
+
+# Speech recognition for caption timing: whisper.cpp (MIT), built in, on desktop. Apple
+# silicon runs it on the GPU (Metal). The model file downloads on first use.
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS" AND NOT ANDROID)
+    option(YNOT_WITH_WHISPER "Build in whisper.cpp for automatic caption timing" ON)
+else()
+    set(YNOT_WITH_WHISPER OFF)
+endif()
+if(YNOT_WITH_WHISPER)
+    include(FetchContent)
+    set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
+    set(WHISPER_CURL OFF CACHE BOOL "" FORCE)
+    set(GGML_NATIVE OFF CACHE BOOL "" FORCE)          # portable builds (runs on any Mac/PC)
+    set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+    set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
+    set(GGML_BLAS OFF CACHE BOOL "" FORCE)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(whisper
+        GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git
+        GIT_TAG v1.9.6
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(whisper)
+    target_sources(YnotApp PRIVATE src/LyricsRecognizer.cpp)
+    target_link_libraries(YnotApp PRIVATE whisper)
+    target_compile_definitions(YnotApp PRIVATE YNOT_WITH_WHISPER=1)
 endif()
 
 set(YNOT_JUCE_DEFS

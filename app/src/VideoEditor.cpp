@@ -1,5 +1,7 @@
 #include "VideoEditor.h"
 
+#include "AiVideoPanel.h"
+#include "LyricsRecognizer.h"
 #include "MovieReader.h"
 #include "VideoRenderer.h"
 #include "VideoWriter.h"
@@ -900,6 +902,29 @@ public:
                                    juce::dontSendNotification);
             refresh();
         };
+        for (const auto& m : whisperModels()) model_.addItem(m.name, model_.getNumItems() + 1);
+        model_.setSelectedItemIndex(0, juce::dontSendNotification);
+        model_.setTooltip("The speech model that listens to the vocal. Downloads once and stays on this computer.");
+        listen_.setTooltip("Which tracks Whisper listens to: the lead vocal works best (a Suno vocal stem, or your "
+                           "recorded vocal track). The whole mix works too, less precisely.");
+        autoSync_.setTooltip("AI timing: Whisper listens to the vocal and your lyrics are timed word by word to it. "
+                             "Free, on this computer.");
+        autoSync_.onClick = [this] {
+            std::vector<std::string> ids;
+            const int sel = listen_.getSelectedItemIndex();
+            if (sel == 0) {  // automatic: vocal-named tracks, else everything
+                for (const auto& t : owner_.session_.project().tracks) {
+                    const auto n = juce::String(t.name).toLowerCase();
+                    if (n.contains("vocal") || n.contains("vox") || n.contains("voice") || n.contains("lead") ||
+                        n.contains("sing") || n.contains("acapella"))
+                        ids.push_back(t.id);
+                }
+            } else if (sel > 1 && sel - 2 < static_cast<int>(owner_.session_.project().tracks.size())) {
+                ids.push_back(owner_.session_.project().tracks[static_cast<size_t>(sel - 2)].id);
+            }
+            owner_.autoSyncCaptions(ids, model_.getSelectedItemIndex(), lyrics_.getText().toStdString());
+        };
+        autoSync_.setEnabled(whisperBuiltIn());
         tapLines_.onClick = [this] { owner_.startTapSync(false); };
         tapWords_.onClick = [this] { owner_.startTapSync(true); };
         tap_.onClick = [this] { owner_.tap(); };
@@ -961,7 +986,8 @@ public:
         outline_.onClick = [this] { style([this](ynot::CaptionStyle& s) { s.outline = outline_.getToggleState(); }); };
         bold_.onClick = [this] { style([this](ynot::CaptionStyle& s) { s.bold = bold_.getToggleState(); }); };
         show_.onClick = [this] { owner_.change([this](ynot::VideoEdit& e) { e.showCaptions = show_.getToggleState(); }); };
-        for (juce::Component* c : std::initializer_list<juce::Component*>{&make_, &tapLines_, &tapWords_, &tap_, &earlier_, &later_,
+        for (juce::Component* c : std::initializer_list<juce::Component*>{&make_, &listen_, &model_, &autoSync_, &tapLines_,
+                                                                          &tapWords_, &tap_, &earlier_, &later_,
                                                                           &toPlayhead_, &font_, &anim_, &colors_, &position_, &size_}) {
             c->setWantsKeyboardFocus(false);
             addAndMakeVisible(*c);
@@ -986,6 +1012,15 @@ public:
                 colors_.setSelectedItemIndex(i, juce::dontSendNotification);
         if (colors_.getSelectedItemIndex() < 0) colors_.setText("Custom colours", juce::dontSendNotification);
         if (lyrics_.isEmpty() && !owner_.edit_.captions.empty()) lyrics_.setText(juce::String(linesText()), false);
+        {
+            const int keep = listen_.getSelectedItemIndex();
+            listen_.clear(juce::dontSendNotification);
+            listen_.addItem("Listen to: vocal tracks (automatic)", 1);
+            listen_.addItem("Listen to: the whole mix", 2);
+            for (const auto& t : owner_.session_.project().tracks)
+                if (t.kind != ynot::TrackKind::Bus) listen_.addItem("Listen to: " + juce::String(t.name), listen_.getNumItems() + 1);
+            listen_.setSelectedItemIndex(std::max(0, keep), juce::dontSendNotification);
+        }
         tap_.setEnabled(owner_.tapMode_);
         tap_.setButtonText(owner_.tapMode_ ? (owner_.tapWords_ ? "TAP each word (T)" : "TAP each line (T)") : "Tap (T)");
         list_.updateContent();
@@ -994,9 +1029,17 @@ public:
 
     void resized() override {
         auto r = getLocalBounds().reduced(6);
-        lyrics_.setBounds(r.removeFromTop(120));
+        lyrics_.setBounds(r.removeFromTop(100));
         r.removeFromTop(4);
         make_.setBounds(r.removeFromTop(26));
+        r.removeFromTop(4);
+        listen_.setBounds(r.removeFromTop(24));
+        r.removeFromTop(3);
+        {
+            auto row2 = r.removeFromTop(26);
+            model_.setBounds(row2.removeFromLeft(row2.getWidth() / 2).reduced(1, 0));
+            autoSync_.setBounds(row2.reduced(1, 0));
+        }
         r.removeFromTop(4);
         auto row = r.removeFromTop(26);
         tapLines_.setBounds(row.removeFromLeft(row.getWidth() / 2).reduced(1, 0));
@@ -1064,6 +1107,8 @@ private:
 
     VideoEditor& owner_;
     juce::TextEditor lyrics_;
+    juce::ComboBox listen_, model_;
+    juce::TextButton autoSync_{"Auto-Sync from the Vocal (AI)"};
     juce::TextButton make_{"Make Captions from Lyrics"}, tapLines_{"Tap Sync: Lines"}, tapWords_{"Tap Sync: Words"},
         tap_{"Tap (T)"}, earlier_{"-50 ms"}, later_{"+50 ms"}, toPlayhead_{"Start at playhead"};
     juce::ListBox list_;
@@ -1159,9 +1204,23 @@ VideoEditor::VideoEditor(Session& session, const Theme& theme) : session_(sessio
     selectTool_.onClick = [this] { tool_ = Tool::Select; };
     bladeTool_.onClick = [this] { tool_ = Tool::Blade; };
     share_.onClick = [this] { exportVideo(); };
+    aiVideo_.setTooltip("Generate clips with AI on this Mac (Wan 2.2): free and private");
+    aiVideo_.onClick = [this] {
+        juce::File photo;
+        const int row = browser_->selectedRow();
+        if (row >= Browser::kGenerators && row - Browser::kGenerators < static_cast<int>(browser_->photos_.size())) {
+            const auto f = browser_->photos_[static_cast<size_t>(row - Browser::kGenerators)];
+            if (isVideoPhotoFile(f)) photo = f;
+        }
+        const int aspect = edit_.height > edit_.width ? 0 : edit_.width > edit_.height ? 1 : 2;
+        juce::Component::SafePointer<VideoEditor> safe(this);
+        AiVideoPanel::show(theme_, videoMediaDir(session_), aspect, photo, [safe](const juce::File&) {
+            if (safe) safe->browser_->refresh();
+        });
+    };
     share_.setTooltip("Export the video (Cmd+E). Made on this computer, free, nothing uploaded.");
     status_.setColour(juce::Label::textColourId, theme.textMuted);
-    for (juce::Component* c : std::initializer_list<juce::Component*>{&look_, &format_, &fps_, &codec_, &cutSync_, &start_, &autoEdit_, &import_,
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&aiVideo_, &look_, &format_, &fps_, &codec_, &cutSync_, &start_, &autoEdit_, &import_,
                                                                       &selectTool_, &bladeTool_, &share_, &length_,
                                                                       &lengthLabel_, &status_}) {
         c->setWantsKeyboardFocus(false);
@@ -1252,6 +1311,8 @@ void VideoEditor::resized() {
     place(fps_, 120);
     place(codec_, 260);
     share_.setBounds(bar.removeFromRight(100));
+    bar.removeFromRight(10);
+    aiVideo_.setBounds(bar.removeFromRight(110));
     bar.removeFromRight(10);
     bladeTool_.setBounds(bar.removeFromRight(90));
     bar.removeFromRight(4);
@@ -1627,6 +1688,128 @@ void VideoEditor::finishTapSync() {
                         juce::dontSendNotification);
     }
     captionPanel_->refresh();
+}
+
+namespace {
+class DownloadListener : public juce::URL::DownloadTaskListener {
+public:
+    std::function<void(double)> onProgress;
+    std::function<void(bool)> onDone;
+    void finished(juce::URL::DownloadTask*, bool success) override {
+        auto f = onDone;
+        juce::MessageManager::callAsync([f, success] { if (f) f(success); });
+    }
+    void progress(juce::URL::DownloadTask*, juce::int64 done, juce::int64 total) override {
+        if (total <= 0) return;
+        auto f = onProgress;
+        const double p = static_cast<double>(done) / static_cast<double>(total);
+        juce::MessageManager::callAsync([f, p] { if (f) f(p); });
+    }
+};
+}  // namespace
+
+void VideoEditor::downloadWhisperModel(int modelIndex, std::function<void()> then) {
+    const auto& m = whisperModels()[static_cast<size_t>(std::clamp(modelIndex, 0, static_cast<int>(whisperModels().size()) - 1))];
+    const auto file = whisperModelFile(m);
+    file.getParentDirectory().createDirectory();
+    const auto part = file.withFileExtension("download");
+    auto listener = std::make_unique<DownloadListener>();
+    juce::Component::SafePointer<VideoEditor> safe(this);
+    const juce::String name = m.name;
+    listener->onProgress = [safe, name](double p) {
+        if (safe) safe->status_.setText("Downloading " + name + "... " + juce::String(static_cast<int>(p * 100)) + "%",
+                                        juce::dontSendNotification);
+    };
+    listener->onDone = [safe, part, file, then](bool ok) {
+        if (!safe) return;
+        safe->download_.reset();
+        if (!ok || !part.existsAsFile() || part.getSize() < 1000000) {
+            part.deleteFile();
+            safe->status_.setText("The speech model didn't download. Check the internet connection and try again.",
+                                  juce::dontSendNotification);
+            return;
+        }
+        file.deleteFile();
+        part.moveFileTo(file);
+        if (then) then();
+    };
+    download_ = whisperModelUrl(m).downloadToFile(part, juce::URL::DownloadTaskOptions().withListener(listener.get()));
+    downloadListener_ = std::move(listener);
+    if (!download_) status_.setText("Couldn't start the download.", juce::dontSendNotification);
+}
+
+void VideoEditor::autoSyncCaptions(const std::vector<std::string>& trackIds, int modelIndex, const std::string& lyrics) {
+    if (!whisperBuiltIn() || !section_) return;
+    if (lyrics.find_first_not_of(" \t\r\n") == std::string::npos) {
+        status_.setText("Paste your lyrics first: Whisper times them, it doesn't write them.", juce::dontSendNotification);
+        return;
+    }
+    const auto& m = whisperModels()[static_cast<size_t>(std::clamp(modelIndex, 0, static_cast<int>(whisperModels().size()) - 1))];
+    juce::Component::SafePointer<VideoEditor> safe(this);
+    if (!whisperModelFile(m).existsAsFile()) {
+        const auto ids = trackIds;
+        juce::AlertWindow::showOkCancelBox(
+            juce::MessageBoxIconType::QuestionIcon, "Download the speech model?",
+            juce::String(m.name) + " is about " + juce::String(m.sizeMB) + " MB. It downloads once and stays on this "
+            "computer; your music never leaves it.",
+            "Download", "Cancel", nullptr,
+            juce::ModalCallbackFunction::create([safe, ids, modelIndex, lyrics](int r) {
+                if (r == 1 && safe)
+                    safe->downloadWhisperModel(modelIndex, [safe, ids, modelIndex, lyrics] {
+                        if (safe) safe->autoSyncCaptions(ids, modelIndex, lyrics);
+                    });
+            }));
+        return;
+    }
+    // The captions to time: from the lyrics box.
+    auto lines = ynot::captionsFromLyrics(lyrics);
+    if (lines.empty()) return;
+    // Render just the chosen tracks for the video's part of the song (plugins load here, on the
+    // message thread; the render and recognition run in the background).
+    ynot::Project solo = session_.project();
+    if (!trackIds.empty())
+        for (auto& t : solo.tracks)
+            t.mute = std::find(trackIds.begin(), trackIds.end(), t.id) == trackIds.end() && t.kind != ynot::TrackKind::Bus;
+    ExportSettings es;
+    es.sampleRate = 48000;
+    auto* media = session_.mediaProvider();
+    if (!media) return;
+    auto job = std::make_shared<ExportJob>(prepareExport(solo, *media, session_.pluginHost(), es));
+    job->startFrame = static_cast<int64_t>(edit_.songStart * job->rate);
+    job->endFrame = job->startFrame + static_cast<int64_t>(edit_.duration * job->rate);
+    job->autoTail = false;
+    if (job->engine) job->engine->seek(job->startFrame);
+    const auto model = whisperModelFile(m);
+    status_.setText("Listening to the vocal with Whisper...", juce::dontSendNotification);
+    std::weak_ptr<bool> alive = alive_;
+    juce::Thread::launch([job, model, lyrics, lines, safe, alive]() mutable {
+        bool cancelled = false;
+        const auto audio = renderExportAudio(*job, {}, cancelled);
+        juce::String err;
+        const auto heard = recognizeWords(model, audio, lyrics, err, [safe, alive](double p) {
+            juce::MessageManager::callAsync([safe, alive, p] {
+                if (!alive.expired() && safe)
+                    safe->status_.setText("Listening to the vocal with Whisper... " + juce::String(static_cast<int>(p * 100)) + "%",
+                                          juce::dontSendNotification);
+            });
+            return !alive.expired();
+        });
+        const auto stats = ynot::alignLyrics(lines, heard, 0.0);
+        juce::MessageManager::callAsync([safe, alive, lines, stats, err, heard] {
+            if (alive.expired() || !safe) return;
+            if (heard.empty()) {
+                safe->status_.setText(err, juce::dontSendNotification);
+                return;
+            }
+            safe->change([&](ynot::VideoEdit& e) { e.captions = lines; });
+            const int pct = static_cast<int>(stats.coverage() * 100);
+            safe->status_.setText("Timed by AI: " + juce::String(stats.matched) + " of " + juce::String(stats.lyricWords) +
+                                      " words heard (" + juce::String(pct) + "%); the rest placed between them." +
+                                      (pct < 60 ? "  Low match: pick the vocal track under Listen to, or use Tap Sync."
+                                                : "  Nudge any line by 50 ms if needed."),
+                                  juce::dontSendNotification);
+        });
+    });
 }
 
 void VideoEditor::syncSelectedToSong() {

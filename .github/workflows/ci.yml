@@ -157,6 +157,11 @@ jobs:
           build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --smoke-test "$RUNNER_TEMP/smoke.ynot"
           build/ynot demo "$RUNNER_TEMP/keys.ynot"
           build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --open "$RUNNER_TEMP/keys.ynot" --keys-test
+          # AI caption timing: macOS speaks test lyrics, Whisper (Metal) hears them, Ynot times the words.
+          curl -sSL -o "$RUNNER_TEMP/ggml-base.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+          say -o "$RUNNER_TEMP/vocal.aiff" "City lights are calling me. Out on the midnight drive. We don't stop till the morning."
+          build/app/YnotApp_artefacts/Release/Ynot.app/Contents/MacOS/Ynot --lyrics-test "$RUNNER_TEMP/ggml-base.bin" "$RUNNER_TEMP/vocal.aiff" \
+            "City lights are calling me" "Out on the midnight drive" "We don't stop till the morning"
           # Music video: H.264, HEVC and ProRes through AVFoundation, read back with AVFoundation.
           build/ynot demo "$RUNNER_TEMP/video.ynot"
           for c in h264 hevc prores; do
