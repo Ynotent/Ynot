@@ -51,6 +51,10 @@ set(YNOT_APP_SOURCES
     src/ExportPanel.cpp
     src/AudioIOPanel.cpp)
 
+# Free Apple IDs need a bundle id nobody else uses to put the app on an iPhone/iPad
+# (tools/install-ios.sh passes one made from your team id).
+set(YNOT_BUNDLE_ID "${YNOT_BUNDLE_ID}" CACHE STRING "App bundle identifier")
+
 juce_add_gui_app(YnotApp
     PRODUCT_NAME "Ynot"
     COMPANY_NAME "Ynot"

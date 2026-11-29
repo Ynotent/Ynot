@@ -21,7 +21,9 @@ cd ~/Ynot && git pull && ./tools/install-macos.sh
    - **Ynot-macOS-AppleSilicon-dmg** (disk image: open it and drag Ynot to Applications) or
      **Ynot-macOS-AppleSilicon** (zip) for M1/M2/M3/M4 Macs;
    - **Ynot-Windows-Installer** (Ynot-Setup.exe: Start menu and desktop shortcuts, uninstaller) or
-     **Ynot-Windows-x64** (the bare Ynot.exe) for 64-bit Windows 10/11.
+     **Ynot-Windows-x64** (the bare Ynot.exe) for 64-bit Windows 10/11;
+   - **Ynot-iOS-iPhone-iPad** (.ipa) for iPhone/iPad: see "iPhone and iPad" below;
+   - **Ynot-Android** (.apk) for Android.
 
    You need to be signed in to GitHub to download artifacts.
 
@@ -62,6 +64,28 @@ These builds are for testing by the team. Before anyone outside the team downloa
 - **32-bit and PowerPC plug-ins** (Mac OS X 10.0 to 10.14 era builds that were never made
   64-bit) can't run on any current Mac: Apple removed support for them in macOS 10.15. No host
   can load them; ask the maker for a 64-bit or Apple silicon version.
+
+## iPhone and iPad
+Apple only lets an app onto an iPhone/iPad when it's signed, so there are two ways.
+
+**Easiest: from your Mac with a cable (your own free Apple ID).**
+1. Install **Xcode** from the App Store, open it once, then Xcode > Settings > Accounts > **+** and
+   sign in with your Apple ID.
+2. Plug in the iPhone/iPad, unlock it and tap **Trust**. On the device turn on
+   Settings > Privacy & Security > **Developer Mode** (it restarts).
+3. In Terminal: `cd ~/Ynot && git pull && ./tools/install-ios.sh`
+4. First launch on the device: Settings > General > VPN & Device Management > your Apple ID > **Trust**.
+
+With a free Apple ID the app runs for 7 days; run the script again to renew it (a paid
+developer account makes it last a year).
+
+**Or download it:** **Ynot-iOS-iPhone-iPad** from a CI run is an unsigned `Ynot-iOS-unsigned.ipa`.
+Install it with a sideloading app that signs it with your Apple ID (such as Sideloadly or AltStore
+on your Mac). **Ynot-iOS-Simulator** runs in Xcode's Simulator on a Mac.
+
+iPadOS 16 / iOS 16 or newer. Audio Unit (AUv3) plugins installed from the App Store show up in
+the plugin list. App Store / TestFlight distribution comes later (it needs a paid developer
+account and Apple's review).
 
 ## Android (test build)
 Download **Ynot-Android** from a CI run (a zip containing `Ynot-Android.apk`), on the phone or

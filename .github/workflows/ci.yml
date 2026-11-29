@@ -248,3 +248,25 @@ jobs:
           cmake -S . -B build-ios -G Xcode -DYNOT_BUILD_APP=ON -DYNOT_BUILD_TESTS=OFF \
                 -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0
           cmake --build build-ios --target YnotApp --config Debug -- -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO
+          # iPhone / iPad build (unsigned .ipa): sideload it with your own Apple ID (docs/DOWNLOADS.md).
+          cmake --build build-ios --target YnotApp --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          APP=$(find build-ios -path "*Release-iphoneos*/Ynot.app" -type d -prune | head -1)
+          [ -n "$APP" ] || APP=$(find build-ios -path "*Release*/Ynot.app" -type d -prune | grep -v simulator | head -1)
+          echo "device app: $APP"
+          test -f "$APP/Info.plist"
+          mkdir -p ipa/Payload && cp -R "$APP" ipa/Payload/
+          (cd ipa && zip -qry ../Ynot-iOS-unsigned.ipa Payload)
+          # Simulator app (runs in Xcode's Simulator on a Mac).
+          SIM=$(find build-ios -path "*Debug-iphonesimulator*/Ynot.app" -type d -prune | head -1)
+          [ -z "$SIM" ] || ditto -c -k --keepParent "$SIM" Ynot-iOS-Simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ynot-iOS-iPhone-iPad
+          path: Ynot-iOS-unsigned.ipa
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ynot-iOS-Simulator
+          path: Ynot-iOS-Simulator.zip
+          if-no-files-found: ignore
+          retention-days: 30
