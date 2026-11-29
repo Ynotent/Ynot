@@ -112,8 +112,11 @@ public:
     // a fixed value in ticks (a bar, a beat, 1/8, 1/16, triplets...). Hold Shift while dragging
     // to place anything off the grid.
     void setSnap(int64_t ticks);
-    int64_t snap() const { return snap_; }
+    int64_t snap() const;  // Bar and Beat follow the time signature
     static juce::String snapName(int64_t ticks, const ynot::Project& p);
+    static juce::String noteValueName(int64_t ticks);
+    // Smart, Bar, Beat, every straight / dotted / triplet note value (no repeats), Off.
+    static std::vector<int64_t> snapChoices(const ynot::Project& p);
     // Waveform colour: 0 track colour, 1 white, 2 black, 3 contrast (complementary colour).
     void setWaveformColour(int mode) { waveColour_ = mode; repaint(); }
     int waveformColour() const { return waveColour_; }
@@ -184,6 +187,7 @@ private:
     bool musicalTyping_ = false;
     Tool tool_ = Tool::Pointer;
     int64_t snap_ = 0;
+    int snapUnit_ = 0;  // 1 = Bar, 2 = Beat (kept when the time signature changes)
     int waveColour_ = 0;
     bool showAutomation_ = false;
     std::map<std::string, std::string> autoTarget_;

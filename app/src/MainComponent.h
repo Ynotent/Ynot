@@ -100,7 +100,8 @@ private:
     void openProject();
     void newDemo();
     void newSong(const std::function<void(ynot::Project&)>& setup = {});  // right away (Basic, unless `setup`)
-    void newSongDialog();    // Cmd+N: the template chooser
+    void newSongDialog();
+    void setTempoAtPlayhead(double bpm, bool undoStep);  // the song's tempo or the tempo change in effect    // Cmd+N: the template chooser
     void newTracksDialog();  // Option+Cmd+N: several tracks at once
     bool ensureSong();  // makes a new song when none is open; false if that failed
     void saveAs();

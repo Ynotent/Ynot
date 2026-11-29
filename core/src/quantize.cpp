@@ -118,8 +118,9 @@ const QuantizePreset* findQuantizePreset(const std::string& id) {
 }
 
 const std::vector<std::pair<int, int>>& commonTimeSignatures() {
-    static const std::vector<std::pair<int, int>> v = {{4, 4}, {3, 4}, {2, 4}, {5, 4}, {7, 4},
-                                                       {6, 8}, {7, 8}, {9, 8}, {12, 8}};
+    static const std::vector<std::pair<int, int>> v = {{4, 4}, {3, 4}, {2, 4}, {5, 4}, {6, 4}, {7, 4},
+                                                       {2, 2}, {3, 2}, {3, 8}, {5, 8}, {6, 8}, {7, 8},
+                                                       {9, 8}, {11, 8}, {12, 8}, {7, 16}, {15, 16}};
     return v;
 }
 

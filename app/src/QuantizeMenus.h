@@ -61,9 +61,39 @@ inline juce::PopupMenu strengthMenu(double current, std::function<void(double)> 
 
 inline juce::PopupMenu timeSignatureMenu(int num, int den, std::function<void(int, int)> onPick) {
     juce::PopupMenu m;
-    for (auto [n, d] : ynot::commonTimeSignatures())
-        m.addItem(juce::String(n) + "/" + juce::String(d), true, n == num && d == den,
-                  [onPick, n = n, d = d] { onPick(n, d); });
+    juce::PopupMenu simple, compound, odd;
+    bool listed = false;
+    for (auto [n, d] : ynot::commonTimeSignatures()) {
+        const bool isCompound = d >= 8 && n % 3 == 0 && n > 3;
+        const bool isOdd = n == 5 || n == 7 || n == 11 || n == 15;
+        auto& menu = isOdd ? odd : isCompound ? compound : simple;
+        listed = listed || (n == num && d == den);
+        menu.addItem(juce::String(n) + "/" + juce::String(d), true, n == num && d == den,
+                     [onPick, n = n, d = d] { onPick(n, d); });
+    }
+    m.addSectionHeader("Simple");
+    for (juce::PopupMenu::MenuItemIterator it(simple); it.next();) m.addItem(it.getItem());
+    m.addSectionHeader("Compound (beats in threes)");
+    for (juce::PopupMenu::MenuItemIterator it(compound); it.next();) m.addItem(it.getItem());
+    m.addSectionHeader("Odd");
+    for (juce::PopupMenu::MenuItemIterator it(odd); it.next();) m.addItem(it.getItem());
+    m.addSeparator();
+    m.addItem(listed ? juce::String("Other...") : "Other... (now " + juce::String(num) + "/" + juce::String(den) + ")", true, !listed,
+              [onPick, num, den] {
+                  auto* w = new juce::AlertWindow("Time Signature", "Beats per bar, and the note that gets the beat.",
+                                                  juce::MessageBoxIconType::NoIcon);
+                  w->addTextEditor("n", juce::String(num), "Beats per bar (1 to 32)");
+                  w->addComboBox("d", {"2 (half note)", "4 (quarter note)", "8 (eighth note)", "16 (sixteenth note)"}, "Beat");
+                  w->getComboBoxComponent("d")->setSelectedItemIndex(den == 2 ? 0 : den == 8 ? 2 : den == 16 ? 3 : 1);
+                  w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+                  w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                  w->enterModalState(true, juce::ModalCallbackFunction::create([w, onPick](int r) {
+                      if (r != 1) return;
+                      const int n = juce::jlimit(1, 32, w->getTextEditorContents("n").getIntValue());
+                      static const int dens[] = {2, 4, 8, 16};
+                      onPick(n, dens[juce::jlimit(0, 3, w->getComboBoxComponent("d")->getSelectedItemIndex())]);
+                  }), true);
+              });
     return m;
 }
 

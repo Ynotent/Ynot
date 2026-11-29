@@ -167,6 +167,14 @@ From a mixer send slot or a track's Sends menu: Reverb Aux, Delay Aux, **Paralle
 Aux** (hard, fast compression blended under the dry track: punch and density, transients kept),
 **Parallel Saturation Aux**, or an Empty Aux.
 
+## Tempo and Snap
+- Tempo: drag the tempo button, or the BPM in the clock display, up or down (whole BPM; hold
+  Shift for tenths). Double-click either to type a tempo. A single click opens tempo changes.
+- Snap menu: Smart (follows the zoom and the time signature's beat), Bar, Beat, 1/8, 1/16,
+  1/32, every straight / dotted / triplet value, and Off. Bar and Beat follow the time
+  signature. The Time Signature submenu has simple, compound (6/8, 9/8, 12/8) and odd meters,
+  plus Other... for any signature.
+
 ## Quick Help, tempo, snap
 - **?** (toolbar, or the ? key): Quick Help. Point at anything and a panel explains it.
 - **Tempo**: drag the tempo display up or down to change it (Shift: 0.1 BPM steps); click it for

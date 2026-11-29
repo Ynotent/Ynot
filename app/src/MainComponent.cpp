@@ -152,13 +152,39 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         if (!session_.hasProject()) return;
         const auto& p = session_.project();
         juce::PopupMenu m;
-        m.addSectionHeader("Snap to");
+        m.addSectionHeader("Snap to  (" + juce::String(p.timeSigNumerator) + "/" + juce::String(p.timeSigDenominator) + ")");
         const int64_t q = ynot::kTicksPerQuarter;
-        for (int64_t t : {int64_t(0), p.barTicks(), p.beatTicks(), q / 2, q / 4, q / 8, q * 2 / 3, q / 3, q / 6, int64_t(-1)})
-            m.addItem(ArrangeView::snapName(t, p), true, arrange_.snap() == t, [this, t] {
+        auto item = [&](juce::PopupMenu& menu, int64_t t, const juce::String& label) {
+            menu.addItem(label, true, arrange_.snap() == t, [this, t] {
                 arrange_.setSnap(t);
                 snapButton_.setButtonText("Snap: " + ArrangeView::snapName(t, session_.project()));
             });
+        };
+        const auto choices = ArrangeView::snapChoices(p);
+        item(m, 0, "Smart (follows the zoom)");
+        item(m, p.barTicks(), "Bar  (" + juce::String(p.timeSigNumerator) + "/" + juce::String(p.timeSigDenominator) + ")");
+        item(m, p.beatTicks(), "Beat  (" + ArrangeView::noteValueName(p.beatTicks()) + ")");
+        juce::PopupMenu straight, dotted, triplet;
+        for (const auto t : choices) {
+            if (t <= 0 || t == p.barTicks() || t == p.beatTicks()) continue;
+            const auto name = ArrangeView::noteValueName(t);
+            if (name.endsWith("T")) item(triplet, t, name + "  (triplet)");
+            else if (name.endsWith(".")) item(dotted, t, name + "  (dotted)");
+            else item(straight, t, name);
+        }
+        // The common ones right in the menu, all of them in the submenus.
+        for (int n : {4, 8, 16, 32}) {
+            const int64_t t = q * 4 / n;
+            if (t != p.barTicks() && t != p.beatTicks()) item(m, t, "1/" + juce::String(n));
+        }
+        m.addSubMenu("Notes", straight);
+        m.addSubMenu("Dotted notes", dotted);
+        m.addSubMenu("Triplets", triplet);
+        item(m, -1, "Off (free placement)");
+        m.addSeparator();
+        juce::PopupMenu ts;
+        addTimeSignatureItems(ts);
+        m.addSubMenu("Time Signature: " + juce::String(p.timeSigNumerator) + "/" + juce::String(p.timeSigDenominator), ts);
         m.addSeparator();
         juce::PopupMenu wave;
         const char* names[] = {"Track colour", "White", "Black", "Contrasting colour"};
@@ -185,27 +211,32 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     quickHelp_.setBorderSize(juce::BorderSize<int>(8));
     addChildComponent(quickHelp_);
     tempoButton_.setTooltip("Tempo at the playhead. Drag up or down to change it (Shift: fine, 0.1 BPM); "
-                            "click for exact values and tempo changes.");
+                            "double-click to type it; click for tempo changes.");
     // Drag the tempo: changes the tempo in effect at the playhead (the song's tempo, or the
-    // tempo change it's under). One undo step per drag.
-    tempoButton_.onDragStart = [this] {
+    // tempo change it's under). One undo step per drag. The clock display's tempo does the same.
+    auto dragStart = [this] {
         if (!session_.hasProject()) return;
         tempoDragStart_ = session_.project().tempoAt(session_.positionTick());
         session_.recordUndoStep();
     };
-    tempoButton_.onDrag = [this](double steps, bool fine) {
+    auto drag = [this](double steps, bool fine) {
         if (!session_.hasProject()) return;
-        const double bpm = std::clamp(std::round((tempoDragStart_ + steps * (fine ? 0.1 : 1.0)) * 10.0) / 10.0, 20.0, 300.0);
-        const int64_t pos = session_.positionTick();
-        session_.edit([&](ynot::Project& p) {
-            int64_t changeAt = -1;
-            for (const auto& c : p.tempoChanges)
-                if (c.tick <= pos && c.tick > changeAt) changeAt = c.tick;
-            if (changeAt > 0) ynot::setTempoChange(p, changeAt, bpm);
-            else ynot::setTempo(p, bpm);
-        }, false);
-        tempoButton_.setButtonText(bpmText(bpm) + " BPM");
+        setTempoAtPlayhead(std::round((tempoDragStart_ + steps * (fine ? 0.1 : 1.0)) * 10.0) / 10.0, false);
     };
+    auto typeTempo = [this](juce::Component& over) {
+        if (!session_.hasProject()) return;
+        juce::Component::SafePointer<MainComponent> safe(this);
+        InlineValueEditor::show(over, bpmText(session_.project().tempoAt(session_.positionTick())), [safe](const juce::String& t) {
+            const double bpm = t.getDoubleValue();
+            if (safe && bpm >= 20 && bpm <= 300) safe->setTempoAtPlayhead(bpm, true);
+        });
+    };
+    tempoButton_.onDragStart = dragStart;
+    tempoButton_.onDrag = drag;
+    tempoButton_.onDoubleClick = [this, typeTempo] { typeTempo(tempoButton_); };
+    counter_.onTempoDragStart = dragStart;
+    counter_.onTempoDrag = drag;
+    counter_.onTempoDoubleClick = [this, typeTempo] { typeTempo(tempoButton_); };
     tempoButton_.onClick = [this] {
         juce::PopupMenu m;
         addTempoItems(m);
@@ -961,6 +992,21 @@ void MainComponent::newDemo() {
     session_.newDemo(dir);
 }
 
+void MainComponent::setTempoAtPlayhead(double bpm, bool undoStep) {
+    if (!session_.hasProject()) return;
+    bpm = std::clamp(bpm, 20.0, 300.0);
+    const int64_t pos = session_.positionTick();
+    session_.edit([&](ynot::Project& p) {
+        int64_t changeAt = -1;
+        for (const auto& c : p.tempoChanges)
+            if (c.tick <= pos && c.tick > changeAt) changeAt = c.tick;
+        if (changeAt > 0) ynot::setTempoChange(p, changeAt, bpm);
+        else ynot::setTempo(p, bpm);
+    }, undoStep);
+    tempoButton_.setButtonText(bpmText(bpm) + " BPM");
+    counter_.repaint();
+}
+
 void MainComponent::newSongDialog() {
     juce::Component::SafePointer<MainComponent> safe(this);
     NewSongPanel::show(theme_, true, [safe](const NewSongChoice& c) {
@@ -1589,6 +1635,7 @@ void MainComponent::addTimeSignatureItems(juce::PopupMenu& m) {
     m = timeSignatureMenu(session_.project().timeSigNumerator, session_.project().timeSigDenominator,
                           [this](int n, int d) {
                               session_.setTimeSignature(n, d);
+                              snapButton_.setButtonText("Snap: " + ArrangeView::snapName(arrange_.snap(), session_.project()));
                               refresh();
                           });
 }

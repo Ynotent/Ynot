@@ -1408,7 +1408,15 @@ int64_t ArrangeView::xToTick(double x) const {
 
 void ArrangeView::setSnap(int64_t ticks) {
     snap_ = ticks;
+    snapUnit_ = 0;
+    if (session_.hasProject() && ticks > 0)
+        snapUnit_ = ticks == session_.project().barTicks() ? 1 : ticks == session_.project().beatTicks() ? 2 : 0;
     repaint();
+}
+
+int64_t ArrangeView::snap() const {
+    if (snapUnit_ && session_.hasProject()) return snapUnit_ == 1 ? session_.project().barTicks() : session_.project().beatTicks();
+    return snap_;
 }
 
 juce::String ArrangeView::snapName(int64_t t, const ynot::Project& p) {
@@ -1416,23 +1424,52 @@ juce::String ArrangeView::snapName(int64_t t, const ynot::Project& p) {
     if (t < 0) return "Off";
     if (t == p.barTicks()) return "Bar";
     if (t == p.beatTicks()) return "Beat";
+    return noteValueName(t);
+}
+
+// "1/8", "1/8T" (triplet), "1/8." (dotted), else ticks.
+juce::String ArrangeView::noteValueName(int64_t t) {
     const int64_t q = ynot::kTicksPerQuarter;
-    if (t * 3 == q * 2) return "1/4T";
-    if (t * 3 == q) return "1/8T";
-    if (t * 6 == q) return "1/16T";
-    if (t > 0 && (q * 4) % t == 0) return "1/" + juce::String(q * 4 / t);
+    for (int n : {1, 2, 4, 8, 16, 32, 64}) {
+        const int64_t base = q * 4 / n;
+        const juce::String name = "1/" + juce::String(n);
+        if (t == base) return name;
+        if (t * 3 == base * 2) return name + "T";
+        if (t * 2 == base * 3) return name + ".";
+    }
     return juce::String(t) + " ticks";
+}
+
+std::vector<int64_t> ArrangeView::snapChoices(const ynot::Project& p) {
+    const int64_t q = ynot::kTicksPerQuarter;
+    std::vector<int64_t> v = {0, p.barTicks(), p.beatTicks()};
+    auto add = [&](int64_t t) {
+        if (t > 0 && std::find(v.begin(), v.end(), t) == v.end()) v.push_back(t);
+    };
+    for (int n : {1, 2, 4, 8, 16, 32, 64}) add(q * 4 / n);              // straight
+    for (int n : {2, 4, 8, 16}) add(q * 4 / n * 3 / 2);                  // dotted
+    for (int n : {2, 4, 8, 16, 32}) add(q * 4 / n * 2 / 3);              // triplets
+    v.push_back(-1);
+    return v;
 }
 
 int64_t ArrangeView::gridTicks() const {
     if (snap_ < 0) return 0;  // Snap off
-    if (snap_ > 0) return snap_;
-    // Smart: the finest musical grid whose lines stay at least ~12 px apart.
-    for (int64_t div : {16, 8, 4, 2, 1}) {
-        const double px = pixelsPerBeat_ / static_cast<double>(div);
-        if (px >= 12) return ynot::kTicksPerQuarter / div;
+    if (snap_ > 0) return snap();
+    // Smart: the finest grid that follows the time signature's own beat (in 6/8: eighths, then
+    // the dotted-quarter pulse) whose lines stay at least ~12 px apart.
+    const auto& p = session_.project();
+    const int64_t beat = p.beatTicks(), bar = p.barTicks();
+    const bool compound = p.timeSigDenominator >= 8 && p.timeSigNumerator % 3 == 0 && p.timeSigNumerator > 3;
+    std::vector<int64_t> steps = {beat / 16, beat / 8, beat / 4, beat / 2, beat};
+    if (compound) steps.push_back(beat * 3);
+    steps.push_back(bar);
+    for (const int64_t t : steps) {
+        if (t <= 0) continue;
+        const double px = pixelsPerBeat_ * static_cast<double>(t) / static_cast<double>(ynot::kTicksPerQuarter);
+        if (px >= 12) return t;
     }
-    return session_.project().barTicks();  // bars
+    return bar;
 }
 
 void ArrangeView::zoomAround(double x, double factor) {

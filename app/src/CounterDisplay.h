@@ -4,6 +4,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cmath>
+
 #include "QuantizeMenus.h"
 #include "Session.h"
 #include "Theme.h"
@@ -15,9 +17,44 @@ public:
     CounterDisplay(Session& session, const Theme& theme) : session_(session), theme_(theme) { startTimerHz(30); }
     ~CounterDisplay() override { stopTimer(); }
 
+    // The tempo (top right) works like the tempo button: drag up/down to change it (Shift:
+    // fine), double-click to type it. Clicking anywhere else swaps bars/beats and time.
+    std::function<void()> onTempoDragStart, onTempoDoubleClick;
+    std::function<void(double steps, bool fine)> onTempoDrag;
+    juce::Rectangle<int> tempoArea() const {
+        auto inner = getLocalBounds().reduced(10, 4);
+        auto right = inner.removeFromRight(70);
+        return right.removeFromTop(right.getHeight() / 2).expanded(4, 4);
+    }
+    void mouseMove(const juce::MouseEvent& e) override {
+        setMouseCursor(tempoArea().contains(e.getPosition()) ? juce::MouseCursor::UpDownResizeCursor
+                                                             : juce::MouseCursor::NormalCursor);
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        onTempo_ = tempoArea().contains(e.getPosition());
+        dragging_ = false;
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (!onTempo_) return;
+        const int dy = e.getDistanceFromDragStartY();
+        if (!dragging_ && std::abs(dy) < 4) return;
+        if (!dragging_) {
+            dragging_ = true;
+            if (onTempoDragStart) onTempoDragStart();
+        }
+        if (onTempoDrag) onTempoDrag(e.mods.isShiftDown() ? -dy / 4.0 : std::trunc(-dy / 4.0), e.mods.isShiftDown());
+        repaint();
+    }
     void mouseUp(const juce::MouseEvent&) override {
+        if (dragging_ || onTempo_) {
+            dragging_ = false;
+            return;
+        }
         barsFirst_ = !barsFirst_;
         repaint();
+    }
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        if (tempoArea().contains(e.getPosition()) && onTempoDoubleClick) onTempoDoubleClick();
     }
 
     void paint(juce::Graphics& g) override {
@@ -55,15 +92,21 @@ public:
 private:
     void timerCallback() override {
         const int64_t t = session_.positionTick();
-        if (t != lastTick_ || session_.isRecording() != lastRec_) {
+        const double bpm = session_.hasProject() ? session_.project().tempoAt(std::max<int64_t>(0, t)) : 0;
+        const int sig = session_.hasProject() ? session_.project().timeSigNumerator * 100 + session_.project().timeSigDenominator : 0;
+        if (t != lastTick_ || session_.isRecording() != lastRec_ || bpm != lastBpm_ || sig != lastSig_) {
             lastTick_ = t;
+            lastBpm_ = bpm;
+            lastSig_ = sig;
             lastRec_ = session_.isRecording();
             repaint();
         }
     }
     Session& session_;
     const Theme& theme_;
-    bool barsFirst_ = true, lastRec_ = false;
+    bool barsFirst_ = true, lastRec_ = false, onTempo_ = false, dragging_ = false;
+    double lastBpm_ = 0;
+    int lastSig_ = 0;
     int64_t lastTick_ = -1;
 };
 

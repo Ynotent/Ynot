@@ -1547,6 +1547,23 @@ public:
                         av.setSelectedTracks({});
                     }
                 }
+                {  // snap follows the time signature
+                    av.setSnap(s.project().beatTicks());
+                    s.setTimeSignature(6, 8);
+                    auto choices = ynot::kTicksPerQuarter > 0 ? ArrangeView::snapChoices(s.project()) : std::vector<int64_t>{};
+                    auto sorted = choices;
+                    std::sort(sorted.begin(), sorted.end());
+                    const bool unique = std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end();
+                    const bool hasQuarter = std::find(choices.begin(), choices.end(), ynot::kTicksPerQuarter) != choices.end();
+                    const bool hasDotted = std::find(choices.begin(), choices.end(), ynot::kTicksPerQuarter * 3 / 2) != choices.end();
+                    expect(unique && hasQuarter && hasDotted, "6/8: the Snap menu lists every note value once (1/4 and 1/4. too)");
+                    expect(av.snap() == ynot::kTicksPerQuarter / 2, "Snap: Beat follows the time signature (an eighth in 6/8)");
+                    expect(ArrangeView::noteValueName(ynot::kTicksPerQuarter / 3) == "1/8T" &&
+                               ArrangeView::noteValueName(ynot::kTicksPerQuarter * 3 / 4) == "1/8.",
+                           "triplet and dotted names");
+                    s.setTimeSignature(4, 4);
+                    av.setSnap(0);
+                }
                 {  // plugin windows: adding a built-in effect opens its window; knobs change the song
                     std::string pid;
                     s.edit([&](ynot::Project& p) {
