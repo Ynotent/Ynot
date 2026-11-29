@@ -31,7 +31,8 @@ Session::Session(JucePluginHost& host) : host_(host) {
         mainOutputPair_ = std::max(0, static_cast<int>(json.getProperty("mainOutputPair", 0)));
         lowLatency_ = static_cast<bool>(json.getProperty("lowLatency", false));
         bufferBeforeLowLatency_ = static_cast<int>(json.getProperty("bufferBeforeLowLatency", 0));
-    }  // on-screen keyboard -> same path as hardware MIDI
+    }
+    enforceLowLatencyBuffer();  // no device yet: the simulated one  // on-screen keyboard -> same path as hardware MIDI
 }
 
 Session::~Session() {
@@ -575,6 +576,7 @@ bool Session::startAudio(const std::string& deviceId) {
     rebuild();  // engine must match the device's actual rate and block size
     device_.start();
     applyProjectRate();
+    enforceLowLatencyBuffer();  // Low Latency left on last time: the smallest buffer again
     return true;
 }
 
@@ -745,7 +747,25 @@ void Session::setMainOutputPair(int pair) {
     if (onChange) onChange();
 }
 
+// Low Latency is on but the buffer isn't the smallest (the app just started, or the audio
+// device reopened at its usual size): use the smallest again, so the button tells the truth.
+juce::String Session::enforceLowLatencyBuffer() {
+    if (!lowLatency_ || recording_) return {};
+    auto sizes = availableBufferSizes();
+    std::sort(sizes.begin(), sizes.end());
+    int smallest = 0;
+    for (int sz : sizes)
+        if (sz >= 32) {
+            smallest = sz;
+            break;
+        }
+    if (smallest == 0 || blockSize_ <= std::max(64, smallest)) return {};
+    if (bufferBeforeLowLatency_ <= 0) bufferBeforeLowLatency_ = blockSize_;
+    return setBufferSize(smallest);
+}
+
 juce::String Session::setLowLatency(bool on) {
+    if (on && lowLatency_) return enforceLowLatencyBuffer();
     if (on == lowLatency_) return {};
     if (recording_) return "Stop recording first.";
     juce::String err;

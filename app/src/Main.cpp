@@ -987,6 +987,11 @@ static int runSmokeTest(const juce::File& dir) {
         const int before = session.bufferSize();
         // The smallest size this device offers (32 or more); virtual test devices sometimes list none.
         int smallest = before;
+        {
+            auto* dev = session.device().manager().getCurrentAudioDevice();
+            std::cout << "  info device: " << (dev ? dev->getName().toStdString() + " (" + dev->getTypeName().toStdString() + ")" : std::string("none"))
+                      << std::endl;
+        }
         std::cout << "  info buffer sizes:";
         for (int sz : session.availableBufferSizes()) {
             std::cout << " " << sz;
@@ -998,6 +1003,14 @@ static int runSmokeTest(const juce::File& dir) {
         (void)smallest;
         std::cout << "  info low latency: buffer " << before << " -> " << session.bufferSize() << ", skipped "
                   << session.lowLatencyBypassed() << (err.isEmpty() ? "" : ", error: " + err.toStdString()) << std::endl;
+        {   // Restart with Low Latency left on: the new session must come up with the small buffer
+            // (it used to show Low Latency on while running at the usual size).
+            Session restarted(host);
+            expect(restarted.lowLatency() && restarted.bufferSize() <= 64,
+                   "Low Latency left on: after a restart the buffer is the smallest again");
+            expect(restarted.setLowLatency(true).isEmpty() && restarted.bufferSize() <= 64,
+                   "pressing Low Latency when it's already on keeps the smallest buffer");
+        }
         session.setLowLatency(false);
         std::cout << "  info after off: low=" << session.lowLatency() << " buffer " << session.bufferSize() << " skipped "
                   << session.lowLatencyBypassed() << std::endl;

@@ -216,6 +216,7 @@ public:
 
     // Low Latency Mode (for playing and recording): the smallest buffer the interface offers,
     // and effects that add delay are skipped live (exports are unaffected). Device-local.
+    juce::String enforceLowLatencyBuffer();  // Low Latency on: make sure the buffer is the smallest
     juce::String setLowLatency(bool on);  // error, or empty
     bool lowLatency() const { return lowLatency_; }
     int lowLatencyBypassed() const;  // effects skipped right now
