@@ -29,7 +29,7 @@ private:
     juce::Label deviceLabel_, latency_, inputsTitle_{{}, "Inputs"};
     juce::Label rateLabel_{{}, "Sample rate"}, bufferLabel_{{}, "Buffer size"}, outputLabel_{{}, "Main output"};
     juce::ComboBox rate_, buffer_, output_;
-    juce::TextButton changeDevice_{"Change device..."};
+    juce::TextButton changeDevice_{"Change device..."}, preamps_{"Input Pre..."};
     std::vector<double> rates_;
     std::vector<int> buffers_;
     std::vector<float> inputLevels_;

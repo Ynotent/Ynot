@@ -29,6 +29,7 @@
 #include "SceneVisualizer.h"
 #include "VisualizerStudio.h"
 #include "PluginManager.h"
+#include "PreampPanel.h"
 #include "YnotFolders.h"
 #include "VideoEditor.h"
 #include "VideoMaker.h"
@@ -83,6 +84,20 @@ static int runSmokeTest(const juce::File& dir) {
         session.processForTesting(ins, 2, outs, 2, 256);
         expect(std::abs(outL[100]) > 0.05f && std::abs(session.positionSeconds()) < 1e-9,
                "armed track monitors its input with the transport stopped");
+        // Input Pre: +12 dB on input 1 is heard through monitoring (what's recorded), off again after.
+        const auto saved = session.preamp(0);
+        const float before = std::abs(outL[100]);
+        ynot::PreampSettings pre;
+        pre.on = true;
+        pre.gainDb = 12.f;
+        session.setPreamp(0, pre);
+        session.processForTesting(ins, 2, outs, 2, 256);
+        const float pk = session.takePreampPeak(0);
+        expect(std::abs(pk - 0.25f * 3.981f) < 0.05f && std::abs(outL[100]) > before * 3.5f,
+               "Input Pre: the preamp's gain is on the monitored input (and so on the recording)");
+        session.setPreamp(0, saved);
+        session.processForTesting(ins, 2, outs, 2, 256);
+        expect(std::abs(std::abs(outL[100]) - before) < 1e-3f, "Input Pre off: the input is untouched");
         session.setMonitoring(false);
     }
     session.setCountInBars(1);  // 1 bar of 4/4 at 120 BPM = 2 s of click before recording
@@ -2044,6 +2059,10 @@ public:
                         shot->setSize(960, 540);
                         aiPanel_ = std::move(shot);
                     }
+                }
+                if (which == "preamp") {  // Input Pre on input 1 with the Vocal preset
+                    session_->setPreamp(0, ynot::preampPresets()[1].settings);
+                    aiPanel_ = std::make_unique<PreampPanel>(*session_, panelTheme, 0);
                 }
                 if (which == "plugins") {  // the Plugin Manager with some known plugins
                     for (auto [name, dev, fmt, inst] : {std::tuple<const char*, const char*, const char*, bool>{"Pro-Q 3", "FabFilter", "VST3", false},

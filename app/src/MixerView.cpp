@@ -1,5 +1,7 @@
 #include "MixerView.h"
 
+#include "PreampPanel.h"
+
 #include "PluginWindow.h"
 
 #include "PluginSelector.h"
@@ -394,6 +396,10 @@ public:
                 for (const auto& c : session_.inputChoices())
                     m.addItem(c.label, !session_.isRecording(), c.channels == current,
                               [this, ch = c.channels] { session_.setInput(id_, ch); update(); });
+                m.addSeparator();
+                const int first = current.empty() ? 0 : current.front();
+                m.addItem(juce::String("Input Pre (mic preamp)") + (session_.preampOn(first) ? ": on" : "") + "...",
+                          [this, first] { PreampPanel::show(session_, theme_, first); });
             } else if (t->kind == ynot::TrackKind::Bus) {
                 m.addSectionHeader("Fed by");
                 bool any = false;

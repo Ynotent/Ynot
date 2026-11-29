@@ -339,3 +339,17 @@ slot's arrow (or the track menu's effect) > Channels. The slot shows (mono) or (
   (overdub into the region that's there) or **Replace** (old notes in the take's span go).
   Inside a punch range the old notes are always replaced; with the loop on, every pass merges.
 - Audio: a new take covers what was under it; with the loop on, each pass is a take.
+
+## Input Pre (mic preamp on each input)
+Open it from a channel's **Input** slot (Mixer/Inspector) > **Input Pre (mic preamp)...**, or Audio I/O > **Input Pre...**.
+| Control | Does |
+|---|---|
+| Gain | 0 to +60 dB on that input |
+| -20 dB pad | for loud sources (kick, guitar amp, screaming vocals) |
+| Ø Polarity | flips the input's polarity (fixes a thin sound when two mics are on one source) |
+| Low cut | 40-200 Hz, removes rumble, handling noise and plosive thumps |
+| Sheen | up to +6 dB of open, airy top end |
+| Drive | clean to warm, then thick saturation (rounded, never a hard clip) |
+| Presets | Vocal, Rap vocal, Acoustic guitar, Guitar amp, Kick / bass amp, Drum overheads, Loud source, Voice / podcast, Warm and thick |
+| Meter | green/yellow is good; the top light turns red on a clip (click to clear) |
+The preamp is on the input itself, so what you hear while monitoring is what's recorded. Settings belong to this computer's inputs, not the song, and are kept between sessions.

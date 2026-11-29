@@ -34,6 +34,7 @@ Session::Session(JucePluginHost& host) : host_(host) {
         lowLatency_ = static_cast<bool>(json.getProperty("lowLatency", false));
         bufferBeforeLowLatency_ = static_cast<int>(json.getProperty("bufferBeforeLowLatency", 0));
     }
+    loadPreamps();
     enforceLowLatencyBuffer();  // no device yet: the simulated one  // on-screen keyboard -> same path as hardware MIDI
 }
 
@@ -750,6 +751,85 @@ void Session::saveIoSettings() const {
     obj->setProperty("bufferBeforeLowLatency", bufferBeforeLowLatency_);
     ioSettingsFile().getParentDirectory().createDirectory();
     ioSettingsFile().replaceWithText(juce::JSON::toString(juce::var(obj)));
+}
+
+juce::File Session::preampFile() const { return ioSettingsFile().getSiblingFile("input-preamps.json"); }
+
+void Session::loadPreamps() {
+    auto json = juce::JSON::parse(preampFile());
+    if (auto* arr = json.getArray()) {
+        const juce::SpinLock::ScopedLockType l(preampLock_);
+        for (const auto& v : *arr) {
+            const int c = static_cast<int>(v.getProperty("input", -1));
+            if (c < 0 || c >= kMaxPreampInputs) continue;
+            ynot::PreampSettings p;
+            p.on = static_cast<bool>(v.getProperty("on", false));
+            p.gainDb = static_cast<float>(static_cast<double>(v.getProperty("gain", 0.0)));
+            p.pad = static_cast<bool>(v.getProperty("pad", false));
+            p.invert = static_cast<bool>(v.getProperty("invert", false));
+            p.lowCutHz = static_cast<int>(v.getProperty("lowCut", 0));
+            p.sheen = static_cast<float>(static_cast<double>(v.getProperty("sheen", 0.0)));
+            p.drive = static_cast<float>(static_cast<double>(v.getProperty("drive", 0.0)));
+            preampSettings_[static_cast<size_t>(c)] = p;
+        }
+    }
+    bool any = false;
+    for (const auto& p : preampSettings_) any = any || p.on;
+    anyPreamp_ = any;
+    preampDirty_ = true;
+}
+
+void Session::savePreamps() const {
+    juce::Array<juce::var> arr;
+    {
+        const juce::SpinLock::ScopedLockType l(preampLock_);
+        for (int c = 0; c < kMaxPreampInputs; ++c) {
+            const auto& p = preampSettings_[static_cast<size_t>(c)];
+            if (p == ynot::PreampSettings{}) continue;
+            auto* o = new juce::DynamicObject();
+            o->setProperty("input", c);
+            o->setProperty("on", p.on);
+            o->setProperty("gain", p.gainDb);
+            o->setProperty("pad", p.pad);
+            o->setProperty("invert", p.invert);
+            o->setProperty("lowCut", p.lowCutHz);
+            o->setProperty("sheen", p.sheen);
+            o->setProperty("drive", p.drive);
+            arr.add(juce::var(o));
+        }
+    }
+    preampFile().getParentDirectory().createDirectory();
+    preampFile().replaceWithText(juce::JSON::toString(juce::var(arr)));
+}
+
+ynot::PreampSettings Session::preamp(int channel) const {
+    if (channel < 0 || channel >= kMaxPreampInputs) return {};
+    const juce::SpinLock::ScopedLockType l(preampLock_);
+    return preampSettings_[static_cast<size_t>(channel)];
+}
+
+void Session::setPreamp(int channel, const ynot::PreampSettings& s) {
+    if (channel < 0 || channel >= kMaxPreampInputs) return;
+    bool any = false;
+    {
+        const juce::SpinLock::ScopedLockType l(preampLock_);
+        preampSettings_[static_cast<size_t>(channel)] = s;
+        for (const auto& p : preampSettings_) any = any || p.on;
+    }
+    preampDirty_ = true;
+    anyPreamp_ = any;
+    savePreamps();
+    if (onChange) onChange();
+}
+
+float Session::takePreampPeak(int channel) {
+    if (channel < 0 || channel >= kMaxPreampInputs) return 0.f;
+    return preampPeaks_[channel].exchange(0.f);
+}
+
+bool Session::takePreampClip(int channel) {
+    if (channel < 0 || channel >= kMaxPreampInputs) return false;
+    return preampClips_[channel].exchange(false);
 }
 
 void Session::setMainOutputPair(int pair) {
@@ -1530,6 +1610,38 @@ double Session::positionSeconds() const { return static_cast<double>(position_.l
 
 void Session::audioCallback(const float* const* ins, int numIns, float* const* outs, int numOuts, int frames) {
     inCallback_ = true;
+    // Input Pre: each input with its preamp on is processed into its own buffer first, so what
+    // is monitored, metered and recorded all comes through the preamp.
+    const float* preIns[256] = {};
+    if (anyPreamp_.load(std::memory_order_relaxed) && numIns > 0 && frames <= kPreampFrames) {
+        if (preampDirty_.load()) {
+            const juce::SpinLock::ScopedTryLockType tl(preampLock_);
+            if (tl.isLocked()) {
+                for (size_t c = 0; c < preamps_.size(); ++c) preamps_[c].setSettings(preampSettings_[c]);
+                preampDirty_ = false;
+            }
+        }
+        if (preampRate_ != sampleRate_) {
+            for (auto& p : preamps_) p.prepare(sampleRate_);
+            preampRate_ = sampleRate_;
+        }
+        const int n = std::min(numIns, 256);
+        for (int c = 0; c < n; ++c) {
+            preIns[c] = ins[c];
+            if (c >= kMaxPreampInputs || !ins[c]) continue;
+            auto& pre = preamps_[static_cast<size_t>(c)];
+            if (!pre.settings().on) continue;
+            float* buf = preampBuf_.data() + static_cast<size_t>(c) * kPreampFrames;
+            std::copy(ins[c], ins[c] + frames, buf);
+            pre.process(buf, frames);
+            const float pk = pre.takePeak();
+            if (pk > preampPeaks_[c].load(std::memory_order_relaxed)) preampPeaks_[c].store(pk, std::memory_order_relaxed);
+            if (pre.takeClipped()) preampClips_[c] = true;
+            preIns[c] = buf;
+        }
+        ins = preIns;
+        numIns = n;
+    }
     ynot::Engine* engine = active_.load();
     if (engine) {
         const int64_t seek = pendingSeek_.exchange(kNoSeek);

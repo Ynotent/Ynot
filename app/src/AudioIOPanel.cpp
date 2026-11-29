@@ -1,5 +1,7 @@
 #include "AudioIOPanel.h"
 
+#include "PreampPanel.h"
+
 #include <cmath>
 
 namespace ynotapp {
@@ -19,7 +21,7 @@ AudioIOPanel::AudioIOPanel(Session& session, const Theme& theme) : session_(sess
     latency_.setColour(juce::Label::textColourId, theme.textMuted);
     latency_.setFont(juce::FontOptions(theme.bodySize - 1.f));
     for (juce::Component* c :
-         std::initializer_list<juce::Component*>{&deviceLabel_, &latency_, &rate_, &buffer_, &output_, &changeDevice_})
+         std::initializer_list<juce::Component*>{&deviceLabel_, &latency_, &rate_, &buffer_, &output_, &changeDevice_, &preamps_})
         addAndMakeVisible(*c);
     rate_.onChange = [this] {
         const int i = rate_.getSelectedId() - 1;
@@ -41,6 +43,8 @@ AudioIOPanel::AudioIOPanel(Session& session, const Theme& theme) : session_(sess
         if (output_.getSelectedId() > 0) session_.setMainOutputPair(output_.getSelectedId() - 1);
     };
     changeDevice_.onClick = [this] { showDeviceSelector(); };
+    preamps_.setTooltip("Input Pre: a studio mic preamp on each input (gain, pad, polarity, low cut, sheen, drive)");
+    preamps_.onClick = [this] { PreampPanel::show(session_, theme_, 0); };
     refresh();
     setSize(520, 520);
     startTimerHz(30);
@@ -128,6 +132,8 @@ void AudioIOPanel::resized() {
     auto r = getLocalBounds().reduced(16);
     auto top = r.removeFromTop(28);
     changeDevice_.setBounds(top.removeFromRight(140));
+    top.removeFromRight(6);
+    preamps_.setBounds(top.removeFromRight(110));
     deviceLabel_.setBounds(top);
     r.removeFromTop(8);
     auto row = [&](juce::Label& l, juce::Component& c) {

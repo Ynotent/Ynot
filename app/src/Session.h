@@ -6,6 +6,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <limits>
 #include <functional>
@@ -216,6 +217,15 @@ public:
     void setInput(const std::string& trackId, const std::vector<int>& channels);
     std::string inputChannelName(int channel) const;
     float takeInputPeak(int channel);  // live input level since the last call (any track)
+
+    // Input Pre: a mic preamp on each interface input, before monitoring and recording
+    // (device-local, like the preamps on an interface; kept between sessions).
+    static constexpr int kMaxPreampInputs = 64;
+    ynot::PreampSettings preamp(int channel) const;
+    void setPreamp(int channel, const ynot::PreampSettings& s);
+    bool preampOn(int channel) const { return preamp(channel).on; }
+    float takePreampPeak(int channel);  // level after the preamp since the last call
+    bool takePreampClip(int channel);   // reached 0 dBFS since the last call
 
     // Outputs: the song plays through one stereo pair of the interface (device-local setting).
     int numOutputPairs() const;
@@ -479,6 +489,18 @@ private:
     std::string auditionTrack_, selectedTrack_;
     ynot::MidiRecordMode midiRecordMode_ = ynot::MidiRecordMode::NewRegion;  // like a pro DAW: a new region
     static constexpr int kMaxMeteredInputs = 64;
+    static constexpr int kPreampFrames = 8192;
+    mutable juce::SpinLock preampLock_;
+    std::array<ynot::PreampSettings, kMaxPreampInputs> preampSettings_{};
+    std::atomic<bool> preampDirty_{true}, anyPreamp_{false};
+    std::array<ynot::Preamp, kMaxPreampInputs> preamps_{};
+    std::vector<float> preampBuf_ = std::vector<float>(static_cast<size_t>(kMaxPreampInputs) * kPreampFrames, 0.f);
+    std::atomic<float> preampPeaks_[kMaxPreampInputs] = {};
+    std::atomic<bool> preampClips_[kMaxPreampInputs] = {};
+    double preampRate_ = 0;
+    juce::File preampFile() const;
+    void loadPreamps();
+    void savePreamps() const;
     std::atomic<float> inputPeaks_[kMaxMeteredInputs] = {};
     std::atomic<int> mainOutputPair_{0};
     juce::File ioSettingsFile() const;

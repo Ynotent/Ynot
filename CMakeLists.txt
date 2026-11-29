@@ -58,6 +58,7 @@ add_library(ynot_core STATIC
     core/src/plugin_params.cpp
     core/src/song_templates.cpp
     core/src/mood_light.cpp
+    core/src/preamp.cpp
     core/src/visual_scenes.cpp
     core/src/mixassist.cpp
     core/src/inspire.cpp
@@ -134,6 +135,7 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_plugin_params.cpp
         core/tests/test_song_templates.cpp
         core/tests/test_mood_light.cpp
+        core/tests/test_preamp.cpp
         core/tests/test_visual_scenes.cpp
         core/tests/test_inspire.cpp
         core/tests/test_packs.cpp

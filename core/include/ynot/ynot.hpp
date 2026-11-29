@@ -32,6 +32,7 @@
 #include "ynot/packs.hpp"
 #include "ynot/platform.hpp"
 #include "ynot/pitch_correct.hpp"
+#include "ynot/preamp.hpp"
 #include "ynot/project_format.hpp"
 #include "ynot/quantize.hpp"
 #include "ynot/recorder.hpp"
