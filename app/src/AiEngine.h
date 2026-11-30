@@ -36,6 +36,7 @@ public:
     // Log lines from setup, the server and jobs (also saved to dir()/log.txt).
     void log(const juce::String& line);
     juce::StringArray recentLog(int maxLines) const;
+    juce::String lastLogLine() const;
 
     // ---- requests (call from a background thread)
     struct Reply {

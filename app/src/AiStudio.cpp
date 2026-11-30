@@ -276,6 +276,35 @@ public:
                 });
                 rows_.push_back(std::move(row));
             }
+        } else if (p_.page_ == 3) {
+            for (int i = 0; i < static_cast<int>(p_.library_.size()); ++i) {
+                const auto& it = p_.library_[static_cast<size_t>(i)];
+                auto row = std::make_unique<Row>(kPalette[(i * 5) % 12], it.name, it.peaks, it.info);
+                row->addButton("Play", [this, i] { p_.play(p_.libraryAudio(i), p_.library_[static_cast<size_t>(i)].name); });
+                row->addButton("Add to timeline", [this, i] {
+                    if (auto a = p_.libraryAudio(i)) {
+                        p_.results_.push_back({p_.library_[static_cast<size_t>(i)].name, *a});
+                        p_.addResultToTimeline(static_cast<int>(p_.results_.size()) - 1);
+                        p_.results_.pop_back();
+                    }
+                });
+                row->addButton("Make stems", [this, i] {
+                    if (auto a = p_.libraryAudio(i)) {
+                        p_.source_ = {p_.library_[static_cast<size_t>(i)].name, a, -1};
+                        p_.sourceBox_.setText("Source: " + p_.source_.name, juce::dontSendNotification);
+                        p_.showPage(1);
+                    }
+                });
+                row->addButton("Show file", [this, i] { p_.library_[static_cast<size_t>(i)].file.revealToUser(); });
+                row->addButton("Delete", [this, i] {
+                    const auto f = p_.library_[static_cast<size_t>(i)].file;
+                    f.withFileExtension("json").moveToTrash();
+                    f.moveToTrash();
+                    p_.loadLibrary();
+                    p_.rebuildRows();
+                });
+                rows_.push_back(std::move(row));
+            }
         } else if (p_.page_ == 1) {
             for (int i = 0; i < static_cast<int>(p_.stems_.size()); ++i) {
                 auto& s = p_.stems_[static_cast<size_t>(i)];
@@ -307,6 +336,7 @@ public:
     void paint(juce::Graphics& g) override {
         if (p_.page_ == 0 && rows_.empty()) hint(g, "Your generations appear here. Describe the music above and press Generate.");
         if (p_.page_ == 1 && rows_.empty()) hint(g, "Pick a source above and press Separate. Each stem gets its own row here.");
+        if (p_.page_ == 3 && rows_.empty()) hint(g, "Every finished AI track is kept here (and in Music > Ynot AI Tracks).");
         if (p_.page_ != 2) return;
         const auto& a = p_.analysis_;
         if (!a.done) {
@@ -366,6 +396,8 @@ private:
         Row(juce::Colour c, juce::String name, const ynot::AudioBuffer* audio) : colour_(c), name_(std::move(name)), audio_(audio) {
             buildPeaks();
         }
+        Row(juce::Colour c, juce::String name, std::vector<float> peaks, juce::String info)
+            : colour_(c), name_(std::move(name)), audio_(nullptr), peaks_(std::move(peaks)), info_(std::move(info)) {}
         std::function<void()> onDrag;
         void addButton(const juce::String& text, std::function<void()> fn) {
             auto b = std::make_unique<juce::TextButton>(text);
@@ -403,7 +435,15 @@ private:
             g.fillRoundedRectangle(r.withWidth(6.f), 3.f);
             g.setColour(kInk);
             g.setFont(juce::FontOptions(14.f, juce::Font::bold));
-            g.drawText(name_, getLocalBounds().reduced(16, 0).withWidth(std::min(220, getWidth() / 3) + 4), juce::Justification::centredLeft, true);
+            auto nameArea = getLocalBounds().reduced(16, 0).withWidth(std::min(220, getWidth() / 3) + 4);
+            if (info_.isNotEmpty()) {
+                g.drawText(name_, nameArea.withTrimmedBottom(getHeight() / 2 - 2), juce::Justification::bottomLeft, true);
+                g.setColour(kMuted);
+                g.setFont(juce::FontOptions(11.f));
+                g.drawText(info_, nameArea.withTrimmedTop(getHeight() / 2 + 2), juce::Justification::topLeft, true);
+            } else {
+                g.drawText(name_, nameArea, juce::Justification::centredLeft, true);
+            }
             if (!wave_.isEmpty() && !peaks_.empty()) {
                 const float mid = static_cast<float>(wave_.getCentreY()), half = wave_.getHeight() / 2.f;
                 g.setColour(colour_.withAlpha(0.85f));
@@ -451,6 +491,7 @@ private:
         const ynot::AudioBuffer* audio_;
         std::vector<float> peaks_;
         std::vector<std::unique_ptr<juce::TextButton>> buttons_;
+        juce::String info_;
         juce::Rectangle<int> wave_, dragArea_;
         bool dragging_ = false;
     };
@@ -498,6 +539,8 @@ void AiStudio::openWithSource(Session& session, const Theme& theme, const juce::
     p->setTask(task);
     p->useFileAsSource(audioFile);
 }
+
+void AiStudio::closeAll() { studioWindow().reset(); }
 
 AiStudioPanel* AiStudio::panelForTesting() { return studioWindow() ? studioWindow()->panel_ : nullptr; }
 
@@ -555,14 +598,15 @@ AiStudioPanel::AiStudioPanel(Session& session, const Theme& theme) : session_(se
     pageBox_.addItem("Generate", 1);
     pageBox_.addItem("Stems", 2);
     pageBox_.addItem("Analyze", 3);
+    pageBox_.addItem("My AI Tracks", 4);
     pageBox_.onChange = [this] { showPage(pageBox_.getSelectedId() - 1); };
     styleCombo(pageBox_);
     addAndMakeVisible(pageBox_);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         tabs_[i].setRadioGroupId(77);
         tabs_[i].setClickingTogglesState(true);
         styleButton(tabs_[i], kCardHi);
-        tabs_[i].setColour(juce::TextButton::buttonOnColourId, kPalette[i == 0 ? 6 : i == 1 ? 4 : 1]);
+        tabs_[i].setColour(juce::TextButton::buttonOnColourId, kPalette[i == 0 ? 6 : i == 1 ? 4 : i == 2 ? 1 : 7]);
         tabs_[i].onClick = [this, i] { showPage(i); };
         addAndMakeVisible(tabs_[i]);
     }
@@ -739,6 +783,18 @@ AiStudioPanel::AiStudioPanel(Session& session, const Theme& theme) : session_(se
     };
     addAndMakeVisible(analyze_);
     addAndMakeVisible(useAsReference_);
+    styleButton(openFolder_, juce::Colour(0xff2a2d48));
+    openFolder_.onClick = [] {
+        libraryDir().createDirectory();
+        libraryDir().revealToUser();
+    };
+    styleButton(refreshLibrary_, juce::Colour(0xff2a2d48));
+    refreshLibrary_.onClick = [this] {
+        loadLibrary();
+        rebuildRows();
+    };
+    addChildComponent(openFolder_);
+    addChildComponent(refreshLibrary_);
 
     // ---- shared
     rows_ = std::make_unique<AiStudioRows>(*this);
@@ -768,7 +824,8 @@ AiStudioPanel::~AiStudioPanel() {
 }
 
 void AiStudioPanel::showPage(int page) {
-    page_ = juce::jlimit(0, 2, page);
+    page_ = juce::jlimit(0, 3, page);
+    if (page_ == 3) loadLibrary();
     pageBox_.setSelectedId(page_ + 1, juce::dontSendNotification);
     tabs_[page_].setToggleState(true, juce::dontSendNotification);
     const bool g = page_ == 0, s = page_ == 1, a = page_ == 2;
@@ -780,6 +837,8 @@ void AiStudioPanel::showPage(int page) {
         c->setVisible(g);
     for (juce::Component* c : std::initializer_list<juce::Component*>{&stemMode_, &separate_, &playMix_, &stopButton_, &addAll_, &exportStems_})
         c->setVisible(s);
+    openFolder_.setVisible(page_ == 3);
+    refreshLibrary_.setVisible(page_ == 3);
     analyze_.setVisible(a);
     useAsReference_.setVisible(a);
     resized();
@@ -834,7 +893,7 @@ void AiStudioPanel::resized() {
     auto tabs = r.removeFromTop(34);
     pageBox_.setBounds(tabs.removeFromLeft(150).reduced(0, 2));
     tabs.removeFromLeft(12);
-    for (auto& t : tabs_) t.setBounds(tabs.removeFromLeft(120).reduced(3, 1));
+    for (auto& t : tabs_) t.setBounds(tabs.removeFromLeft(&t == &tabs_[3] ? 160 : 120).reduced(3, 1));
     r.removeFromTop(8);
     visual_->setBounds(r.removeFromTop(150));
     r.removeFromTop(8);
@@ -906,6 +965,10 @@ void AiStudioPanel::resized() {
         row.removeFromLeft(8);
         for (auto* b : {&separate_, &playMix_, &stopButton_, &addAll_, &exportStems_})
             b->setBounds(row.removeFromLeft(b == &addAll_ ? 150 : b == &exportStems_ ? 160 : 92).reduced(3, 0));
+    } else if (page_ == 3) {
+        auto row = r.removeFromTop(32);
+        openFolder_.setBounds(row.removeFromLeft(130).reduced(2, 0));
+        refreshLibrary_.setBounds(row.removeFromLeft(100).reduced(2, 0));
     } else {
         auto row = r.removeFromTop(32);
         analyze_.setBounds(row.removeFromLeft(120).reduced(2, 0));
@@ -918,8 +981,23 @@ void AiStudioPanel::resized() {
 
 void AiStudioPanel::timerCallback() {
     visual_->update();
-    static int tick = 0;
-    if (++tick % 10 == 0) refreshEngine();
+    if (++ticks_ % 10 != 0) return;
+    refreshEngine();
+    auto& e = AiEngine::get();
+    if (e.state() == AiEngine::State::Starting && !running_) {
+        auto line = e.lastLogLine();
+        status_.setText((pendingGenerate_ ? "Generate is queued: it starts as soon as the engine is ready.  " : juce::String()) +
+                            "AI engine starting (the first start downloads the models, about 10 GB): " + line.substring(0, 110),
+                        juce::dontSendNotification);
+    }
+    if (pendingGenerate_ && e.state() == AiEngine::State::Ready && !running_) {
+        pendingGenerate_ = false;
+        generate();
+    }
+    if (pendingGenerate_ && e.state() == AiEngine::State::Failed) {
+        pendingGenerate_ = false;
+        status_.setText("The AI engine stopped before it was ready. Press Log to see why.", juce::dontSendNotification);
+    }
 }
 
 void AiStudioPanel::refreshEngine() {
@@ -1022,10 +1100,13 @@ void AiStudioPanel::generate() {
     if (running_) return;
     auto& e = AiEngine::get();
     if (e.state() != AiEngine::State::Ready) {
-        status_.setText(e.state() == AiEngine::State::NotInstalled ? "Set up the AI engine first (button at the top right)."
-                                                                   : "The AI engine isn't ready yet: " + e.stateText(),
-                        juce::dontSendNotification);
+        if (e.state() == AiEngine::State::NotInstalled) {
+            status_.setText("Set up the AI engine first (button at the top right).", juce::dontSendNotification);
+            return;
+        }
         if (e.state() == AiEngine::State::Stopped || e.state() == AiEngine::State::Failed) juce::Thread::launch([] { AiEngine::get().start(); });
+        pendingGenerate_ = true;  // runs by itself once the engine is ready
+        status_.setText("Generate is queued: it starts as soon as the AI engine is ready.", juce::dontSendNotification);
         return;
     }
     auto req = buildRequest();
@@ -1049,14 +1130,21 @@ void AiStudioPanel::generate() {
         auto& eng = AiEngine::get();
         AiEngine::Outcome out;
         ynot::AudioBuffer keptVocals;
-        auto finish = [safe, baseName](AiEngine::Outcome o, std::vector<ynot::AudioBuffer> audio) {
-            juce::MessageManager::callAsync([safe, o, audio, baseName] {
+        const juce::String info = juce::Time::getCurrentTime().formatted("%b %d, %I:%M %p") + "  |  " + juce::String(req.prompt).substring(0, 90);
+        auto finish = [safe, baseName, info](AiEngine::Outcome o, std::vector<ynot::AudioBuffer> audio) {
+            juce::MessageManager::callAsync([safe, o, audio, baseName, info] {
                 if (!safe) return;
                 safe->setRunning(false, o.ok ? "Done: " + juce::String(static_cast<int>(audio.size())) + " new version(s). Press Play to hear it."
                                              : "Couldn't make it: " + o.error);
                 int n = 1;
-                for (const auto& a : audio)
+                for (const auto& a : audio) {
                     safe->results_.push_back({baseName + (audio.size() > 1 ? " #" + juce::String(n++) : juce::String()), a});
+                    safe->saveToLibrary(safe->results_.back().name, a, info);
+                }
+                if (o.ok && !audio.empty())
+                    safe->status_.setText("Done: " + juce::String(static_cast<int>(audio.size())) +
+                                              " new version(s), playing now. Saved in My AI Tracks (and Music > Ynot AI Tracks).",
+                                          juce::dontSendNotification);
                 safe->rebuildRows();
                 if (o.ok && !audio.empty()) safe->playResult(static_cast<int>(safe->results_.size()) - static_cast<int>(audio.size()));
             });
@@ -1336,6 +1424,76 @@ bool AiStudioPanel::exportStems(const juce::File& dir) {
             return false;
     }
     return true;
+}
+
+juce::File AiStudioPanel::libraryDir() {
+    const auto over = juce::SystemStats::getEnvironmentVariable("YNOT_AI_LIBRARY", {});
+    if (over.isNotEmpty()) return juce::File(over);
+    return juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("Ynot AI Tracks");
+}
+
+void AiStudioPanel::saveToLibrary(const juce::String& name, const ynot::AudioBuffer& audio, const juce::String& info) {
+    const auto dir = libraryDir();
+    dir.createDirectory();
+    const auto stamp = juce::Time::getCurrentTime().formatted("%Y-%m-%d %H-%M-%S");
+    auto f = dir.getNonexistentChildFile(stamp + " " + juce::File::createLegalFileName(name.substring(0, 60)), ".wav", false);
+    const auto bytes = ynot::encodeWavPcm24(audio);
+    if (!f.replaceWithData(bytes.data(), bytes.size())) return;
+    ynot::Json j = ynot::Json::object();
+    j["name"] = name.toStdString();
+    j["info"] = info.toStdString();
+    ynot::Json peaks = ynot::Json::array();
+    const int cols = 300, ch = std::max(1, audio.channels);
+    const int64_t per = std::max<int64_t>(1, audio.frames() / cols);
+    float top = 1e-6f;
+    std::vector<float> p;
+    for (int i = 0; i < cols; ++i) {
+        float m = 0;
+        for (int64_t k = i * per; k < std::min(audio.frames(), (i + 1) * per); k += 8) m = std::max(m, std::abs(audio.samples[static_cast<size_t>(k * ch)]));
+        p.push_back(m);
+        top = std::max(top, m);
+    }
+    for (float v : p) peaks.push(static_cast<double>(std::round(v / std::max(top, 0.05f) * 1000.f) / 1000.f));
+    j["peaks"] = peaks;
+    f.withFileExtension("json").replaceWithText(j.dump());
+    if (page_ == 3) {
+        loadLibrary();
+        rebuildRows();
+    }
+}
+
+void AiStudioPanel::loadLibrary() {
+    library_.clear();
+    auto files = libraryDir().findChildFiles(juce::File::findFiles, false, "*.wav");
+    std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) {
+        return a.getLastModificationTime() > b.getLastModificationTime();
+    });
+    for (const auto& f : files) {
+        LibItem it{f, f.getFileNameWithoutExtension(), {}, {}};
+        const auto side = f.withFileExtension("json");
+        if (side.existsAsFile()) {
+            try {
+                const auto j = ynot::Json::parse(side.loadFileAsString().toStdString());
+                it.name = juce::String(j.getString("name", it.name.toStdString()));
+                it.info = juce::String(j.getString("info", ""));
+                if (const auto* pk = j.find("peaks"); pk && pk->isArray())
+                    for (const auto& v : pk->asArray()) it.peaks.push_back(static_cast<float>(v.asNumber()));
+            } catch (...) {
+            }
+        }
+        if (it.info.isEmpty()) it.info = f.getLastModificationTime().formatted("%b %d, %I:%M %p");
+        library_.push_back(std::move(it));
+    }
+}
+
+std::shared_ptr<const ynot::AudioBuffer> AiStudioPanel::libraryAudio(int i) {
+    if (i < 0 || i >= static_cast<int>(library_.size())) return nullptr;
+    auto d = decodeAudioFile(library_[static_cast<size_t>(i)].file);
+    if (!d.ok) {
+        status_.setText("Can't read " + library_[static_cast<size_t>(i)].file.getFileName() + ": " + d.error, juce::dontSendNotification);
+        return nullptr;
+    }
+    return std::make_shared<ynot::AudioBuffer>(std::move(d.audio));
 }
 
 void AiStudioPanel::useFileAsSource(const juce::File& f) {

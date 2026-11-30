@@ -23,6 +23,7 @@ struct AiStudio {
     // Opens with a file as the source (e.g. the Original Idea window's "AI generated" sounds).
     static void openWithSource(Session& session, const Theme& theme, const juce::File& audioFile, int task);
     static AiStudioPanel* panelForTesting();
+    static void closeAll();  // at quit, before the session goes
 };
 // The arrangement's selected region (track id, clip id), for "Selected region" as the source.
 void setAiStudioSelectionProvider(std::function<std::pair<std::string, std::string>()> f);
@@ -34,7 +35,7 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
 
-    void showPage(int page);  // 0 Generate, 1 Stems, 2 Analyze
+    void showPage(int page);  // 0 Generate, 1 Stems, 2 Analyze, 3 My AI Tracks
     void useFileAsSource(const juce::File& f);
     void setTask(int task);
 
@@ -48,6 +49,8 @@ public:
     bool busyForTesting() const { return running_; }
     int resultCountForTesting() const { return static_cast<int>(results_.size()); }
     int stemCountForTesting() const { return static_cast<int>(stems_.size()); }
+    int libraryCountForTesting() const { return static_cast<int>(library_.size()); }
+    static juce::File libraryDir();  // ~/Music/Ynot AI Tracks: every finished AI track is saved here
     juce::String statusForTesting() const { return status_.getText(); }
     juce::String analysisForTesting() const;
     std::vector<std::string> addStemsToTimelineForTesting() { return addStemsToTimeline(); }
@@ -66,6 +69,11 @@ public:
     struct Result {
         juce::String name;
         ynot::AudioBuffer audio;
+    };
+    struct LibItem {
+        juce::File file;
+        juce::String name, info;
+        std::vector<float> peaks;
     };
     struct Stem {
         std::string id;
@@ -105,6 +113,11 @@ private:
     int page_ = 0;
     Source source_;
     std::vector<Result> results_;
+    std::vector<LibItem> library_;
+    bool pendingGenerate_ = false;
+    void loadLibrary();
+    void saveToLibrary(const juce::String& name, const ynot::AudioBuffer& audio, const juce::String& info);
+    std::shared_ptr<const ynot::AudioBuffer> libraryAudio(int i);
     std::vector<Stem> stems_;
     juce::String stemsOf_;
     struct Analysis {
@@ -118,7 +131,9 @@ private:
     juce::Label title_, subtitle_, enginePill_;
     juce::TextButton engineButton_{"Set Up AI Engine"}, logButton_{"Log"};
     juce::ComboBox pageBox_;
-    juce::TextButton tabs_[3] = {juce::TextButton("Generate"), juce::TextButton("Stems"), juce::TextButton("Analyze")};
+    juce::TextButton tabs_[4] = {juce::TextButton("Generate"), juce::TextButton("Stems"), juce::TextButton("Analyze"),
+                                 juce::TextButton(juce::CharPointer_UTF8("\xe2\x99\xab My AI Tracks"))};
+    juce::TextButton openFolder_{"Show folder"}, refreshLibrary_{"Refresh"};
     // live display
     class LiveVisual;
     std::unique_ptr<LiveVisual> visual_;
@@ -154,6 +169,7 @@ private:
     juce::ProgressBar progressBar_{progress_};
     juce::TextButton cancel_{"Cancel"};
     bool running_ = false;
+    int ticks_ = 0;
     std::shared_ptr<std::atomic<bool>> cancelFlag_ = std::make_shared<std::atomic<bool>>(false);
     std::shared_ptr<const ynot::AudioBuffer> playing_;
     juce::String playingName_;

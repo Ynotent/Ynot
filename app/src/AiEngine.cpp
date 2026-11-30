@@ -26,6 +26,8 @@ AiEngine::AiEngine() {
         port_ = testPort.getIntValue();
         external_ = true;
     }
+    const auto port = juce::SystemStats::getEnvironmentVariable("YNOT_AI_PORT", {});
+    if (port.isNotEmpty()) port_ = port.getIntValue();
     state_ = installed() ? State::Stopped : State::NotInstalled;
 }
 
@@ -78,6 +80,13 @@ void AiEngine::log(const juce::String& line) {
     }
     dir().createDirectory();
     dir().getChildFile("log.txt").appendText(line + "\n");
+}
+
+juce::String AiEngine::lastLogLine() const {
+    std::lock_guard<std::mutex> l(logLock_);
+    for (int i = log_.size() - 1; i >= 0; --i)
+        if (log_[i].trim().isNotEmpty()) return log_[i].trim();
+    return {};
 }
 
 juce::StringArray AiEngine::recentLog(int maxLines) const {
@@ -196,10 +205,21 @@ void AiEngine::start() {
 }
 
 void AiEngine::watchServer() {
+    // Health is checked on its own thread: reading the server's output blocks while it's quiet
+    // (once it's loaded it prints nothing), so readiness must not depend on it.
+    auto* proc = server_.get();
+    juce::Thread::launch([this, proc] {
+        while (proc == server_.get() && state_.load() == State::Starting) {
+            if (http("GET", "/health", {}, 1500).status == 200) {
+                state_ = State::Ready;
+                log("AI engine ready.");
+                return;
+            }
+            juce::Thread::sleep(1000);
+        }
+    });
     char buf[4096];
     juce::String partial;
-    auto* proc = server_.get();
-    double lastHealth = 0;
     while (proc && proc == server_.get()) {
         const int n = proc->readProcessOutput(buf, sizeof(buf));
         if (n > 0) {
@@ -211,19 +231,13 @@ void AiEngine::watchServer() {
                 if (line.trim().isNotEmpty()) log(line);
             }
         } else if (!proc->isRunning()) {
-            log("The AI engine stopped.");
-            state_ = State::Failed;
+            if (proc == server_.get()) {
+                log("The AI engine stopped.");
+                state_ = State::Failed;
+            }
             return;
         } else {
             juce::Thread::sleep(100);
-        }
-        const double now = juce::Time::getMillisecondCounterHiRes();
-        if (state_.load() == State::Starting && now - lastHealth > 1000) {
-            lastHealth = now;
-            if (http("GET", "/health", {}, 1000).status == 200) {
-                state_ = State::Ready;
-                log("AI engine ready.");
-            }
         }
     }
 }

@@ -1586,6 +1586,11 @@ void runAiStudioTest(Session& session, juce::DocumentWindow& window, const juce:
         expect(session.isPreviewing() && panel()->visualLevelForTesting() > 0.01f, "Play: it plays and the live display moves");
         panel()->addResultToTimelineForTesting(0);
         expect(session.project().tracks.size() == *tracks0 + 1, "Add to timeline: the result becomes a track");
+        panel()->showPage(3);
+        const auto lib = AiStudioPanel::libraryDir().findChildFiles(juce::File::findFiles, false, "*.wav");
+        expect(panel()->libraryCountForTesting() == 1 && lib.size() == 1 && lib[0].withFileExtension("json").existsAsFile(),
+               "My AI Tracks: the finished track is saved and listed");
+        panel()->showPage(0);
         return true;
     });
     auto srcCopy = std::make_shared<ynot::AudioBuffer>(src);
@@ -2672,6 +2677,8 @@ public:
         shutdownSandboxChild();
         simulated_.reset();
         aiPanel_.reset();  // panels talk to the session: before it goes
+        AiStudio::closeAll();
+        AiEngine::get().stop();
         collabTest_.reset();
         window_.reset();
         session_.reset();
