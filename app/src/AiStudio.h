@@ -38,6 +38,12 @@ public:
     void showPage(int page);  // 0 Generate, 1 Stems, 2 Analyze, 3 My AI Tracks
     void useFileAsSource(const juce::File& f);
     void setTask(int task);
+    void focusFirstTextBox() {  // the box typed in last, else the prompt
+        auto* t = lastText_ != nullptr && lastText_->isShowing() ? lastText_ : (prompt_.isShowing() ? &prompt_ : nullptr);
+        if (t) t->grabKeyboardFocus();
+        else grabKeyboardFocus();
+    }
+    juce::TextEditor* lastText_ = nullptr;
 
     // ---- self tests
     void setSourceForTesting(ynot::AudioBuffer audio, const juce::String& name);
@@ -60,6 +66,8 @@ public:
     int libraryCountForTesting() const { return static_cast<int>(library_.size()); }
     static juce::File libraryDir();  // ~/Music/Ynot AI Tracks: every finished AI track is saved here
     juce::String statusForTesting() const { return status_.getText(); }
+    juce::String promptTextForTesting() const { return prompt_.getText(); }
+    juce::Point<int> promptScreenCentreForTesting() const { return prompt_.getScreenBounds().getCentre(); }
     juce::String analysisForTesting() const;
     std::vector<std::string> addStemsToTimelineForTesting() { return addStemsToTimeline(); }
     bool exportStemsForTesting(const juce::File& dir) { return exportStems(dir); }

@@ -517,8 +517,29 @@ public:
         centreWithSize(1220, 900);
         setVisible(true);
         toFront(true);
+        panel_->addMouseListener(this, true);  // any click inside makes this the window that gets the keys
     }
     void closeButtonPressed() override { setVisible(false); }
+    // macOS sends typing to the key window. The main window can keep that role after a menu
+    // closes, so its musical typing would eat the letters typed into the prompt and lyrics
+    // boxes: a click anywhere in AI Studio makes it the key window again.
+    void mouseDown(const juce::MouseEvent&) override { takeKeys(); }
+    void activeWindowStatusChanged() override {
+        DocumentWindow::activeWindowStatusChanged();
+        if (isActiveWindow() && panel_ && !panel_->hasKeyboardFocus(true)) panel_->focusFirstTextBox();
+    }
+    // The window itself got the keys (after being activated): hand them to the text box.
+    void focusGained(FocusChangeType) override {
+        juce::Component::SafePointer<StudioWindow> safe(this);
+        juce::MessageManager::callAsync([safe] {
+            if (safe && safe->panel_ && safe->hasKeyboardFocus(false)) safe->panel_->focusFirstTextBox();
+        });
+    }
+    void takeKeys() {
+        if (isActiveWindow()) return;
+        toFront(true);
+        if (auto* peer = getPeer()) peer->grabFocus();
+    }
     AiStudioPanel* panel_;
 };
 std::unique_ptr<StudioWindow>& studioWindow() {
@@ -671,6 +692,7 @@ AiStudioPanel::AiStudioPanel(Session& session, const Theme& theme) : session_(se
     for (auto* e : {&prompt_, &lyrics_, &exclude_}) {
         styleEditor(*e);
         addAndMakeVisible(*e);
+        e->onFocusLost = [this, e] { lastText_ = e; };
     }
     insertSection_.setTextWhenNothingSelected("+ Insert section");
     int sid = 1;

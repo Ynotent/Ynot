@@ -1393,11 +1393,28 @@ public:
     void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 
 private:
+    // The focused component lives in another window (AI Studio's prompt box, say) but the keys
+    // came here: they belong to it, not to musical typing.
+    static juce::Component* focusElsewhere(juce::Component* self) {
+        auto* f = juce::Component::getCurrentlyFocusedComponent();
+        return f != nullptr && f->getTopLevelComponent() != self ? f : nullptr;
+    }
     bool keyPressed(const juce::KeyPress& key, juce::Component*) override {
+        if (auto* f = focusElsewhere(this)) {
+            if (auto* te = dynamic_cast<juce::TextEditor*>(f)) {
+                if (te->keyPressed(key)) return true;
+                if (key.getTextCharacter() >= ' ' && !key.getModifiers().isCommandDown() && !key.getModifiers().isCtrlDown()) {
+                    te->insertTextAtCaret(juce::String::charToString(key.getTextCharacter()));
+                    return true;
+                }
+            }
+            return f->keyPressed(key);
+        }
         auto* mc = dynamic_cast<MainComponent*>(getContentComponent());
         return mc != nullptr && mc->keyPressed(key);
     }
     bool keyStateChanged(bool isKeyDown, juce::Component*) override {
+        if (focusElsewhere(this)) return false;  // no notes while typing in another window
         auto* mc = dynamic_cast<MainComponent*>(getContentComponent());
         return mc != nullptr && mc->keyStateChanged(isKeyDown);
     }
@@ -2428,6 +2445,43 @@ public:
             std::cout << (failures ? "VIDEO TEST FAILED" : "video test passed") << std::endl;
             setApplicationReturnValue(failures ? 1 : 0);
             quit();
+            return;
+        }
+        if (args.contains("--ai-type-test") && session_->hasProject()) {  // real typing into AI Studio's prompt box
+            const juce::File coords(args[args.indexOf("--ai-type-test") + 1].unquoted());
+            AiStudio::open(*session_, Theme::load(true));
+            struct FocusLog : juce::FocusChangeListener {
+                void globalFocusChanged(juce::Component* f) override {
+                    std::cout << "    focus -> " << (f ? typeid(*f).name() : "none") << " @" << juce::Time::getMillisecondCounter() % 100000 << std::endl;
+                }
+            };
+            static FocusLog focusLog;
+            juce::Desktop::getInstance().addFocusChangeListener(&focusLog);
+            static int waited = 0;
+            static std::function<void()> poll;
+            poll = [this, coords] {
+                auto* p = AiStudio::panelForTesting();
+                if (p && !coords.existsAsFile()) {
+                    const auto c = p->promptScreenCentreForTesting();
+                    coords.replaceWithText(juce::String(c.x) + " " + juce::String(c.y));
+                }
+                const auto text = p ? p->promptTextForTesting() : juce::String();
+                if (waited % 20 == 5) {
+                    auto* f = juce::Component::getCurrentlyFocusedComponent();
+                    std::cout << "    focus: " << (f ? typeid(*f).name() : "none") << " top="
+                              << (f && f->getTopLevelComponent() ? f->getTopLevelComponent()->getName() : juce::String("-")) << std::endl;
+                }
+                if (text.contains("hello world") || ++waited > 300) {
+                    const bool ok = text.contains("hello world");
+                    std::cout << (ok ? "  ok   " : "  FAIL ") << "typing goes into the AI Studio prompt box (got \"" << text << "\")" << std::endl;
+                    std::cout << (ok ? "type test passed" : "TYPE TEST FAILED") << std::endl;
+                    setApplicationReturnValue(ok ? 0 : 1);
+                    quit();
+                    return;
+                }
+                juce::Timer::callAfterDelay(100, poll);
+            };
+            juce::Timer::callAfterDelay(800, poll);
             return;
         }
         if (args.contains("--loop-drag-test") && session_->hasProject()) {  // a real mouse drags a region's loop handle
