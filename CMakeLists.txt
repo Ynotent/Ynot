@@ -52,7 +52,6 @@ add_library(ynot_core STATIC
     core/src/video_look.cpp
     core/src/video_edit.cpp
     core/src/lyrics_align.cpp
-    core/src/ai_video.cpp
     core/src/project_tools.cpp
     core/src/factory.cpp
     core/src/plugin_params.cpp
@@ -132,7 +131,6 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_visualizer.cpp
         core/tests/test_video_edit.cpp
         core/tests/test_lyrics_align.cpp
-        core/tests/test_ai_video.cpp
         core/tests/test_project_tools.cpp
         core/tests/test_factory.cpp
         core/tests/test_plugin_params.cpp

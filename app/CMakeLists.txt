@@ -28,7 +28,6 @@ set(YNOT_APP_SOURCES
     src/VideoMaker.cpp
     src/VideoEditor.cpp
     src/MovieReader.cpp
-    src/AiVideoPanel.cpp
     src/ProjectEditors.cpp
     src/LyricsRecognizer.cpp
     src/MidiClock.cpp

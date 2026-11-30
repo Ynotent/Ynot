@@ -2,7 +2,6 @@
 
 #include "ynot/visual_scenes.hpp"
 
-#include "AiVideoPanel.h"
 #include "LyricsRecognizer.h"
 #include "MovieReader.h"
 #include "VideoRenderer.h"
@@ -1207,23 +1206,9 @@ VideoEditor::VideoEditor(Session& session, const Theme& theme) : session_(sessio
     selectTool_.onClick = [this] { tool_ = Tool::Select; };
     bladeTool_.onClick = [this] { tool_ = Tool::Blade; };
     share_.onClick = [this] { exportVideo(); };
-    aiVideo_.setTooltip("Generate clips with AI on this Mac (Wan 2.2): free and private");
-    aiVideo_.onClick = [this] {
-        juce::File photo;
-        const int row = browser_->selectedRow();
-        if (row >= Browser::kGenerators && row - Browser::kGenerators < static_cast<int>(browser_->photos_.size())) {
-            const auto f = browser_->photos_[static_cast<size_t>(row - Browser::kGenerators)];
-            if (isVideoPhotoFile(f)) photo = f;
-        }
-        const int aspect = edit_.height > edit_.width ? 0 : edit_.width > edit_.height ? 1 : 2;
-        juce::Component::SafePointer<VideoEditor> safe(this);
-        AiVideoPanel::show(theme_, videoMediaDir(session_), aspect, photo, [safe](const juce::File&) {
-            if (safe) safe->browser_->refresh();
-        });
-    };
     share_.setTooltip("Export the video (Cmd+E). Made on this computer, free, nothing uploaded.");
     status_.setColour(juce::Label::textColourId, theme.textMuted);
-    for (juce::Component* c : std::initializer_list<juce::Component*>{&aiVideo_, &look_, &format_, &fps_, &codec_, &cutSync_, &start_, &autoEdit_, &import_,
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&look_, &format_, &fps_, &codec_, &cutSync_, &start_, &autoEdit_, &import_,
                                                                       &selectTool_, &bladeTool_, &share_, &length_,
                                                                       &lengthLabel_, &status_}) {
         c->setWantsKeyboardFocus(false);
@@ -1314,8 +1299,6 @@ void VideoEditor::resized() {
     place(fps_, 120);
     place(codec_, 260);
     share_.setBounds(bar.removeFromRight(100));
-    bar.removeFromRight(10);
-    aiVideo_.setBounds(bar.removeFromRight(110));
     bar.removeFromRight(10);
     bladeTool_.setBounds(bar.removeFromRight(90));
     bar.removeFromRight(4);

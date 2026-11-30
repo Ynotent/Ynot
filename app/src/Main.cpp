@@ -19,7 +19,6 @@
 #include "MixAssistantPanel.h"
 #include "MainComponent.h"
 #include "SunoFolder.h"
-#include "AiVideoPanel.h"
 #include "LyricsRecognizer.h"
 #include "MovieReader.h"
 #include "ProjectEditors.h"
@@ -1582,21 +1581,6 @@ public:
         host_->loadCache(pluginCacheFile());  // plugins scanned on a previous launch
         host_->setSandboxExecutable(juce::File::getSpecialLocation(juce::File::currentExecutableFile));
         session_ = std::make_unique<Session>(*host_);
-        if (args.contains("--ai-video-setup-test")) {  // clicks Set Up and prints the log for 40 s (no download kept)
-            aiVideoPreviewState = 1;
-            auto* panel = new AiVideoPanel(Theme::load(), juce::File::getSpecialLocation(juce::File::tempDirectory), 0, juce::File());
-            auto* w = new juce::DocumentWindow("AI Video test", juce::Colours::black, 0);
-            w->setContentOwned(panel, true);
-            w->setVisible(true);
-            panel->startSetupForTesting();
-            juce::Timer::callAfterDelay(500, [panel] { std::cout << "status after click: " << panel->statusForTesting() << std::endl; });
-            juce::Timer::callAfterDelay(40000, [panel, w] {
-                std::cout << "---- log ----\n" << panel->logTextForTesting() << "---- status: " << panel->statusForTesting() << std::endl;
-                delete w;
-                quit();
-            });
-            return;
-        }
         if (args.contains("--open")) {
             try {
                 session_->open(juce::File(args[args.indexOf("--open") + 1].unquoted()));
@@ -2285,9 +2269,6 @@ public:
                 if (which == "newsong" || which == "newtracks")
                     aiPanel_ = std::make_unique<NewSongPanel>(panelTheme, which == "newsong", [](const NewSongChoice&) {});
                 if (which == "projectaudio") aiPanel_.reset(ProjectEditors::makeProjectAudio(*session_, panelTheme));
-                if (which == "aivideo-setup") aiVideoPreviewState = 1;
-                if (which == "aivideo-ready") aiVideoPreviewState = 2;
-                if (which.startsWith("aivideo")) aiPanel_ = std::make_unique<AiVideoPanel>(panelTheme, juce::File(), 0, juce::File());
                 if (which == "suno") aiPanel_ = std::make_unique<SunoFolderPanel>(*session_, panelTheme);
                 if (which == "packs") aiPanel_ = std::make_unique<SoundPacksPanel>(*session_, panelTheme);
                 if (which == "guide") aiPanel_.reset(HelpPanel::makeGuideForTesting(panelTheme));

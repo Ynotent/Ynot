@@ -105,7 +105,7 @@ private:
 
     juce::ComboBox look_, format_, fps_, codec_, cutSync_;
     juce::TextButton start_, autoEdit_{"Auto Edit to the Beat"}, import_{"Import Media..."}, selectTool_{"Select (A)"},
-        bladeTool_{"Blade (B)"}, share_{"Share..."}, aiVideo_{"AI Video..."};
+        bladeTool_{"Blade (B)"}, share_{"Share..."};
     juce::Slider length_;
     juce::Label lengthLabel_, status_;
     std::unique_ptr<Browser> browser_;

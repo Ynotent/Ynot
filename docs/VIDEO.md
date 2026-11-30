@@ -7,15 +7,6 @@ Videos up to **3 minutes** from your song, your photos, and Ynot's visualizers a
 beat and finished with a cinematic **Look** (colour grade, film grain, halation, bloom, lens
 vignette and fringing, handheld camera drift, zoom punches and flashes on the beat).
 
-## AI Video (Wan 2.2, free, on your Mac)
-**AI Video...** in the editor generates clips from a description (text-to-video) or brings a
-photo to life (image-to-video) with **Wan 2.2 TI2V-5B**, the strongest open video model that runs
-on a 24-32 GB Mac (Alibaba, Apache 2.0), through Apple's MLX (mlx-video, MIT). One-time setup
-downloads the engine and model (about 24 GB, converted to 6-11 GB). Clips are up to 5 s at about
-720p, 24 fps, and take several minutes each on an M2; then Ynot's looks and colour tools make
-them match. It's a strong open model but not as good as the best paid cloud services (Seedance,
-Veo, Sora). Sexual or explicit prompts are refused. Apple silicon Macs only.
-
 ## Your own video (import) and lip sync
 **Import Media...** takes photos and video files: MP4, MOV, M4V and the other formats your computer
 can play (Mac: H.264, HEVC, ProRes, MPEG-4 and more; Windows: the codecs Windows has, HEVC with

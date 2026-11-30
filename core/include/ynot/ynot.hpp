@@ -26,7 +26,6 @@
 #include "ynot/video_look.hpp"
 #include "ynot/video_edit.hpp"
 #include "ynot/lyrics_align.hpp"
-#include "ynot/ai_video.hpp"
 #include "ynot/project_tools.hpp"
 #include "ynot/factory.hpp"
 #include "ynot/packs.hpp"
