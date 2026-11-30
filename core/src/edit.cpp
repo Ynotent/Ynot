@@ -283,6 +283,59 @@ bool moveClips(Project& p, const std::vector<ClipRef>& clips, int64_t deltaTicks
     return true;
 }
 
+double audioClipSoundStart(const Project& p, const AudioClip& c) {
+    const auto* m = p.findMedia(c.mediaId);
+    const double rate = m && m->sampleRate > 0 ? m->sampleRate : 48000.0;
+    return p.tickToSeconds(static_cast<double>(c.startTick)) - static_cast<double>(c.sourceOffsetFrames) / rate;
+}
+
+bool nudgeClipsBySeconds(Project& p, const std::vector<ClipRef>& clips, double seconds) {
+    bool any = false;
+    for (const auto& r : clips) {
+        auto* t = p.findTrack(r.trackId);
+        if (!t) continue;
+        for (auto& c : t->audioClips) {
+            if (c.id != r.clipId) continue;
+            const auto* m = p.findMedia(c.mediaId);
+            const double rate = m && m->sampleRate > 0 ? m->sampleRate : 48000.0;
+            const double regionStart = p.tickToSeconds(static_cast<double>(c.startTick));
+            const double sound = regionStart - static_cast<double>(c.sourceOffsetFrames) / rate;
+            // Real trim (audio hidden at the region's start) stays; a lead-in from an earlier nudge doesn't count.
+            const double trim = static_cast<double>(std::max<int64_t>(0, c.sourceOffsetFrames)) / rate;
+            const double newSound = std::max(sound + seconds, -trim);
+            const double newRegion = newSound + trim;
+            (void)regionStart;
+            const auto tick = std::max<int64_t>(0, static_cast<int64_t>(std::floor(p.secondsToTick(newRegion) + 1e-6)));
+            const int64_t offset = std::llround((p.tickToSeconds(static_cast<double>(tick)) - newSound) * rate);
+            c.startTick = tick;
+            c.sourceOffsetFrames = offset;  // takes keep their own offsets: switching keeps the nudge
+            any = true;
+        }
+        for (auto& c : t->midiClips) {
+            if (c.id != r.clipId) continue;
+            const double now = p.tickToSeconds(static_cast<double>(c.startTick));
+            auto d = static_cast<int64_t>(std::llround(p.secondsToTick(std::max(0.0, now + seconds)))) - c.startTick;
+            if (d == 0) d = seconds > 0 ? 1 : (c.startTick > 0 ? -1 : 0);
+            c.startTick = std::max<int64_t>(0, c.startTick + d);
+            any = true;
+        }
+    }
+    return any;
+}
+
+bool nudgeClipsBySamples(Project& p, const std::vector<ClipRef>& clips, int64_t samples) {
+    bool any = false;
+    for (const auto& r : clips) {
+        double rate = 48000;
+        if (const auto* t = p.findTrack(r.trackId))
+            for (const auto& c : t->audioClips)
+                if (c.id == r.clipId)
+                    if (const auto* m = p.findMedia(c.mediaId); m && m->sampleRate > 0) rate = m->sampleRate;
+        any |= nudgeClipsBySeconds(p, {r}, static_cast<double>(samples) / rate);
+    }
+    return any;
+}
+
 namespace {
 bool shiftClips(Project& p, std::vector<ClipRef>& clips, int64_t deltaTicks, int trackShift, bool copy);
 }

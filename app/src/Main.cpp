@@ -1906,6 +1906,7 @@ public:
                 const auto first = keys()->midiClips[0];
                 av.focusTrack(kid);
                 s.seekToTick(0);
+                av.clearSelection();
                 press(juce::KeyPress::rightKey);
                 expect(av.selectedClipId() == first.id, "Right arrow selects the first region on the selected track");
                 s.seekToTick(first.startTick + first.lengthTick / 2);
@@ -1917,6 +1918,7 @@ public:
                 expect(keys()->midiClips.size() == before, "Cmd+J joins the selected regions again");
                 av.focusTrack(kid);
                 s.seekToTick(0);
+                av.clearSelection();
                 press(juce::KeyPress::rightKey);
                 const auto start = keys()->midiClips[0].startTick;
                 press(juce::KeyPress::rightKey, alt);
@@ -1925,6 +1927,63 @@ public:
                        "Option+Right nudges the region later");
                 press(juce::KeyPress::leftKey, alt);
                 expect(keys()->midiClips[0].startTick == start, "Option+Left nudges it back");
+                {   // Plain arrows nudge the selected region, by the Nudge value.
+                    press(juce::KeyPress::rightKey);
+                    const bool later = keys()->midiClips[0].startTick > start;
+                    press(juce::KeyPress::leftKey);
+                    expect(later && keys()->midiClips[0].startTick == start, "Right / Left nudge the selected region and back");
+                    av.setNudgeUnit(ArrangeView::NudgeUnit::Bar);
+                    press(juce::KeyPress::rightKey);
+                    expect(keys()->midiClips[0].startTick == start + s.project().barTicks(), "Nudge value Bar: one press moves a bar");
+                    press(juce::KeyPress::leftKey);
+                    // An audio region, one sample at a time.
+                    const ynot::Track* at = nullptr;
+                    for (const auto& t : s.project().tracks)
+                        if (!t.audioClips.empty()) at = &t;
+                    if (at) {
+                        const auto tid = at->id, cid = at->audioClips[0].id;
+                        const double mrate = s.project().findMedia(at->audioClips[0].mediaId)->sampleRate;
+                        auto sound = [&] {
+                            for (const auto& t : s.project().tracks)
+                                for (const auto& c : t.audioClips)
+                                    if (c.id == cid) return ynot::audioClipSoundStart(s.project(), c) * mrate;
+                            return -1.0;
+                        };
+                        av.clearSelection();
+                        av.focusTrack(tid);
+                        s.seekToTick(0);
+                        press(juce::KeyPress::rightKey);  // selects it
+                        av.setNudgeUnit(ArrangeView::NudgeUnit::Sample);
+                        const double s0 = sound();
+                        for (int i = 0; i < 3; ++i) press(juce::KeyPress::rightKey);
+                        const double moved = sound() - s0;
+                        press(juce::KeyPress::leftKey);
+                        expect(av.selectedClipId() == cid && std::abs(moved - 3) < 0.05 && std::abs(sound() - s0 - 2) < 0.05,
+                               "Nudge value Sample: each press moves the audio exactly one sample");
+                        s.undo();
+                        s.undo();
+                        s.undo();
+                        s.undo();
+                        juce::ignoreUnused(tid);
+                    }
+                    av.setNudgeUnit(ArrangeView::NudgeUnit::Grid);
+                    // Click the ruler: the arrows move the playhead instead.
+                    av.setPlayheadFocus(true);
+                    s.seekToTick(0);
+                    press(juce::KeyPress::rightKey);
+                    const auto p1 = s.positionTick();
+                    press(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier);
+                    const auto p2 = s.positionTick();
+                    press(juce::KeyPress::leftKey);
+                    expect(p1 > 0 && p2 >= s.project().barTicks() && s.positionTick() < p2 && keys()->midiClips[0].startTick == start,
+                           "After a ruler click, Right / Shift+Right / Left move the playhead (regions stay put)");
+                    av.setPlayheadFocus(false);
+                    expect(mc->nudgeButtonForTesting().isShowing(), "the Nudge drop-down is on the toolbar");
+                    av.clearSelection();
+                    av.focusTrack(kid);
+                    s.seekToTick(0);
+                    press(juce::KeyPress::rightKey);  // the Keys region again, for the next checks
+                }
 #if JUCE_MAC
                 press('m', juce::ModifierKeys::ctrlModifier);
 #else
@@ -1968,6 +2027,7 @@ public:
                     av.clearSelection();
                     av.focusTrack(kid);
                     s.seekToTick(0);
+                    av.clearSelection();
                     press(juce::KeyPress::rightKey);  // one region on the Keys track
                     press('T', shift, 'T');
                     expect(av.selectionCount() == static_cast<int>(ynot::allRegions(s.project()).size()) - 1,
@@ -2127,6 +2187,7 @@ public:
                     // Piano Roll: the right arrow moves to later bars.
                     av.focusTrack(kid);
                     s.seekToTick(0);
+                    av.clearSelection();
                     press(juce::KeyPress::rightKey);
                     press('p', 0, 'p');
                     auto& pr = mc->pianoRoll();
@@ -2149,6 +2210,7 @@ public:
                 {   // N: the selected MIDI region as a score; N again closes it.
                     av.focusTrack(kid);
                     s.seekToTick(0);
+                    av.clearSelection();
                     press(juce::KeyPress::rightKey);
                     press('n', 0, 'n');
                     const bool shown = mc->pianoRoll().isVisible() && mc->pianoRoll().scoreMode();

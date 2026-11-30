@@ -148,6 +148,7 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_inspire.cpp
         core/tests/test_reference_kit.cpp
         core/tests/test_ai_music.cpp
+        core/tests/test_nudge.cpp
         core/tests/test_packs.cpp
         core/tests/test_tempo.cpp
         core/tests/test_loop.cpp

@@ -98,7 +98,19 @@ public:
     // and the originals are muted.
     bool bounceInPlace();
     bool toggleRegionMute();       // Ctrl+M / Mute tool
-    bool nudgeSelection(int dir);  // Option+Left/Right, by the grid
+    bool nudgeSelection(int dir);  // Left/Right (and Option+Left/Right), by the nudge value
+    // Nudge value: musical steps follow the time signature; time steps go down to one sample.
+    enum class NudgeUnit { Grid, Bar, Beat, Eighth, Sixteenth, ThirtySecond, SixtyFourth, Tick, Ms10, Ms1, Sample };
+    void setNudgeUnit(NudgeUnit u) { nudgeUnit_ = u; }
+    NudgeUnit nudgeUnit() const { return nudgeUnit_; }
+    static juce::String nudgeName(NudgeUnit u);
+    // Arrow keys with regions selected: nudge them (default) or select the next region.
+    void setArrowsNudge(bool on) { arrowsNudge_ = on; }
+    bool arrowsNudge() const { return arrowsNudge_; }
+    // After a click on the ruler or empty space, Left/Right move the playhead (Shift: a bar).
+    void setPlayheadFocus(bool on);
+    bool playheadFocused() const { return playheadFocus_; }
+    bool movePlayheadBy(int dir, bool bar);
     bool quantizeSelection();      // Q
     bool reverseSelection();
     bool normalizeSelection();
@@ -233,6 +245,8 @@ private:
     int laneHeight_ = 64;
     double pixelsPerBeat_ = 60;
     double scrollBeat_ = 0;
+    NudgeUnit nudgeUnit_ = NudgeUnit::Grid;
+    bool arrowsNudge_ = true, playheadFocus_ = false;
     ClipKey selected_;               // the primary (last clicked) clip
     std::vector<ClipKey> selection_; // every selected clip, including the primary
     std::vector<ynot::ClipboardItem> clipboard_;

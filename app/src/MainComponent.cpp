@@ -230,6 +230,35 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(snapButton_));
     };
     addAndMakeVisible(snapButton_);
+    nudgeButton_.setTooltip("Nudge: how far the Left/Right arrow keys move the selected regions, from a bar down to one sample. "
+                            "Click the ruler first and the arrows move the playhead instead.");
+    nudgeButton_.onClick = [this] {
+        juce::PopupMenu m;
+        m.addSectionHeader("Arrow keys move the selected regions by");
+        using U = ArrangeView::NudgeUnit;
+        auto item = [&](U u, const juce::String& extra = {}) {
+            m.addItem(ArrangeView::nudgeName(u) + extra, true, arrange_.nudgeUnit() == u, [this, u] {
+                arrange_.setNudgeUnit(u);
+                nudgeButton_.setButtonText("Nudge: " + (u == U::Grid ? juce::String("Snap") : ArrangeView::nudgeName(u)) +
+                                           juce::String(juce::CharPointer_UTF8(" \xe2\x96\xbe")));
+            });
+        };
+        item(U::Grid, "  (follows Snap)");
+        const auto& p = session_.project();
+        item(U::Bar, "  (" + juce::String(p.timeSigNumerator) + "/" + juce::String(p.timeSigDenominator) + ")");
+        item(U::Beat);
+        for (auto u : {U::Eighth, U::Sixteenth, U::ThirtySecond, U::SixtyFourth, U::Tick}) item(u);
+        m.addSeparator();
+        for (auto u : {U::Ms10, U::Ms1}) item(u);
+        item(U::Sample, "  (finest)");
+        m.addSeparator();
+        m.addSectionHeader("Left / Right arrow keys");
+        m.addItem("Nudge the selected regions", true, arrange_.arrowsNudge(), [this] { arrange_.setArrowsNudge(true); });
+        m.addItem("Select the next region (Option+arrows nudge)", true, !arrange_.arrowsNudge(), [this] { arrange_.setArrowsNudge(false); });
+        m.addItem("Click the ruler: the arrows move the playhead (Shift: a bar)", false, false, [] {});
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(nudgeButton_));
+    };
+    addAndMakeVisible(nudgeButton_);
     // Tools: every editing tool and region function in one dropdown (also T in the tracks).
     toolsButton_.setTooltip("Tools and region functions: Pointer, Pencil, Scissors, Glue, Fade... plus split, join, "
                             "reverse, change tempo, bounce in place. T opens it at the mouse.");
@@ -583,6 +612,7 @@ void MainComponent::layoutDesktop() {
     place(row2, tempoButton_, 96);
     place(row2, toolsButton_, 104);
     place(row2, snapButton_, 110);
+    place(row2, nudgeButton_, 116);
     place(row2, timeSigButton_, 60);
     place(row2, rateButton_, 82);
     place(row2, quantizeButton_, 112);

@@ -124,6 +124,14 @@ struct ClipRef {
 // would push a clip before the song start is limited so the earliest clip lands at 0.
 // Audio clips cover what they land on, as when moving one clip.
 bool moveClips(Project& p, const std::vector<ClipRef>& clips, int64_t deltaTicks);
+// Nudges clips by a time finer than a tick (down to one sample at `sampleRate`). Audio regions
+// land sample-exactly: the region starts on a whole tick and its media offset takes up the rest.
+// MIDI regions move by the nearest whole tick (at least one). Nothing moves before the song start.
+bool nudgeClipsBySeconds(Project& p, const std::vector<ClipRef>& clips, double seconds);
+// The same by `samples` of each audio region's own recording (MIDI regions: a tick).
+bool nudgeClipsBySamples(Project& p, const std::vector<ClipRef>& clips, int64_t samples);
+// Where an audio region's sound starts, in seconds (its start minus the media offset).
+double audioClipSoundStart(const Project& p, const AudioClip& c);
 // Moves the clips in time and `trackShift` tracks up (negative) or down (positive) together,
 // keeping their layout. The shift is limited to the top and bottom tracks; if any clip would land
 // on a track of another kind (audio on an instrument track), they stay on their own tracks.

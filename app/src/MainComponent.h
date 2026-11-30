@@ -98,6 +98,7 @@ public:
     ArrangeView& arrange() { return arrange_; }
     PianoRollView& pianoRoll() { return pianoRoll_; }
     StepSequencerView& stepsView() { return steps_; }
+    juce::TextButton& nudgeButtonForTesting() { return nudgeButton_; }
     juce::Component* openAudioEditorForTesting(const std::string& t, const std::string& c) {
         openAudioEditor(t, c);
         resized();
@@ -210,6 +211,7 @@ private:
     double tempoDragStart_ = 120;
     juce::TextButton quantizeButton_{"Quantize"}, punchButton_{"Punch"}, timeSigButton_{"4/4"}, rateButton_{"48 kHz"}, loopButton_{"Loop"}, mixerButton_{"Mixer"}, exportButton_{"Export"}, stepsButton_{"Steps"}, samplerButton_{"Sampler"}, aiButton_{"AI"}, liveButton_{"Collaborate"}, lowLatButton_{"Low Latency"};
     juce::TextButton addTrackButton_{"+ Track"};
+    juce::TextButton nudgeButton_{juce::String(juce::CharPointer_UTF8("Nudge: Snap \xe2\x96\xbe"))};
     juce::TextButton undoButton_{"Undo"}, redoButton_{"Redo"}, keysButton_{"Keys"};
     // Mood light: on/off, and its options (motion, colours, behind the tracks or full screen).
     juce::TextButton moodButton_{"Mood"}, moodMenuButton_{juce::String(juce::CharPointer_UTF8("\xe2\x96\xbe"))};

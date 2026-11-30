@@ -445,3 +445,10 @@ Settings are saved with the song and undoable.
   - ◀▶ / ▶◀ stretch the wave wider or narrower; ▲▼ / ▼▲ make it bigger or smaller (also Up/Down keys, Alt+wheel).
   - Side arrows (or Left/Right keys) page through the wave.
   - Edit tabs: Silence, Gain, Fade In, Fade Out, Normalize, Reverse, Invert (Cmd+Z undoes).
+
+## Arrow keys: nudge and playhead
+
+- Click a region, then **Left / Right**: it moves one step per press.
+- **Nudge** drop-down (toolbar): Snap value, Bar, Beat, 1/8, 1/16, 1/32, 1/64, Tick, 10 ms, 1 ms, Sample (sample-exact). It also switches the arrows back to "select the next region" if you prefer that.
+- Click the ruler (or empty space): **Left / Right** move the playhead by the snap value, **Shift+Left / Right** by a bar. The playhead glows while the arrows control it.
+- AI Studio: finished tracks are in **My AI Tracks** (and the Music > Ynot AI Tracks folder).

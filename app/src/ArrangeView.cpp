@@ -779,6 +779,8 @@ private:
     int64_t snapped(int x) const { return ynot::snapTick(owner_.xToTick(x), owner_.gridTicks()); }
     void seek(const juce::MouseEvent& e) {
         if (e.x < owner_.laneX0()) return;
+        owner_.setPlayheadFocus(true);  // the arrow keys now move the playhead
+        owner_.grabKeyboardFocus();
         owner_.session_.seekToTick(snapped(e.x));
         owner_.repaint();
     }
@@ -991,8 +993,15 @@ public:
         // Playhead.
         const float px = static_cast<float>(owner_.tickToX(owner_.session_.positionTick()));
         if (px >= owner_.laneX0()) {
-            g.setColour(th.accent);
-            g.drawVerticalLine(static_cast<int>(px), 0.f, static_cast<float>(getHeight()));
+            if (owner_.playheadFocus_) {  // the arrow keys move it: shown bolder, with a glow
+                g.setColour(th.accent.withAlpha(0.25f));
+                g.fillRect(px - 3.f, 0.f, 7.f, static_cast<float>(getHeight()));
+                g.setColour(th.accent);
+                g.fillRect(px - 1.f, 0.f, 2.f, static_cast<float>(getHeight()));
+            } else {
+                g.setColour(th.accent);
+                g.drawVerticalLine(static_cast<int>(px), 0.f, static_cast<float>(getHeight()));
+            }
         }
     }
 
@@ -1005,6 +1014,7 @@ public:
             return;
         }
         auto hit = clipAt(e.position);
+        if (hit) owner_.setPlayheadFocus(false);  // a region clicked: the arrows nudge it
         drag_ = {};
         drag_.start = drag_.current = e.position;
         const bool addKey = (e.mods.isShiftDown() || e.mods.isCommandDown()) && !e.mods.isPopupMenu();
@@ -1104,8 +1114,10 @@ public:
         if (drag_.mode == DragMode::Marquee) {
             if (!drag_.moved) {  // a plain click on empty space
                 if (!drag_.additive) owner_.clearSelection();
-                if (laneAt(drag_.start))
+                if (laneAt(drag_.start)) {
                     owner_.session_.seekToTick(ynot::snapTick(owner_.xToTick(drag_.start.x), owner_.gridTicks()));
+                    owner_.setPlayheadFocus(true);
+                }
             }
         } else if (drag_.mode == DragMode::Fade) {
             commitFadeDrag();
@@ -3114,11 +3126,76 @@ bool ArrangeView::toggleRegionMute() {
     return true;
 }
 
+juce::String ArrangeView::nudgeName(NudgeUnit u) {
+    switch (u) {
+        case NudgeUnit::Grid: return "Snap value";
+        case NudgeUnit::Bar: return "Bar";
+        case NudgeUnit::Beat: return "Beat";
+        case NudgeUnit::Eighth: return "1/8";
+        case NudgeUnit::Sixteenth: return "1/16";
+        case NudgeUnit::ThirtySecond: return "1/32";
+        case NudgeUnit::SixtyFourth: return "1/64";
+        case NudgeUnit::Tick: return "Tick";
+        case NudgeUnit::Ms10: return "10 ms";
+        case NudgeUnit::Ms1: return "1 ms";
+        case NudgeUnit::Sample: return "Sample";
+    }
+    return {};
+}
+
 bool ArrangeView::nudgeSelection(int dir) {
     if (selection_.empty()) return false;
     const auto refs = selectionRefs();
-    const int64_t d = (gridTicks() > 0 ? gridTicks() : ynot::kTicksPerQuarter / 4) * dir;
-    session_.edit([&](ynot::Project& p) { ynot::moveClips(p, refs, d); });
+    const auto& pr = session_.project();
+    const int64_t q = ynot::kTicksPerQuarter;
+    int64_t ticks = 0;
+    double seconds = 0;
+    switch (nudgeUnit_) {
+        case NudgeUnit::Grid: ticks = gridTicks() > 0 ? gridTicks() : q / 4; break;
+        case NudgeUnit::Bar: ticks = pr.barTicks(); break;
+        case NudgeUnit::Beat: ticks = pr.beatTicks(); break;
+        case NudgeUnit::Eighth: ticks = q / 2; break;
+        case NudgeUnit::Sixteenth: ticks = q / 4; break;
+        case NudgeUnit::ThirtySecond: ticks = q / 8; break;
+        case NudgeUnit::SixtyFourth: ticks = q / 16; break;
+        case NudgeUnit::Tick: ticks = 1; break;
+        case NudgeUnit::Ms10: seconds = 0.010; break;
+        case NudgeUnit::Ms1: seconds = 0.001; break;
+        case NudgeUnit::Sample: break;  // one sample of each region's own recording
+    }
+    session_.edit([&](ynot::Project& p) {
+        if (nudgeUnit_ == NudgeUnit::Sample) ynot::nudgeClipsBySamples(p, refs, dir);
+        else if (ticks > 0) ynot::moveClips(p, refs, ticks * dir);
+        else ynot::nudgeClipsBySeconds(p, refs, seconds * dir);
+    });
+    repaint();
+    return true;
+}
+
+void ArrangeView::setPlayheadFocus(bool on) {
+    if (playheadFocus_ == on) return;
+    playheadFocus_ = on;
+    repaint();
+}
+
+bool ArrangeView::movePlayheadBy(int dir, bool bar) {
+    if (!session_.hasProject()) return false;
+    const auto& p = session_.project();
+    const int64_t step = bar ? p.barTicks() : (gridTicks() > 0 ? gridTicks() : p.beatTicks());
+    const int64_t now = session_.positionTick();
+    // From a spot between grid lines, the first press lands on the grid line in that direction.
+    int64_t to = dir > 0 ? (now / step + 1) * step : ((now + step - 1) / step - 1) * step;
+    to = std::max<int64_t>(0, to);
+    session_.seekToTick(to);
+    // Keep it in view.
+    const double laneW = getWidth() - laneX0();
+    const double x = tickToX(to);
+    if (x < laneX0() + 20 || x > getWidth() - 40) {
+        const double beat = static_cast<double>(to) / static_cast<double>(ynot::kTicksPerQuarter);
+        scrollBeat_ = std::max(0.0, beat - laneW * (dir > 0 ? 0.25 : 0.75) / pixelsPerBeat_);
+        userScrolled();
+    }
+    repaint();
     return true;
 }
 
@@ -3237,6 +3314,7 @@ void ArrangeView::selectAdjacentTrack(int dir) {
 }
 
 void ArrangeView::selectAdjacentRegion(int dir) {
+    setPlayheadFocus(false);
     const auto* t = session_.project().findTrack(focusedTrackId());
     if (!t) return;
     std::vector<std::pair<int64_t, std::string>> regions;
@@ -3332,8 +3410,15 @@ bool ArrangeView::keyPressed(const juce::KeyPress& key) {
         }
     if (key == juce::KeyPress(juce::KeyPress::upKey, 0, 0)) return selectAdjacentTrack(-1), true;
     if (key == juce::KeyPress(juce::KeyPress::downKey, 0, 0)) return selectAdjacentTrack(1), true;
-    if (key == juce::KeyPress(juce::KeyPress::leftKey, 0, 0)) return selectAdjacentRegion(-1), true;
-    if (key == juce::KeyPress(juce::KeyPress::rightKey, 0, 0)) return selectAdjacentRegion(1), true;
+    if (key == juce::KeyPress(juce::KeyPress::leftKey, 0, 0) || key == juce::KeyPress(juce::KeyPress::rightKey, 0, 0)) {
+        const int dir = key.getKeyCode() == juce::KeyPress::leftKey ? -1 : 1;
+        if (playheadFocus_) return movePlayheadBy(dir, false);  // after a click on the ruler / empty space
+        if (arrowsNudge_ && !selection_.empty()) return nudgeSelection(dir);
+        return selectAdjacentRegion(dir), true;
+    }
+    if (playheadFocus_ && (key == juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::shiftModifier, 0) ||
+                           key == juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0)))
+        return movePlayheadBy(key.getKeyCode() == juce::KeyPress::leftKey ? -1 : 1, true);
     if (musicalTyping_ || mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
     if (mods.isShiftDown()) {  // Logic's selection commands
         switch (juce::CharacterFunctions::toUpperCase(key.getTextCharacter())) {

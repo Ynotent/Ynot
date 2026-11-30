@@ -1,0 +1,63 @@
+#include <filesystem>
+
+#include "helpers.hpp"
+#include "test.hpp"
+
+using namespace ynot;
+
+TEST("nudge: audio regions move sample-exactly, finer than a tick") {
+    const auto dir = (std::filesystem::temp_directory_path() / "ynot-nudge-test").string();
+    Project p;
+    p.tempoBpm = 120;
+    AudioBuffer a;
+    a.sampleRate = 48000;
+    a.channels = 1;
+    a.samples.assign(48000, 0.1f);
+    const auto tid = addTrack(p, TrackKind::Audio, "Audio");
+    importAudioClip(p, dir, tid, a, kTicksPerQuarter * 4);
+    auto clip = [&] { return p.findTrack(tid)->audioClips.at(0); };
+    const auto id = clip().id;
+    const double s0 = audioClipSoundStart(p, clip());
+    for (int i = 0; i < 7; ++i) CHECK(nudgeClipsBySeconds(p, {{tid, id}}, 1.0 / 48000));  // +1 sample each
+    CHECK(std::abs((audioClipSoundStart(p, clip()) - s0) * 48000 - 7) < 0.01);
+    CHECK(nudgeClipsBySeconds(p, {{tid, id}}, -3.0 / 48000));
+    CHECK(std::abs((audioClipSoundStart(p, clip()) - s0) * 48000 - 4) < 0.01);
+    // Back to where it was: the offset is gone again.
+    CHECK(nudgeClipsBySeconds(p, {{tid, id}}, -4.0 / 48000));
+    CHECK(std::abs(audioClipSoundStart(p, clip()) - s0) < 1e-6);
+    CHECK_EQ(clip().startTick, kTicksPerQuarter * 4);
+    CHECK_EQ(clip().sourceOffsetFrames, int64_t(0));
+    // Never before the song start.
+    CHECK(nudgeClipsBySeconds(p, {{tid, id}}, -100.0));
+    CHECK(audioClipSoundStart(p, clip()) >= -1e-9);
+    std::filesystem::remove_all(dir);
+}
+
+TEST("nudge: playback follows a sample nudge exactly") {
+    const auto dir = (std::filesystem::temp_directory_path() / "ynot-nudge-test2").string();
+    Project p;
+    p.tempoBpm = 120;
+    AudioBuffer a;
+    a.sampleRate = 48000;
+    a.channels = 1;
+    a.samples.assign(4800, 0.f);
+    a.samples[0] = 1.f;  // a click on the first sample
+    const auto tid = addTrack(p, TrackKind::Audio, "Audio");
+    importAudioClip(p, dir, tid, a, kTicksPerQuarter);  // beat 2 = 0.5 s = frame 24000
+    const auto cid = p.findTrack(tid)->audioClips.at(0).id;
+    auto clickAt = [&] {
+        PackageMediaProvider media(dir);
+        BuiltinPluginHost host;
+        const auto out = renderProject(p, media, host, 48000, 0.0);
+        for (int64_t f = 0; f < out.frames(); ++f)
+            if (std::abs(out.samples[static_cast<size_t>(f * out.channels)]) > 0.1f) return f;
+        return int64_t(-1);
+    };
+    const auto f0 = clickAt();
+    CHECK_EQ(f0, int64_t(24000));
+    for (int i = 0; i < 5; ++i) nudgeClipsBySamples(p, {{tid, cid}}, 1);
+    CHECK_EQ(clickAt(), f0 + 5);
+    nudgeClipsBySamples(p, {{tid, cid}}, -7);
+    CHECK_EQ(clickAt(), f0 - 2);
+    std::filesystem::remove_all(dir);
+}
