@@ -35,6 +35,8 @@ private:
     Session& session_;
     const Theme& theme_;
     juce::Viewport viewport_;
+    // Arrows to page through the channels (always there, whatever fits).
+    juce::ArrowButton left_{"Scroll left", 0.5f, juce::Colour(0xffb8b8c8)}, right_{"Scroll right", 0.0f, juce::Colour(0xffb8b8c8)};
     juce::Component content_;
     std::vector<std::unique_ptr<Strip>> strips_;
     std::unique_ptr<Strip> master_;

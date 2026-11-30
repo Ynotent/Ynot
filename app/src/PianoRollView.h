@@ -74,6 +74,13 @@ private:
     juce::TextButton pointer_{"Pointer"}, pencil_{"Pencil"}, eraser_{"Eraser"}, quantize_{"Q  Quantize"}, legato_{"Legato"};
     juce::ComboBox snap_;
     juce::TextButton scoreButton_{"Score"};
+    // Page arrows: earlier / later bars, higher / lower notes (always there).
+    juce::ArrowButton left_{"Earlier", 0.5f, juce::Colour(0xffb8b8c8)}, right_{"Later", 0.0f, juce::Colour(0xffb8b8c8)},
+        up_{"Higher notes", 0.75f, juce::Colour(0xffb8b8c8)}, down_{"Lower notes", 0.25f, juce::Colour(0xffb8b8c8)};
+public:
+    double scrollTickForTesting() const { return scrollTick_; }
+    void pageForTesting(int dir) { auto& b = dir > 0 ? right_ : left_; if (b.onClick) b.onClick(); }
+private:
     ScoreView score_;
     bool scoreMode_ = false;
     juce::Rectangle<int> keysArea_, gridArea_, velArea_;

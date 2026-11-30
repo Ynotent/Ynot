@@ -19,6 +19,8 @@ struct ProjectEditors {
     static juce::Component* makeEventList(Session& s, const Theme& t, const std::string& trackId, const std::string& clipId);
     static juce::Component* makeProjectAudio(Session& s, const Theme& t);
     static juce::Component* makeAudioEditor(Session& s, const Theme& t, const std::string& trackId, const std::string& clipId);
+    // Self-test of the audio editor's stretch/height/page arrows; returns "" when all work.
+    static std::string audioEditorArrowTest(juce::Component* editor);
 };
 
 }  // namespace ynotapp

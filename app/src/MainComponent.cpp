@@ -2037,8 +2037,6 @@ void MainComponent::addAiItems(juce::PopupMenu& m) {
     m.addSectionHeader("Ynot AI (runs on this device)");
     m.addItem("Master Suite (master my song, live)...", hasSong, false, [this] { MasterSuitePanel::open(session_, theme_); });
     m.addItem("Mix Assistant (suggestions for each track)...", hasSong, false, [this] { MixAssistantPanel::show(session_, theme_); });
-    m.addItem("Music Video Maker (free, on this computer)...", hasSong, false, [this] { VideoEditor::show(session_, theme_); });
-    m.addItem("Visualizer Studio (visualizer video to post)...", hasSong, false, [this] { VisualizerStudio::show(session_, theme_); });
     m.addItem("Make an Original Idea from a Reference Song...", hasSong, false,
               [this] { InspirePanel::chooseReferenceAndShow(session_, theme_); });
     m.addItem("Detect Key & Chords...", hasSong, false, [this] { AiResultsPanel::detectKeyAndChords(session_, theme_); });

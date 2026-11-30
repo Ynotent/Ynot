@@ -882,6 +882,17 @@ MixerView::MixerView(Session& session, const Theme& theme) : session_(session), 
     viewport_.setViewedComponent(&content_, false);
     viewport_.setScrollBarsShown(false, true);
     addAndMakeVisible(viewport_);
+    auto page = [this](int dir) {
+        const auto pos = viewport_.getViewPosition();
+        const int step = std::max(kStripWidth, viewport_.getWidth() - kStripWidth);
+        viewport_.setViewPosition(std::max(0, pos.x + dir * step), pos.y);
+    };
+    left_.onClick = [page] { page(-1); };
+    right_.onClick = [page] { page(1); };
+    left_.setTooltip("Earlier channels");
+    right_.setTooltip("More channels");
+    addAndMakeVisible(left_);
+    addAndMakeVisible(right_);
     master_ = std::make_unique<Strip>(session_, theme_, std::string());
     master_->onOpenAssistant = [this] { if (onOpenAssistant) onOpenAssistant(); };
     addAndMakeVisible(*master_);
@@ -924,6 +935,8 @@ void MixerView::resized() {
     auto r = getLocalBounds().reduced(6);
     master_->setBounds(r.removeFromRight(kStripWidth));
     r.removeFromRight(8);
+    left_.setBounds(r.removeFromLeft(22).withSizeKeepingCentre(22, 40));
+    right_.setBounds(r.removeFromRight(22).withSizeKeepingCentre(22, 40));
     viewport_.setBounds(r);
     const int h = r.getHeight() - (static_cast<int>(strips_.size()) * kStripWidth > r.getWidth() ? 10 : 0);
     content_.setSize(static_cast<int>(strips_.size()) * kStripWidth, h);

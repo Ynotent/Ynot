@@ -1887,6 +1887,40 @@ public:
                 expect(av.automationVisible(), "A shows automation");
                 press('a', 0, 'a');
                 expect(!av.automationVisible(), "A again hides it");
+                {   // Page arrows: an 8-bar drum pattern shows a page of bars; > goes to the next page.
+                    std::string did;
+                    s.edit([&](ynot::Project& p) { did = ynot::addDrumTrack(p, 0, 8); });
+                    const auto* dt = s.project().findTrack(did);
+                    mc->openPatternForTesting(did, dt->midiClips[0].id);
+                    mc->resized();
+                    auto& sv = mc->stepsView();
+                    const int page = sv.pageStepsForTesting();
+                    sv.nextPageForTesting();
+                    expect(page > 0 && page < 128 && sv.firstStepForTesting() == page,
+                           "Step sequencer: long patterns page by bars, the arrow shows the next bars");
+                    s.undo();
+                    // Piano Roll: the right arrow moves to later bars.
+                    av.focusTrack(kid);
+                    s.seekToTick(0);
+                    press(juce::KeyPress::rightKey);
+                    press('p', 0, 'p');
+                    auto& pr = mc->pianoRoll();
+                    const double t0 = pr.scrollTickForTesting();
+                    pr.pageForTesting(1);
+                    expect(pr.scrollTickForTesting() > t0, "Piano Roll: the right arrow shows later bars");
+                    press('p', 0, 'p');
+                }
+                {   // Double-click an audio region: its wave docks at the bottom with stretch/height/page arrows.
+                    for (const auto& t : s.project().tracks)
+                        if (!t.audioClips.empty()) {
+                            auto* ed = mc->openAudioEditorForTesting(t.id, t.audioClips[0].id);
+                            expect(ed && ed->getY() > mc->getHeight() / 3, "Audio editor opens docked at the bottom");
+                            const auto why = ed ? ProjectEditors::audioEditorArrowTest(ed) : std::string("not open");
+                            if (!why.empty()) std::printf("    audio editor: %s\n", why.c_str());
+                            expect(why.empty(), "Audio editor: arrows stretch, enlarge and page the wave");
+                            break;
+                        }
+                }
                 {   // N: the selected MIDI region as a score; N again closes it.
                     av.focusTrack(kid);
                     s.seekToTick(0);

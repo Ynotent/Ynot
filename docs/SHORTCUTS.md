@@ -437,3 +437,11 @@ Goes on the Stereo Out and opens a full window. Everything is heard live while t
 - **Presets:** Clean Master, Hip-Hop: Punchy, Trap: Heavy 808, R&B: Smooth, Pop: Bright, Rock: Energy, EDM: Loud and Wide, Lo-fi: Warm and Dusty, Acoustic: Natural, Streaming (-14 LUFS), Loud Club, Vocal Forward.
 - **Compare (same loudness):** hear the song without the suite at the same loudness, for an honest before/after. **Suite on/off** bypasses it. Space plays and stops.
 Settings are saved with the song and undoable.
+
+## Page arrows and the audio editor
+
+- Step Sequencer, Piano Roll and Mixer: arrows at the panel edges move to the next/previous page (bars, notes or channels), so long loops are always reachable.
+- Double-click an audio region: its wave opens at the bottom (where the Piano Roll docks).
+  - ◀▶ / ▶◀ stretch the wave wider or narrower; ▲▼ / ▼▲ make it bigger or smaller (also Up/Down keys, Alt+wheel).
+  - Side arrows (or Left/Right keys) page through the wave.
+  - Edit tabs: Silence, Gain, Fade In, Fade Out, Normalize, Reverse, Invert (Cmd+Z undoes).

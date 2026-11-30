@@ -29,6 +29,28 @@ juce::String noteName(int note) {
 StepSequencerView::StepSequencerView(Session& session, const Theme& theme) : session_(session), theme_(theme) {
     title_.setFont(juce::FontOptions(theme.bodySize + 1.f, juce::Font::bold));
     addAndMakeVisible(title_);
+    prevPage_.setTooltip("Previous bars");
+    nextPage_.setTooltip("Next bars");
+    rowsUp_.setTooltip("Scroll the sounds up");
+    rowsDown_.setTooltip("Scroll the sounds down");
+    prevPage_.onClick = [this] { showPage(firstStep_ - pageSteps()); };
+    nextPage_.onClick = [this] { showPage(firstStep_ + pageSteps()); };
+    rowsUp_.onClick = [this] {
+        firstRow_ = std::max(0, firstRow_ - 1);
+        updatePaging();
+        repaint();
+    };
+    rowsDown_.onClick = [this] {
+        firstRow_ = std::min(std::max(0, static_cast<int>(rows().size()) - visibleRows()), firstRow_ + 1);
+        updatePaging();
+        repaint();
+    };
+    pageLabel_.setJustificationType(juce::Justification::centred);
+    pageLabel_.setColour(juce::Label::textColourId, theme.textMuted);
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&prevPage_, &nextPage_, &rowsUp_, &rowsDown_, &pageLabel_}) {
+        c->setMouseClickGrabsKeyboardFocus(false);
+        addAndMakeVisible(c);
+    }
     for (size_t i = 0; i < std::size(kBarChoices); ++i)
         bars_.addItem(juce::String(kBarChoices[i]) + (kBarChoices[i] == 1 ? " bar" : " bars"), static_cast<int>(i) + 1);
     bars_.onChange = [this] {
@@ -129,6 +151,7 @@ int StepSequencerView::steps() const {
 void StepSequencerView::open(const std::string& trackId, const std::string& clipId) {
     trackId_ = trackId;
     clipId_ = clipId;
+    firstStep_ = firstRow_ = 0;
     session_.setAuditionTrack(trackId);
     refresh();
 }
@@ -172,26 +195,72 @@ void StepSequencerView::refresh() {
     repaint();
 }
 
+int StepSequencerView::pageSteps() const {
+    const int n = std::max(1, steps());
+    const auto* c = clip();
+    const int64_t stepTicks = c ? std::max<int64_t>(1, c->steps.value_or(ynot::StepPattern{}).stepTicks) : 240;
+    const int perBar = std::max(1, static_cast<int>(session_.project().barTicks() / stepTicks));
+    const int fit = std::max(1, (gridArea_.getWidth() - kNameW) / 24);  // steps at least 24 px wide
+    if (n <= fit) return n;
+    return fit >= perBar ? fit / perBar * perBar : fit;  // whole bars per page
+}
+
+int StepSequencerView::visibleRows() const { return std::max(1, gridArea_.getHeight() / kRowH); }
+
+void StepSequencerView::showPage(int first) {
+    const int n = std::max(1, steps()), page = pageSteps();
+    firstStep_ = std::clamp(first, 0, std::max(0, (n - 1) / page * page));
+    updatePaging();
+    repaint();
+}
+
+void StepSequencerView::updatePaging() {
+    const int n = steps(), page = pageSteps();
+    if (firstStep_ >= n) firstStep_ = 0;
+    const bool paged = n > page;
+    prevPage_.setEnabled(paged && firstStep_ > 0);
+    nextPage_.setEnabled(paged && firstStep_ + page < n);
+    const auto* c = clip();
+    if (c && n > 0) {
+        const int64_t stepTicks = std::max<int64_t>(1, c->steps.value_or(ynot::StepPattern{}).stepTicks);
+        const int perBar = std::max(1, static_cast<int>(session_.project().barTicks() / stepTicks));
+        const int b0 = firstStep_ / perBar + 1, b1 = std::min(n, firstStep_ + page) - 1;
+        const int bars = (n + perBar - 1) / perBar;
+        pageLabel_.setText(paged ? "Bars " + juce::String(b0) + "-" + juce::String(b1 / perBar + 1) + " of " + juce::String(bars)
+                                 : juce::String(bars) + (bars == 1 ? " bar" : " bars"),
+                           juce::dontSendNotification);
+    } else {
+        pageLabel_.setText({}, juce::dontSendNotification);
+    }
+    const int nr = static_cast<int>(rows().size());
+    firstRow_ = std::clamp(firstRow_, 0, std::max(0, nr - visibleRows()));
+    rowsUp_.setEnabled(firstRow_ > 0);
+    rowsDown_.setEnabled(firstRow_ + visibleRows() < nr);
+}
+
 juce::Rectangle<int> StepSequencerView::nameBounds(int row) const {
-    return {gridArea_.getX(), gridArea_.getY() + row * kRowH, kNameW - 8, kRowH - 3};
+    const int local = row - firstRow_;
+    if (local < 0 || local >= visibleRows()) return {};
+    return {gridArea_.getX(), gridArea_.getY() + local * kRowH, kNameW - 8, kRowH - 3};
 }
 
 juce::Rectangle<int> StepSequencerView::cellBounds(int row, int step) const {
-    const int n = std::max(1, steps());
-    const float w = static_cast<float>(gridArea_.getWidth() - kNameW) / static_cast<float>(n);
-    const int x0 = gridArea_.getX() + kNameW + static_cast<int>(std::floor(w * static_cast<float>(step)));
-    const int x1 = gridArea_.getX() + kNameW + static_cast<int>(std::floor(w * static_cast<float>(step + 1)));
-    return {x0, gridArea_.getY() + row * kRowH, std::max(2, x1 - x0 - 3), kRowH - 3};
+    const int page = pageSteps(), local = step - firstStep_, lr = row - firstRow_;
+    if (local < 0 || local >= page || lr < 0 || lr >= visibleRows()) return {};
+    const float w = static_cast<float>(gridArea_.getWidth() - kNameW) / static_cast<float>(page);
+    const int x0 = gridArea_.getX() + kNameW + static_cast<int>(std::floor(w * static_cast<float>(local)));
+    const int x1 = gridArea_.getX() + kNameW + static_cast<int>(std::floor(w * static_cast<float>(local + 1)));
+    return {x0, gridArea_.getY() + lr * kRowH, std::max(2, x1 - x0 - 3), kRowH - 3};
 }
 
 StepSequencerView::Cell StepSequencerView::cellAt(juce::Point<int> p) const {
     if (!gridArea_.contains(p) || p.x < gridArea_.getX() + kNameW) return {};
-    const int row = (p.y - gridArea_.getY()) / kRowH;
-    if (row < 0 || row >= static_cast<int>(rows().size())) return {};
-    const int n = std::max(1, steps());
-    const float w = static_cast<float>(gridArea_.getWidth() - kNameW) / static_cast<float>(n);
-    const int step = static_cast<int>(static_cast<float>(p.x - gridArea_.getX() - kNameW) / w);
-    if (step < 0 || step >= n) return {};
+    const int row = (p.y - gridArea_.getY()) / kRowH + firstRow_;
+    if (row < firstRow_ || row >= static_cast<int>(rows().size())) return {};
+    const int n = std::max(1, steps()), page = pageSteps();
+    const float w = static_cast<float>(gridArea_.getWidth() - kNameW) / static_cast<float>(page);
+    const int step = static_cast<int>(static_cast<float>(p.x - gridArea_.getX() - kNameW) / w) + firstStep_;
+    if (step < firstStep_ || step >= n || step >= firstStep_ + page) return {};
     return {row, step};
 }
 
@@ -289,9 +358,9 @@ void StepSequencerView::velocityAt(juce::Point<int> pt, bool undoStep) {
     if (!c || r.empty()) return;
     const int row = std::clamp(selectedRow_, 0, static_cast<int>(r.size()) - 1);
     const int n = std::max(1, steps());
-    const float w = static_cast<float>(velocityArea_.getWidth() - kNameW) / static_cast<float>(n);
-    const int step = static_cast<int>(static_cast<float>(pt.x - velocityArea_.getX() - kNameW) / w);
-    if (step < 0 || step >= n) return;
+    const float w = static_cast<float>(velocityArea_.getWidth() - kNameW) / static_cast<float>(pageSteps());
+    const int step = static_cast<int>(static_cast<float>(pt.x - velocityArea_.getX() - kNameW) / w) + firstStep_;
+    if (step < firstStep_ || step >= n) return;
     const int note = r[static_cast<size_t>(row)];
     if (ynot::stepVelocity(*c, note, step) <= 0) return;  // only lit steps
     const float frac = 1.f - static_cast<float>(pt.y - velocityArea_.getY()) / static_cast<float>(std::max(1, velocityArea_.getHeight()));
@@ -364,6 +433,8 @@ void StepSequencerView::timerCallback() {
     play_.setButtonText(session_.isPlaying() ? "Stop" : "Play pattern");
     if (step != playStep_) {
         playStep_ = step;
+        // Follow the playhead: turn the page when it plays past what's shown.
+        if (step >= 0 && (step < firstStep_ || step >= firstStep_ + pageSteps())) showPage(step / pageSteps() * pageSteps());
         repaint(gridArea_);
     }
 }
@@ -380,15 +451,16 @@ void StepSequencerView::paint(juce::Graphics& g) {
     const auto* t = session_.project().findTrack(trackId_);
     const auto color = t ? Theme::hex(t->color) : theme_.primary;
     g.setFont(juce::FontOptions(theme_.bodySize - 1.f));
-    for (int row = 0; row < static_cast<int>(r.size()); ++row) {
+    const int lastRow = std::min(static_cast<int>(r.size()), firstRow_ + visibleRows());
+    const int lastStep = std::min(n, firstStep_ + pageSteps());
+    for (int row = firstRow_; row < lastRow; ++row) {
         auto nb = nameBounds(row);
-        if (nb.getBottom() > gridArea_.getBottom()) break;
         const bool muted = ynot::isRowMuted(*c, r[static_cast<size_t>(row)]);
         g.setColour(row == selectedRow_ ? theme_.primary.withAlpha(0.35f) : theme_.surfaceRaised.withAlpha(0.7f));
         g.fillRoundedRectangle(nb.toFloat(), 4.f);
         g.setColour(muted ? theme_.textMuted : theme_.text);
         g.drawText(noteName(r[static_cast<size_t>(row)]) + (muted ? "  (muted)" : ""), nb.reduced(8, 0), juce::Justification::centredLeft, true);
-        for (int s = 0; s < n; ++s) {
+        for (int s = firstStep_; s < lastStep; ++s) {
             const auto cb = cellBounds(row, s).toFloat();
             // Alternate shading by beat, so the grid reads in beats whatever the step size.
             const bool oddBeat = (static_cast<int64_t>(s) * pat.stepTicks / std::max<int64_t>(1, beat)) % 2 == 1;
@@ -429,12 +501,12 @@ void StepSequencerView::paint(juce::Graphics& g) {
         g.fillRoundedRectangle(velocityArea_.toFloat(), 4.f);
         g.setColour(theme_.textMuted);
         g.drawText("Velocity: " + noteName(note), velocityArea_.withWidth(kNameW - 8).reduced(8, 0), juce::Justification::centredLeft, true);
-        const float w = static_cast<float>(velocityArea_.getWidth() - kNameW) / static_cast<float>(std::max(1, n));
-        for (int s2 = 0; s2 < n; ++s2) {
+        const float w = static_cast<float>(velocityArea_.getWidth() - kNameW) / static_cast<float>(std::max(1, pageSteps()));
+        for (int s2 = firstStep_; s2 < std::min(n, firstStep_ + pageSteps()); ++s2) {
             const int v = ynot::stepVelocity(*c, note, s2);
             if (v <= 0) continue;
             const float h = static_cast<float>(velocityArea_.getHeight() - 4) * static_cast<float>(v) / 127.f;
-            const float x = static_cast<float>(velocityArea_.getX() + kNameW) + w * static_cast<float>(s2);
+            const float x = static_cast<float>(velocityArea_.getX() + kNameW) + w * static_cast<float>(s2 - firstStep_);
             g.setColour(color.withAlpha(0.85f));
             g.fillRect(x + w * 0.25f, static_cast<float>(velocityArea_.getBottom() - 2) - h, std::max(2.f, w * 0.5f), h);
         }
@@ -460,11 +532,22 @@ void StepSequencerView::resized() {
     header.removeFromRight(6);
     bars_.setBounds(header.removeFromRight(90));
     header.removeFromRight(8);
+    // Page arrows and where we are, next to the title.
+    nextPage_.setBounds(header.removeFromRight(26).reduced(2, 4));
+    pageLabel_.setBounds(header.removeFromRight(110));
+    prevPage_.setBounds(header.removeFromRight(26).reduced(2, 4));
+    header.removeFromRight(8);
     title_.setBounds(header);
     r.removeFromTop(8);
     velocityArea_ = r.getHeight() > kRowH * 6 + 60 ? r.removeFromBottom(54) : juce::Rectangle<int>();
     if (!velocityArea_.isEmpty()) r.removeFromBottom(6);
+    // Row arrows on the right edge.
+    auto side = r.removeFromRight(24);
+    r.removeFromRight(4);
+    rowsUp_.setBounds(side.removeFromTop(24).reduced(2));
+    rowsDown_.setBounds(side.removeFromBottom(24).reduced(2));
     gridArea_ = r;
+    updatePaging();
 }
 
 }  // namespace ynotapp

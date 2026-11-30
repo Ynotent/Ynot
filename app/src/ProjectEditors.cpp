@@ -388,7 +388,31 @@ public:
         };
         zoomIn_.onClick = [this] { zoom(2.0); };
         zoomOut_.onClick = [this] { zoom(0.5); };
+        wider_.onClick = [this] { zoom(1.5); };
+        narrower_.onClick = [this] { zoom(1.0 / 1.5); };
+        taller_.onClick = [this] { setHeightZoom(vZoom_ * 1.5f); };
+        shorter_.onClick = [this] { setHeightZoom(vZoom_ / 1.5f); };
+        left_.onClick = [this] { scrollBy(-0.9); };
+        right_.onClick = [this] { scrollBy(0.9); };
         for (auto* b : {&gain_, &play_, &stop_, &all_, &zoomIn_, &zoomOut_}) addAndMakeVisible(*b);
+        for (auto* b : {&wider_, &narrower_, &taller_, &shorter_}) {
+            b->setColour(juce::TextButton::buttonColourId, t.primary.withAlpha(0.35f));
+            addAndMakeVisible(*b);
+        }
+        wider_.setTooltip("Stretch the wave out (wider)");
+        narrower_.setTooltip("Squeeze the wave in (narrower)");
+        taller_.setTooltip("Make the wave bigger (taller)");
+        shorter_.setTooltip("Make the wave smaller (shorter)");
+        addAndMakeVisible(left_);
+        addAndMakeVisible(right_);
+        // Colourful edit tabs.
+        const juce::Colour tabCols[] = {juce::Colour(0xff6c7a89), juce::Colour(0xffe67e22), juce::Colour(0xff2ecc71), juce::Colour(0xffe74c3c),
+                                        juce::Colour(0xff3498db), juce::Colour(0xff9b59b6), juce::Colour(0xff1abc9c)};
+        int ci = 0;
+        for (auto* b : {&silence_, &gain_, &fadeIn_, &fadeOut_, &normalize_, &reverse_, &invert_}) {
+            b->setColour(juce::TextButton::buttonColourId, tabCols[ci++].withAlpha(0.8f));
+            b->setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+        }
         info_.setColour(juce::Label::textColourId, t.textMuted);
         addAndMakeVisible(info_);
         setWantsKeyboardFocus(true);
@@ -430,8 +454,17 @@ public:
             b->setBounds(bar.removeFromLeft(86).reduced(2, 0));
         zoomIn_.setBounds(bar.removeFromRight(40).reduced(2, 0));
         zoomOut_.setBounds(bar.removeFromRight(40).reduced(2, 0));
+        auto bar2 = r.removeFromTop(28);
+        bar2.removeFromTop(2);
+        for (auto* b : {&narrower_, &wider_}) b->setBounds(bar2.removeFromLeft(56).reduced(2, 0));
+        bar2.removeFromLeft(8);
+        for (auto* b : {&shorter_, &taller_}) b->setBounds(bar2.removeFromLeft(56).reduced(2, 0));
         info_.setBounds(r.removeFromBottom(22));
-        wave_ = r.reduced(0, 6);
+        auto w = r.reduced(0, 6);
+        left_.setBounds(w.removeFromLeft(22).withSizeKeepingCentre(22, 40));
+        right_.setBounds(w.removeFromRight(22).withSizeKeepingCentre(22, 40));
+        wave_ = w.reduced(4, 0);
+        updateArrows();
     }
 
     void paint(juce::Graphics& g) override {
@@ -449,7 +482,9 @@ public:
             const float x0 = frameToX(selA_), x1 = frameToX(selB_);
             g.fillRect(juce::Rectangle<float>(x0, static_cast<float>(wave_.getY()), std::max(1.f, x1 - x0), static_cast<float>(wave_.getHeight())));
         }
-        const float mid = static_cast<float>(wave_.getCentreY()), half = wave_.getHeight() / 2.f - 4;
+        juce::Graphics::ScopedSaveState clip(g);
+        g.reduceClipRegion(wave_);
+        const float mid = static_cast<float>(wave_.getCentreY()), half = (wave_.getHeight() / 2.f - 4) * vZoom_;
         g.setColour(theme_.border);
         g.drawHorizontalLine(static_cast<int>(mid), static_cast<float>(wave_.getX()), static_cast<float>(wave_.getRight()));
         g.setColour(theme_.secondary);
@@ -511,8 +546,10 @@ public:
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
         if (e.mods.isCommandDown()) zoom(w.deltaY > 0 ? 1.25 : 0.8, e.position.x);
         else {
+            if (e.mods.isAltDown()) return setHeightZoom(vZoom_ * (w.deltaY > 0 ? 1.15f : 1.f / 1.15f));
             viewStart_ = std::clamp<int64_t>(viewStart_ - static_cast<int64_t>((std::abs(w.deltaX) > 0 ? w.deltaX : w.deltaY) * viewLen_ * 0.3),
                                              0, std::max<int64_t>(0, frames() - viewLen_));
+            updateArrows();
             repaint();
         }
     }
@@ -528,6 +565,10 @@ public:
         if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) return apply(ynot::AudioEdit::Silence, 0), true;
         if (k == juce::KeyPress('=', cmd, 0)) return zoom(2.0), true;
         if (k == juce::KeyPress('-', cmd, 0)) return zoom(0.5), true;
+        if (k == juce::KeyPress::leftKey) return scrollBy(-0.9), true;
+        if (k == juce::KeyPress::rightKey) return scrollBy(0.9), true;
+        if (k == juce::KeyPress::upKey) return setHeightZoom(vZoom_ * 1.5f), true;
+        if (k == juce::KeyPress::downKey) return setHeightZoom(vZoom_ / 1.5f), true;
         return false;
     }
 
@@ -546,8 +587,34 @@ private:
         const int64_t centre = xToFrame(x);
         viewLen_ = std::clamp<int64_t>(static_cast<int64_t>(static_cast<double>(viewLen_) / factor), 16, std::max<int64_t>(16, frames()));
         viewStart_ = std::clamp<int64_t>(centre - viewLen_ / 2, 0, std::max<int64_t>(0, frames() - viewLen_));
+        updateArrows();
         repaint();
     }
+    void scrollBy(double pages) {
+        viewStart_ = std::clamp<int64_t>(viewStart_ + static_cast<int64_t>(pages * static_cast<double>(viewLen_)), 0,
+                                         std::max<int64_t>(0, frames() - viewLen_));
+        updateArrows();
+        repaint();
+    }
+    void setHeightZoom(float z) {
+        vZoom_ = std::clamp(z, 0.25f, 32.f);
+        updateInfo();
+        repaint();
+    }
+    void updateArrows() {
+        left_.setEnabled(viewStart_ > 0);
+        right_.setEnabled(viewStart_ + viewLen_ < frames());
+    }
+public:
+    // Self-test hooks.
+    void stretchForTesting(int dir) { (dir > 0 ? wider_ : narrower_).onClick(); }
+    void heightForTesting(int dir) { (dir > 0 ? taller_ : shorter_).onClick(); }
+    void pageForTesting(int dir) { (dir > 0 ? right_ : left_).onClick(); }
+    int64_t viewStartForTesting() const { return viewStart_; }
+    int64_t viewLenForTesting() const { return viewLen_; }
+    float heightZoomForTesting() const { return vZoom_; }
+    bool hasAudioForTesting() const { return audio_.has_value(); }
+private:
     void updateInfo() {
         if (!audio_) return;
         const double sr = audio_->sampleRate;
@@ -555,7 +622,7 @@ private:
                          juce::String(sr / 1000.0, 1) + " kHz";
         if (selB_ > selA_)
             s << "   |   Selected: sample " << selA_ << " to " << selB_ << " (" << juce::String(static_cast<double>(selB_ - selA_) / sr, 4) << " s)";
-        s << "   |   Drag to select, Shift-click to extend, Cmd+wheel to zoom down to single samples";
+        s << "   |   Wave size x" << juce::String(vZoom_, 1) << "   |   Drag to select, arrows to stretch / page, Cmd+wheel zooms to single samples";
         info_.setText(s, juce::dontSendNotification);
     }
     void apply(ynot::AudioEdit op, double gainDb) {
@@ -607,6 +674,10 @@ private:
     std::vector<std::pair<float, float>> peaks_;
     juce::Rectangle<int> wave_;
     int64_t viewStart_ = 0, viewLen_ = 0, selA_ = 0, selB_ = 0, anchor_ = 0;
+    float vZoom_ = 1.f;
+    juce::TextButton narrower_{juce::CharPointer_UTF8("\xe2\x96\xb6\xe2\x97\x80")}, wider_{juce::CharPointer_UTF8("\xe2\x97\x80\xe2\x96\xb6")},
+        shorter_{juce::CharPointer_UTF8("\xe2\x96\xbc\xe2\x96\xb2")}, taller_{juce::CharPointer_UTF8("\xe2\x96\xb2\xe2\x96\xbc")};
+    juce::ArrowButton left_{"Earlier", 0.5f, juce::Colour(0xffb8b8c8)}, right_{"Later", 0.0f, juce::Colour(0xffb8b8c8)};
     juce::TextButton play_{"Play"}, stop_{"Stop"}, all_{"All"}, silence_{"Silence"}, gain_{"Gain..."}, fadeIn_{"Fade In"},
         fadeOut_{"Fade Out"}, normalize_{"Normalize"}, reverse_{"Reverse"}, invert_{"Invert"}, zoomIn_{"+"}, zoomOut_{"-"};
     juce::Label info_;
@@ -620,6 +691,27 @@ juce::Component* ProjectEditors::makeEventList(Session& s, const Theme& t, const
 juce::Component* ProjectEditors::makeProjectAudio(Session& s, const Theme& t) { return new ProjectAudioPanel(s, t); }
 juce::Component* ProjectEditors::makeAudioEditor(Session& s, const Theme& t, const std::string& trackId, const std::string& clipId) {
     return new AudioEditorPanel(s, t, trackId, clipId);
+}
+
+std::string ProjectEditors::audioEditorArrowTest(juce::Component* c) {
+    auto* e = dynamic_cast<AudioEditorPanel*>(c);
+    if (!e) return "not an audio editor";
+    if (!e->hasAudioForTesting()) return "region audio missing";
+    const auto len0 = e->viewLenForTesting();
+    e->stretchForTesting(1);
+    if (!(e->viewLenForTesting() < len0)) return "stretch arrow did not widen the wave";
+    const auto st0 = e->viewStartForTesting();
+    e->pageForTesting(1);
+    if (!(e->viewStartForTesting() > st0)) return "right arrow did not page";
+    const auto st1 = e->viewStartForTesting();
+    e->pageForTesting(-1);
+    if (!(e->viewStartForTesting() < st1)) return "left arrow did not page back";
+    const float h0 = e->heightZoomForTesting();
+    e->heightForTesting(1);
+    if (!(e->heightZoomForTesting() > h0)) return "height arrow did not make the wave bigger";
+    e->heightForTesting(-1);
+    e->stretchForTesting(-1);
+    return {};
 }
 
 void ProjectEditors::showEventList(Session& s, const Theme& t, const std::string& trackId, const std::string& clipId) {

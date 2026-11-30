@@ -53,6 +53,21 @@ private:
     juce::Label swingLabel_{{}, "Swing"};
     juce::TextButton play_{"Play pattern"}, clear_{"Clear"}, newDrums_{"+ Drum track"}, humanize_{"Humanize"};
     juce::Rectangle<int> gridArea_, velocityArea_;
+    // Paging: long patterns show a page of bars at a time (arrows or auto-follow while playing);
+    // many rows scroll up and down.
+    juce::ArrowButton prevPage_{"Previous bars", 0.5f, juce::Colour(0xffb8b8c8)}, nextPage_{"Next bars", 0.0f, juce::Colour(0xffb8b8c8)},
+        rowsUp_{"Rows up", 0.75f, juce::Colour(0xffb8b8c8)}, rowsDown_{"Rows down", 0.25f, juce::Colour(0xffb8b8c8)};
+    juce::Label pageLabel_;
+    int firstStep_ = 0, firstRow_ = 0;
+    int pageSteps() const;   // steps shown at once
+    int visibleRows() const;
+    void showPage(int firstStep);
+    void updatePaging();
+public:
+    int firstStepForTesting() const { return firstStep_; }
+    int pageStepsForTesting() const { return pageSteps(); }
+    void nextPageForTesting() { if (nextPage_.onClick) nextPage_.onClick(); }
+private:
     int selectedRow_ = 0;      // the row the velocity graph shows
     bool velocityDrag_ = false;
     void rowMenu(int note);

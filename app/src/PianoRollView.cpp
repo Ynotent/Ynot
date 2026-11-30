@@ -62,6 +62,24 @@ PianoRollView::PianoRollView(Session& session, const Theme& theme) : session_(se
     scoreButton_.setWantsKeyboardFocus(false);
     scoreButton_.onClick = [this] { setScoreMode(!scoreMode_); };
     addAndMakeVisible(scoreButton_);
+    auto pageTime = [this](int dir) {
+        const double visibleTicks = gridArea_.getWidth() / pixelsPerBeat_ * ynot::kTicksPerQuarter;
+        scrollTick_ = std::max(0.0, scrollTick_ + dir * visibleTicks * 0.9);
+        repaint();
+    };
+    auto pagePitch = [this](int dir) {
+        const double rows = gridArea_.getHeight() / rowHeight_;
+        topPitch_ = std::clamp(topPitch_ + dir * rows * 0.75, rows, 127.0);
+        repaint();
+    };
+    left_.onClick = [pageTime] { pageTime(-1); };
+    right_.onClick = [pageTime] { pageTime(1); };
+    up_.onClick = [pagePitch] { pagePitch(1); };
+    down_.onClick = [pagePitch] { pagePitch(-1); };
+    for (auto* b : {&left_, &right_, &up_, &down_}) {
+        b->setWantsKeyboardFocus(false);
+        addAndMakeVisible(b);
+    }
     addChildComponent(score_);
     setWantsKeyboardFocus(true);
     setTool(Tool::Pointer);
@@ -204,6 +222,13 @@ void PianoRollView::resized() {
     velArea_ = r.removeFromBottom(kVelHeight).withTrimmedLeft(kKeysWidth);
     r.removeFromBottom(4);
     keysArea_ = r.removeFromLeft(kKeysWidth);
+    // Arrows: left / right on the bottom edge, up / down on the right edge.
+    auto side = r.removeFromRight(22);
+    up_.setBounds(side.removeFromTop(22).reduced(2));
+    down_.setBounds(side.removeFromBottom(22).reduced(2));
+    auto bottom = r.removeFromBottom(20);
+    left_.setBounds(bottom.removeFromLeft(26).reduced(3, 1));
+    right_.setBounds(bottom.removeFromRight(26).reduced(3, 1));
     gridArea_ = r;
 }
 

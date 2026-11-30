@@ -96,7 +96,14 @@ public:
         });
     }
     ArrangeView& arrange() { return arrange_; }
-    PianoRollView& pianoRoll() { return pianoRoll_; }  // for the key-command self test
+    PianoRollView& pianoRoll() { return pianoRoll_; }
+    StepSequencerView& stepsView() { return steps_; }
+    juce::Component* openAudioEditorForTesting(const std::string& t, const std::string& c) {
+        openAudioEditor(t, c);
+        resized();
+        return audioEditorShown() ? audioEditor_.get() : nullptr;
+    }
+    void openPatternForTesting(const std::string& t, const std::string& c) { openPattern(t, c); }  // for the key-command self test
     void showKeyboard(bool show) {
         keysButton_.setToggleState(show, juce::dontSendNotification);
         keyboard_.setVisible(show);  // stays "on" in Controller view too, so musical typing keeps working
