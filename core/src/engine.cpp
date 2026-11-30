@@ -1,4 +1,5 @@
 #include "ynot/engine.hpp"
+#include "ynot/master_suite.hpp"
 #include "ynot/factory.hpp"
 #include "ynot/sampler.hpp"
 
@@ -223,7 +224,8 @@ private:
 
 std::vector<std::string> BuiltinPluginHost::builtinIds() {
     std::vector<std::string> ids = {kBuiltinSynth, kBuiltinGain, kBuiltinFilter, kBuiltinDrums, kBuiltinTune, kBuiltinSampler,
-                                    kBuiltinReverb, kBuiltinDelay, kBuiltinEq, kBuiltinCompressor, kBuiltinLimiter};
+                                    kBuiltinReverb, kBuiltinDelay, kBuiltinEq, kBuiltinCompressor, kBuiltinLimiter,
+                                    kBuiltinMasterSuite};
     for (const auto& f : factoryPlugins()) ids.emplace_back(f.uid);
     return ids;
 }
@@ -238,6 +240,7 @@ std::unique_ptr<PluginProcessor> BuiltinPluginHost::load(const PluginInstance& p
     if (!isAvailable(p)) return nullptr;
     if (p.uid == kBuiltinSynth) return std::make_unique<BasicSynth>(p.params, sr);
     if (p.uid == kBuiltinDrums) return makeDrumKit(p.params, sr);
+    if (p.uid == kBuiltinMasterSuite) return makeMasterSuite(p.params, p.id, sr);
     if (p.uid == kBuiltinTune) return makePitchCorrector(p.params, sr);
     if (p.uid == kBuiltinSampler) return makeSampler(p.params, nullptr, sr);  // the engine supplies the sample
     if (p.uid == kBuiltinGain) return std::make_unique<GainFx>(p.params);

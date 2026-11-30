@@ -428,3 +428,12 @@ Both run on this device; the original audio is untouched.
 
 ## Score (N)
 Select a MIDI region and press **N** (or the **Score** button in the Piano Roll): the region in standard notation on a grand staff (treble from middle C up, bass below), with chords, rests, dotted values, ties across bar lines, ledger lines, and sharps or flats chosen from the region's key. The playhead follows and playing notes light up; click a note to hear it, click in a bar to move the playhead there; scroll for more lines. N again (or Score) goes back to the Piano Roll.
+
+## Master Suite (AI menu > Master Suite, or the Mixer's Stereo Out menu)
+Goes on the Stereo Out and opens a full window. Everything is heard live while the song plays.
+- **Spectrum:** before (blue) and after (glowing line), live. Drag the EQ's numbered handles on it (scroll a handle for width, double-click to flatten).
+- **Modules:** EQ (5 bands), Dynamics (3-band compression with adjustable splits), Imager (width per band), Exciter (harmonics, run at double rate so they stay clean, plus warmth), Maximizer (true-peak look-ahead limiter: Push, Ceiling, Release, Output). Turn each on or off; < > change the order (the Maximizer is always last).
+- **Meters:** In / Out peak, loudness (LUFS), gain reduction per band and for the Maximizer, stereo picture and correlation.
+- **Presets:** Clean Master, Hip-Hop: Punchy, Trap: Heavy 808, R&B: Smooth, Pop: Bright, Rock: Energy, EDM: Loud and Wide, Lo-fi: Warm and Dusty, Acoustic: Natural, Streaming (-14 LUFS), Loud Club, Vocal Forward.
+- **Compare (same loudness):** hear the song without the suite at the same loudness, for an honest before/after. **Suite on/off** bypasses it. Space plays and stops.
+Settings are saved with the song and undoable.

@@ -9,6 +9,7 @@
 #include "ynot/effects.hpp"
 #include "ynot/engine.hpp"
 #include "ynot/factory.hpp"
+#include "ynot/master_suite.hpp"
 #include "ynot/pitch_correct.hpp"
 #include "ynot/sampler.hpp"
 
@@ -105,6 +106,10 @@ std::map<std::string, std::vector<ParamSpec>> makeSpecs() {
                        P("rangeDb", "Range", 0, 90, 80, "dB")};
     m[kBuiltinDeEsser] = {Log(P("frequencyHz", "Frequency", 2000, 12000, 6500, "Hz")),
                           P("thresholdDb", "Threshold", -60, 0, -28, "dB"), P("rangeDb", "Range", 0, 24, 10, "dB")};
+    // The suite has its own window; these cover automation and the generic view.
+    m[kBuiltinMasterSuite] = {P("push", "Maximizer push", 0, 18, 4, "dB"), P("ceiling", "Ceiling", -6, 0, -1, "dB"),
+                              P("output", "Output", -12, 12, 0, "dB"), P("width2", "Width (mids)", 0, 2, 1.05),
+                              P("width3", "Width (highs)", 0, 2, 1.2)};
     m[kBuiltinPiano] = {Pct("tone", "Tone", 0.5), Pct("decay", "Sustain", 0.5), Pct("width", "Stereo width", 0.5), Pct("level", "Level", 0.35)};
     m[kBuiltinMallets] = {Menu("type", "Instrument", {"Marimba", "Vibraphone", "Bells", "Kalimba"}, 0), Pct("decay", "Ring", 0.5),
                           Pct("level", "Level", 0.4)};

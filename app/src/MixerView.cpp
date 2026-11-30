@@ -377,7 +377,7 @@ public:
                 m.addItem("Add Ynot EQ", [add] { add(ynot::kBuiltinEq, "Ynot EQ"); });
                 m.addItem("Add Ynot Compressor", [add] { add(ynot::kBuiltinCompressor, "Ynot Compressor"); });
                 m.addItem("Add Ynot Limiter", [add] { add(ynot::kBuiltinLimiter, "Ynot Limiter"); });
-                m.addItem("Mix Assistant: master it for me...", [this] { if (onOpenAssistant) onOpenAssistant(); });
+                m.addItem("Master Suite (master it, live)...", [this] { if (onOpenAssistant) onOpenAssistant(); });
                 m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(route_));
             };
             route_.setMouseClickGrabsKeyboardFocus(false);

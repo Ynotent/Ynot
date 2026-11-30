@@ -61,6 +61,7 @@ add_library(ynot_core STATIC
     core/src/loop_library.cpp
     core/src/markers.cpp
     core/src/score.cpp
+    core/src/master_suite.cpp
     core/src/visual_scenes.cpp
     core/src/mixassist.cpp
     core/src/inspire.cpp
@@ -140,6 +141,7 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_loop_library.cpp
         core/tests/test_markers.cpp
         core/tests/test_score.cpp
+        core/tests/test_master_suite.cpp
         core/tests/test_visual_scenes.cpp
         core/tests/test_inspire.cpp
         core/tests/test_packs.cpp

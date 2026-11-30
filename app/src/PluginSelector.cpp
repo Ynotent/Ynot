@@ -1,5 +1,7 @@
 #include "PluginSelector.h"
 
+#include "ynot/master_suite.hpp"
+
 #include <map>
 
 #include "ynot/demo.hpp"
@@ -53,6 +55,7 @@ const std::vector<Builtin>& builtinEffects() {
         {"Pitch", ynot::kBuiltinTune, "Ynot Tune"},
         {"Filter", ynot::kBuiltinFilter, "Lowpass"},
         {"Utility", ynot::kBuiltinGain, "Gain"},
+        {"Mastering", ynot::kBuiltinMasterSuite, "Ynot Master Suite"},
         };
         for (const auto& f : ynot::factoryPlugins())
             if (!f.instrument) out.push_back({f.category, f.uid, f.name});

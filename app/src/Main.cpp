@@ -30,6 +30,7 @@
 #include "PluginManager.h"
 #include "PreampPanel.h"
 #include "LoopBrowser.h"
+#include "MasterSuitePanel.h"
 #include "PlayControls.h"
 #include "YnotFolders.h"
 #include "VideoEditor.h"
@@ -1260,6 +1261,53 @@ static int runSmokeTest(const juce::File& dir) {
         copyDir.deleteRecursively();
     }
 
+    {   // Master Suite: on the Stereo Out, the song runs through it live; settings change the sound
+        // immediately (no rebuild), the ceiling holds, meters and spectrum feed fill, presets save.
+        const auto pid = MasterSuitePanel::ensureOnMaster(session);
+        bool onMaster = false;
+        for (const auto& x : session.project().masterInserts) onMaster |= x.id == pid && x.uid == ynot::kBuiltinMasterSuite;
+        expect(onMaster && MasterSuitePanel::ensureOnMaster(session) == pid, "Master Suite goes on the Stereo Out once");
+        auto live = ynot::masterSuiteLive(pid);
+        session.seekToTick(0);
+        session.play();
+        const int block = 512;
+        std::vector<float> silence(block), outL(block), outR(block);
+        const float* ins[2] = {silence.data(), silence.data()};
+        float* outs[2] = {outL.data(), outR.data()};
+        auto run = [&](int blocks, float& peak) {
+            peak = 0;
+            for (int b = 0; b < blocks; ++b) {
+                session.processForTesting(ins, 2, outs, 2, block);
+                for (int i = 0; i < block; ++i) peak = std::max({peak, std::abs(outL[static_cast<size_t>(i)]), std::abs(outR[static_cast<size_t>(i)])});
+            }
+        };
+        const uint32_t before = live->written.load();
+        float peak = 0;
+        run(200, peak);
+        const bool flowing = live->written.load() - before >= 200u * block && live->lufsOut.load() > -60.f;
+        expect(flowing && peak <= std::pow(10.0f, -1.0f / 20.f) + 1e-4f, "the song plays through the Master Suite live, under its -1 dB ceiling");
+        // Live change: louder output with the ceiling lowered to -6 dB: heard at once, nothing rebuilt.
+        auto s = ynot::MasterSuiteSettings::fromJson(session.project().masterInserts.back().params);
+        s.ceilingDb = -6;
+        live->setSettings(s);
+        run(100, peak);
+        expect(peak <= std::pow(10.0f, -6.0f / 20.f) + 1e-4f, "Master Suite changes are heard immediately while playing");
+        {
+            MasterSuitePanel panel(session, Theme::load(), pid);
+            panel.applyPreset(1);  // Hip-Hop
+            const auto saved = ynot::MasterSuiteSettings::fromJson(session.project().masterInserts.back().params);
+            expect(saved == ynot::masterSuitePresets()[1].settings, "a Master Suite preset is applied and saved with the song");
+            panel.selectModule(0);
+            panel.feedForTesting();
+        }
+        session.stop();
+        session.edit([&](ynot::Project& p) {
+            p.masterInserts.erase(std::remove_if(p.masterInserts.begin(), p.masterInserts.end(),
+                                                 [&](const ynot::PluginInstance& x) { return x.id == pid; }),
+                                  p.masterInserts.end());
+        });
+    }
+
     session.save();
     auto reopened = ynot::loadProjectPackage(dir.getFullPathName().toStdString());
     expect(ynot::projectToJson(reopened) == ynot::projectToJson(session.project()), "save/reopen is lossless");
@@ -2183,6 +2231,23 @@ public:
                         shot->setSize(960, 540);
                         aiPanel_ = std::move(shot);
                     }
+                }
+                if (which == "mastersuite") {  // the Master Suite with the demo playing through it (Hip-Hop preset)
+                    const auto pid = MasterSuitePanel::ensureOnMaster(*session_);
+                    session_->seekToTick(0);
+                    session_->play();
+                    std::vector<float> silence(512), oL(512), oR(512);
+                    const float* ins[2] = {silence.data(), silence.data()};
+                    float* outs[2] = {oL.data(), oR.data()};
+                    auto panel = std::make_unique<MasterSuitePanel>(*session_, panelTheme, pid);
+                    panel->applyPreset(1);
+                    for (int b = 0; b < 120; ++b) session_->processForTesting(ins, 2, outs, 2, 512);
+                    panel->setSize(1200, 780);
+                    panel->selectModule(args.contains("--expanded") ? 0 : 4);
+                    panel->feedForTesting();
+                    for (int b = 0; b < 4; ++b) session_->processForTesting(ins, 2, outs, 2, 512);
+                    panel->feedForTesting();
+                    aiPanel_ = std::move(panel);
                 }
                 if (which == "controller") {  // the Controller view with a chord, a pad and two knobs moving
                     for (auto m : {juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)),

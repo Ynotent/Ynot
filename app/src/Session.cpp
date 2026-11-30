@@ -491,9 +491,15 @@ private:
 
 std::unique_ptr<ynot::PluginProcessor> ProcessorCache::load(const ynot::PluginInstance& p, double sr, int maxBlock) {
     if (p.format != ynot::PluginFormat::Builtin) return inner_.load(p, sr, maxBlock);  // the plugin host keeps these
-    const std::string key = p.id + "|" + p.uid + "|" + p.params.dump() + "|" + std::to_string(sr) + "|" + std::to_string(maxBlock);
+    // The Master Suite takes new settings live (no new processor, nothing resets while you tweak).
+    const bool live = p.uid == ynot::kBuiltinMasterSuite;
+    const std::string key = p.id + "|" + p.uid + "|" + (live ? std::string() : p.params.dump()) + "|" + std::to_string(sr) + "|" +
+                            std::to_string(maxBlock);
     used_.insert(key);
-    if (auto it = cache_.find(key); it != cache_.end()) return std::make_unique<CachedRef>(it->second);
+    if (auto it = cache_.find(key); it != cache_.end()) {
+        if (live) ynot::masterSuiteLive(p.id)->setSettings(ynot::MasterSuiteSettings::fromJson(p.params));
+        return std::make_unique<CachedRef>(it->second);
+    }
     std::shared_ptr<ynot::PluginProcessor> proc = inner_.load(p, sr, maxBlock);
     if (!proc) return nullptr;
     cache_[key] = proc;

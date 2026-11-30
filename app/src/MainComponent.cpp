@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 
 #include "LoopBrowser.h"
+#include "MasterSuitePanel.h"
 
 #include "YnotFolders.h"
 
@@ -112,8 +113,8 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
     exportButton_.setTooltip("Export the song as WAV, FLAC, M4A... (Cmd/Ctrl+E)");
     exportButton_.onClick = [this] { ExportPanel::show(session_, theme_); };
     addChildComponent(mixer_);
-    mixer_.onOpenAssistant = [this] { MixAssistantPanel::show(session_, theme_); };
-    inspector_.onOpenAssistant = [this] { MixAssistantPanel::show(session_, theme_); };
+    mixer_.onOpenAssistant = [this] { MasterSuitePanel::open(session_, theme_); };
+    inspector_.onOpenAssistant = [this] { MasterSuitePanel::open(session_, theme_); };
     mixerButton_.setTooltip("Show the mixer (X)");
     mixerButton_.onClick = [this] { toggleMixer(); };
     addTrackButton_.onClick = [this] {
@@ -2034,7 +2035,8 @@ void MainComponent::newSamplerTrack() {
 void MainComponent::addAiItems(juce::PopupMenu& m) {
     const bool hasSong = session_.hasProject();
     m.addSectionHeader("Ynot AI (runs on this device)");
-    m.addItem("Mix Assistant (mix and master my song)...", hasSong, false, [this] { MixAssistantPanel::show(session_, theme_); });
+    m.addItem("Master Suite (master my song, live)...", hasSong, false, [this] { MasterSuitePanel::open(session_, theme_); });
+    m.addItem("Mix Assistant (suggestions for each track)...", hasSong, false, [this] { MixAssistantPanel::show(session_, theme_); });
     m.addItem("Music Video Maker (free, on this computer)...", hasSong, false, [this] { VideoEditor::show(session_, theme_); });
     m.addItem("Visualizer Studio (visualizer video to post)...", hasSong, false, [this] { VisualizerStudio::show(session_, theme_); });
     m.addItem("Make an Original Idea from a Reference Song...", hasSong, false,

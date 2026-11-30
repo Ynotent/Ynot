@@ -1,5 +1,7 @@
 #include "PluginWindow.h"
 
+#include "MasterSuitePanel.h"
+
 #include <cmath>
 
 #include "TunePanel.h"
@@ -79,6 +81,10 @@ bool openPluginWindow(Session& session, const Theme& theme, const std::string& p
     const auto* pl = findPlugin(session.project(), pid, &trackId);
     if (!pl) return false;
     if (pl->format != ynot::PluginFormat::Builtin) return session.pluginHost().openEditor(pid);
+    if (pl->uid == ynot::kBuiltinMasterSuite) {  // its own full window
+        MasterSuitePanel::show(session, theme, pid);
+        return true;
+    }
     if (pl->uid == ynot::kBuiltinTune && !trackId.empty()) {  // has its own panel with the pitch display
         TunePanel::show(session, theme, trackId, pid);
         return true;
