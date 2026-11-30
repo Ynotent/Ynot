@@ -196,7 +196,9 @@ void AiEngine::start() {
 #else
     const bool apple = false;
 #endif
-    const auto cmd = ynot::aiServerCommand(findUv().getFullPathName().toStdString(), dir().getFullPathName().toStdString(), port_, apple);
+    const auto cmd = ynot::aiServerCommand(findUv().getFullPathName().toStdString(), dir().getFullPathName().toStdString(), port_, apple,
+                                           memorySaver());
+    log(memorySaver() ? "Memory saver on (lighter engine setup)." : "Memory saver off (full engine setup).");
     log("$ " + juce::String(cmd.label) + " (first start downloads the models, about 10 GB, once)");
     server_ = std::make_unique<juce::ChildProcess>();
     if (!server_->start(commandArgv(cmd), juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr)) {
@@ -242,6 +244,21 @@ void AiEngine::watchServer() {
         } else {
             juce::Thread::sleep(100);
         }
+    }
+}
+
+bool AiEngine::memorySaver() const {
+    const auto f = dir().getChildFile("memory-mode.txt");
+    if (f.existsAsFile()) return f.loadFileAsString().trim() != "full";
+    return juce::SystemStats::getMemorySizeInMegabytes() <= 18 * 1024;
+}
+
+void AiEngine::setMemorySaver(bool on) {
+    dir().createDirectory();
+    dir().getChildFile("memory-mode.txt").replaceWithText(on ? "saver" : "full");
+    if (server_ || state_.load() == State::Ready || state_.load() == State::Starting) {
+        stop();
+        juce::Thread::launch([this] { start(); });
     }
 }
 

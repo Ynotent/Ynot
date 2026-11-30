@@ -31,6 +31,9 @@ public:
     void setUp(std::function<void(bool ok, juce::String tail)> done);
     void start();  // the server (no-op when ready/starting)
     void stop();
+    // Memory saver (default on computers with 16 GB or less): a lighter engine setup.
+    bool memorySaver() const;
+    void setMemorySaver(bool on);  // restarts a running engine
     bool busy() const { return setupRunning_.load(); }
 
     // Log lines from setup, the server and jobs (also saved to dir()/log.txt).

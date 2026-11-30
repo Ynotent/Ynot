@@ -149,7 +149,7 @@ private:
     // header
     juce::Label title_, subtitle_, enginePill_;
     juce::TextButton engineButton_{"Set Up AI Engine"}, logButton_{"Log"};
-    juce::ComboBox pageBox_;
+    juce::ComboBox pageBox_, memoryBox_;
     juce::TextButton tabs_[4] = {juce::TextButton("Generate"), juce::TextButton("Stems"), juce::TextButton("Analyze"),
                                  juce::TextButton(juce::CharPointer_UTF8("\xe2\x99\xab My AI Tracks"))};
     juce::TextButton openFolder_{"Show folder"}, refreshLibrary_{"Refresh"};

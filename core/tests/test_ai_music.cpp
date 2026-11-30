@@ -118,6 +118,9 @@ TEST("ai music: setup and commands point inside the engine folder") {
     bool mlx = false;
     for (const auto& [k, v] : server.env) mlx = mlx || (k == "ACESTEP_LM_BACKEND" && v == "mlx");
     CHECK(mlx);
+    bool saver = false;
+    for (const auto& [k, v] : aiServerCommand("/u/uv", "/e", 8123, true, true).env) saver = saver || (k == "ACESTEP_SAVE_MEMORY" && v == "1");
+    CHECK(saver);
     const auto st = exactStemsCommand("/e", "/in.wav", "/out");
     CHECK_EQ(st.argv.front(), aiEnginePython("/e"));
     CHECK(exactStemsScript().find("htdemucs_6s") != std::string::npos);

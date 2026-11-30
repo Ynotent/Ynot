@@ -336,7 +336,7 @@ std::vector<ToolCommand> aiSetupCommands(const std::string& uv, const std::strin
     return c;
 }
 
-ToolCommand aiServerCommand(const std::string& uv, const std::string& engineDir, int port, bool appleSilicon) {
+ToolCommand aiServerCommand(const std::string& uv, const std::string& engineDir, int port, bool appleSilicon, bool memorySaver) {
     ToolCommand c;
     c.label = "Starting the AI music engine";
     c.cwd = aiEngineCodeDir(engineDir);
@@ -351,6 +351,13 @@ ToolCommand aiServerCommand(const std::string& uv, const std::string& engineDir,
              {"DO_NOT_TRACK", "1"}};
     if (appleSilicon) c.env.push_back({"ACESTEP_LM_BACKEND", "mlx"});
     else c.env.push_back({"ACESTEP_LM_BACKEND", "pt"});
+    if (memorySaver) {
+        c.env.push_back({"ACESTEP_SAVE_MEMORY", "1"});
+        c.env.push_back({"ACESTEP_MLX_VAE_CHUNK", "128"});
+        c.env.push_back({"MAX_MPS_VRAM", "8"});
+        c.env.push_back({"MAX_CUDA_VRAM", "8"});
+        c.env.push_back({"PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.7"});
+    }
     return c;
 }
 

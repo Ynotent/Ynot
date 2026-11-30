@@ -617,6 +617,19 @@ AiStudioPanel::AiStudioPanel(Session& session, const Theme& theme) : session_(se
     };
     addAndMakeVisible(engineButton_);
     addAndMakeVisible(logButton_);
+    memoryBox_.addItem("Memory: Saver (16 GB Macs)", 1);
+    memoryBox_.addItem("Memory: Full (more RAM, faster)", 2);
+    memoryBox_.setSelectedId(AiEngine::get().memorySaver() ? 1 : 2, juce::dontSendNotification);
+    memoryBox_.setTooltip("Saver loads a lighter AI engine so it fits next to your other apps on a 16 GB Mac. "
+                          "Changing it restarts the engine.");
+    memoryBox_.onChange = [this] {
+        AiEngine::get().setMemorySaver(memoryBox_.getSelectedId() == 1);
+        status_.setText(memoryBox_.getSelectedId() == 1 ? "Memory saver on: the engine restarts lighter."
+                                                        : "Full memory: the engine restarts with its full setup.",
+                        juce::dontSendNotification);
+    };
+    styleCombo(memoryBox_);
+    addAndMakeVisible(memoryBox_);
 
     pageBox_.addItem("Generate", 1);
     pageBox_.addItem("Stems", 2);
@@ -937,12 +950,14 @@ void AiStudioPanel::paint(juce::Graphics& g) {
 void AiStudioPanel::resized() {
     auto r = getLocalBounds();
     auto head = r.removeFromTop(72).reduced(18, 10);
-    auto right = head.removeFromRight(420);
+    auto right = head.removeFromRight(670);
     logButton_.setBounds(right.removeFromRight(60).withSizeKeepingCentre(60, 30));
     right.removeFromRight(8);
     engineButton_.setBounds(right.removeFromRight(170).withSizeKeepingCentre(170, 30));
     right.removeFromRight(10);
     enginePill_.setBounds(right.removeFromRight(160).withSizeKeepingCentre(160, 26));
+    right.removeFromRight(10);
+    memoryBox_.setBounds(right.removeFromRight(230).withSizeKeepingCentre(230, 28));
     title_.setBounds(head.removeFromTop(30));
     subtitle_.setBounds(head);
     r.reduce(16, 10);

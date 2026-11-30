@@ -103,7 +103,10 @@ std::string aiEngineCodeDir(const std::string& engineDir);
 std::string aiEnginePython(const std::string& engineDir);
 bool aiEngineInstalledAt(const std::string& engineDir);  // the code and its environment exist
 // The local server (127.0.0.1:port). `appleSilicon` uses the MLX backend.
-ToolCommand aiServerCommand(const std::string& uv, const std::string& engineDir, int port, bool appleSilicon);
+// `memorySaver` (for 16 GB computers): the engine's save-memory mode, smaller decode chunks
+// and a memory cap, so it picks a lighter setup and leaves room for the other apps.
+ToolCommand aiServerCommand(const std::string& uv, const std::string& engineDir, int port, bool appleSilicon,
+                            bool memorySaver = false);
 // Exact 6-stem separation of a WAV into `outDir`/<stem>.wav (32-bit float), same length.
 ToolCommand exactStemsCommand(const std::string& engineDir, const std::string& inputWav, const std::string& outDir);
 std::string exactStemsScript();
