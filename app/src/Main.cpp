@@ -960,6 +960,22 @@ static int runSmokeTest(const juce::File& dir) {
         expect(ids.size() == 4 && session.project().tracks.size() == tracksBefore + 5 && credit &&
                    credit->status == ynot::ClearanceStatus::Original && ynot::unclearedCount(session.project()) == before,
                "an original idea becomes 4 editable tracks or a sample, credited as original (nothing to clear)");
+        {   // Sounds: your original's real sounds (a drum break + keys stand in for the user's song).
+            auto song = ynot::renderPackSound("breaks/lofi-84", 48000);
+            const auto keys = ynot::renderPackSound("loops/late-night-keys", 48000);
+            for (size_t i = 0; i < std::min(song.samples.size(), keys.samples.size()); ++i) song.samples[i] += keys.samples[i];
+            const auto kit = ynot::extractReferenceKit(song);
+            const size_t n0 = session.project().tracks.size();
+            const auto kitIds = session.addIdea(idea, false, "My song", &kit);
+            bool allSamplers = kitIds.size() == 4;
+            for (const auto& id : kitIds) allSamplers = allSamplers && ynot::samplerOf(session.project(), id);
+            const auto heard = ynot::renderIdeaWithKit(idea, kit, 48000);
+            float pk = 0;
+            for (float v : heard.samples) pk = std::max(pk, std::abs(v));
+            expect(kit.valid() && kit.kick.frames() > 0 && allSamplers && session.project().tracks.size() == n0 + 4 && pk > 0.05f,
+                   "an idea plays with drum hits and tones cut from the user's original");
+            session.undo();
+        }
         const auto pack = session.addPackSoundToSampler("breaks/lofi-84");
         const auto clip = session.addPackSoundAsClip("loops/late-night-keys");
         expect(!pack.empty() && !clip.empty() && ynot::unclearedCount(session.project()) == before,

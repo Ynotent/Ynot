@@ -195,8 +195,19 @@ void ClearancePanel::show(Session& session, const Theme& theme) {
 
 // ================================================================ inspired by
 
-InspirePanel::InspirePanel(Session& session, const Theme& theme, ynot::ReferenceProfile ref, std::string referenceName)
-    : session_(session), theme_(theme), ref_(std::move(ref)), refName_(std::move(referenceName)) {
+InspirePanel::InspirePanel(Session& session, const Theme& theme, ynot::ReferenceProfile ref, std::string referenceName,
+                           std::shared_ptr<const ynot::ReferenceKit> kit)
+    : session_(session), theme_(theme), ref_(std::move(ref)), refName_(std::move(referenceName)), kit_(std::move(kit)) {
+    sounds_.addItem("Sounds: Ynot synths and drums", 1);
+    sounds_.addItem("Sounds: your original's real sounds", 2);
+    sounds_.setItemEnabled(2, kit_ != nullptr);
+    sounds_.setSelectedId(1, juce::dontSendNotification);
+    sounds_.onChange = [this] {
+        session_.stopPreview();
+        preview_.setButtonText("Preview");
+        status_.setText(kitInUse() ? "Drums and tones cut from your original play the idea." : juce::String(),
+                        juce::dontSendNotification);
+    };
     for (int b : {2, 4, 8}) bars_.addItem(juce::String(b) + " bars", b);
     bars_.setSelectedId(4, juce::dontSendNotification);
     bars_.onChange = [this] { generate(idea_.seed); };
@@ -207,28 +218,29 @@ InspirePanel::InspirePanel(Session& session, const Theme& theme, ynot::Reference
             preview_.setButtonText("Preview");
             return;
         }
-        session_.previewAudio(ynot::renderIdea(idea_, session_.sampleRate()));
+        session_.previewAudio(kitInUse() ? ynot::renderIdeaWithKit(idea_, *kitInUse(), session_.sampleRate())
+                                         : ynot::renderIdea(idea_, session_.sampleRate()));
         preview_.setButtonText("Stop preview");
     };
     another_.onClick = [this] { generate(idea_.seed + 101); };
     addTracks_.onClick = [this] {
         session_.stopPreview();
-        const auto ids = session_.addIdea(idea_, useTempo_.getToggleState(), refName_);
+        const auto ids = session_.addIdea(idea_, useTempo_.getToggleState(), refName_, kitInUse());
         status_.setText("Added " + juce::String(static_cast<int>(ids.size())) + " tracks at the playhead. Edit them like any MIDI.",
                         juce::dontSendNotification);
     };
     toSampler_.onClick = [this] {
         session_.stopPreview();
-        session_.ideaToSampler(idea_, refName_);
+        session_.ideaToSampler(idea_, refName_, kitInUse());
         status_.setText("Added a Ynot Sampler track with the idea chopped onto 16 pads.", juce::dontSendNotification);
     };
     close_.onClick = [this] { closeDialog(*this); };
-    for (juce::Component* c : std::initializer_list<juce::Component*>{&bars_, &useTempo_, &preview_, &another_, &addTracks_,
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&bars_, &sounds_, &useTempo_, &preview_, &another_, &addTracks_,
                                                                         &toSampler_, &close_, &status_})
         addAndMakeVisible(c);
     status_.setColour(juce::Label::textColourId, theme.secondary);
     generate(static_cast<uint32_t>(juce::Time::currentTimeMillis() & 0xffff) + 1);
-    setSize(640, 400);
+    setSize(860, 400);
 }
 
 InspirePanel::~InspirePanel() { session_.stopPreview(); }
@@ -300,6 +312,8 @@ void InspirePanel::resized() {
     row.removeFromLeft(8);
     bars_.setBounds(row.removeFromLeft(90));
     row.removeFromLeft(8);
+    sounds_.setBounds(row.removeFromLeft(270));
+    row.removeFromLeft(8);
     useTempo_.setBounds(row);
 }
 
@@ -313,13 +327,14 @@ void InspirePanel::chooseReferenceAndShow(Session& session, const Theme& theme) 
                              const auto f = fc.getResult();
                              if (f == juce::File()) return;
                              session.analyzeReferenceFile(f, [&session, &theme, name = f.getFileNameWithoutExtension()](
-                                                                 const ynot::ReferenceProfile& ref, const juce::String& err) {
+                                                                 const ynot::ReferenceProfile& ref,
+                                                                 std::shared_ptr<const ynot::ReferenceKit> kit, const juce::String& err) {
                                  if (err.isNotEmpty()) {
                                      juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                                             "Can't read the reference", err);
                                      return;
                                  }
-                                 launch(new InspirePanel(session, theme, ref, name.toStdString()),
+                                 launch(new InspirePanel(session, theme, ref, name.toStdString(), kit),
                                         "Ynot AI - Original Idea", theme);
                              });
                          });

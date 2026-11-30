@@ -12,6 +12,7 @@
 #include "ynot/edit.hpp"
 #include "ynot/effects.hpp"
 #include "ynot/inspire.hpp"
+#include "ynot/reference_kit.hpp"
 #include "ynot/engine.hpp"
 #include "ynot/json.hpp"
 #include "ynot/loudness.hpp"

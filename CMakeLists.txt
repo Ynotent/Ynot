@@ -65,6 +65,7 @@ add_library(ynot_core STATIC
     core/src/visual_scenes.cpp
     core/src/mixassist.cpp
     core/src/inspire.cpp
+    core/src/reference_kit.cpp
     core/src/packs.cpp
     core/src/drums.cpp
     core/src/pitch_correct.cpp
@@ -144,6 +145,7 @@ if(YNOT_BUILD_TESTS)
         core/tests/test_master_suite.cpp
         core/tests/test_visual_scenes.cpp
         core/tests/test_inspire.cpp
+        core/tests/test_reference_kit.cpp
         core/tests/test_packs.cpp
         core/tests/test_tempo.cpp
         core/tests/test_loop.cpp

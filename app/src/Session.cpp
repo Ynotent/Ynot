@@ -1333,30 +1333,53 @@ juce::String Session::exportClearanceSheet(const juce::File& csv) const {
 }
 
 void Session::analyzeReferenceFile(const juce::File& file,
-                                   std::function<void(const ynot::ReferenceProfile&, const juce::String&)> done) {
+                                   std::function<void(const ynot::ReferenceProfile&, std::shared_ptr<const ynot::ReferenceKit>,
+                                                      const juce::String&)> done) {
+    struct Result {
+        ynot::ReferenceProfile profile;
+        std::shared_ptr<const ynot::ReferenceKit> kit;
+        juce::String error;
+    };
     runInBackground(
         [file] {
-            std::pair<ynot::ReferenceProfile, juce::String> r;
+            Result r;
             const auto d = decodeAudioFile(file);
-            if (!d.ok) r.second = d.error;
-            else r.first = ynot::analyzeReference(d.audio);  // the audio itself is dropped here
+            if (!d.ok) r.error = d.error;
+            else {
+                r.profile = ynot::analyzeReference(d.audio);
+                auto kit = std::make_shared<ynot::ReferenceKit>(ynot::extractReferenceKit(d.audio));
+                if (kit->valid()) r.kit = std::move(kit);
+            }
             return r;
         },
-        [done](std::pair<ynot::ReferenceProfile, juce::String> r) { done(r.first, r.second); });
+        [done](Result r) { done(r.profile, r.kit, r.error); });
 }
 
-std::vector<std::string> Session::addIdea(const ynot::InspiredIdea& idea, bool useIdeaTempo, const std::string& referenceName) {
+std::vector<std::string> Session::addIdea(const ynot::InspiredIdea& idea, bool useIdeaTempo, const std::string& referenceName,
+                                          const ynot::ReferenceKit* kit) {
     std::vector<std::string> ids;
     const int64_t at = positionTick() / std::max<int64_t>(1, project_.barTicks()) * project_.barTicks();
     edit([&](ynot::Project& p) {
-        ids = ynot::addIdeaTracks(p, idea, at, useIdeaTempo);
-        juce::ignoreUnused(referenceName);
+        if (!kit) {
+            ids = ynot::addIdeaTracks(p, idea, at, useIdeaTempo);
+            return;
+        }
+        const auto before = p.media.size();
+        ids = ynot::addIdeaTracksWithKit(p, dir_.getFullPathName().toStdString(), idea, *kit, at, useIdeaTempo);
+        for (size_t i = before; i < p.media.size(); ++i) {  // the clearance list knows where these came from
+            ynot::SampleCredit c;
+            c.mediaId = p.media[i].id;
+            c.fileName = referenceName;
+            c.title = "Sound cut from \"" + referenceName + "\"";
+            c.notes = "A drum hit or tone taken from the original. Fine if it's your own song; otherwise it needs clearing.";
+            ynot::setCredit(p, c);
+        }
     });
     return ids;
 }
 
-std::string Session::ideaToSampler(const ynot::InspiredIdea& idea, const std::string& referenceName) {
-    const auto audio = ynot::renderIdea(idea, sampleRate_);
+std::string Session::ideaToSampler(const ynot::InspiredIdea& idea, const std::string& referenceName, const ynot::ReferenceKit* kit) {
+    const auto audio = kit ? ynot::renderIdeaWithKit(idea, *kit, sampleRate_) : ynot::renderIdea(idea, sampleRate_);
     std::string id;
     edit([&](ynot::Project& p) {
         id = ynot::addSamplerTrack(p, dir_.getFullPathName().toStdString(), audio, "Idea sample");
@@ -1365,7 +1388,8 @@ std::string Session::ideaToSampler(const ynot::InspiredIdea& idea, const std::st
             c.mediaId = s->params.getString("mediaId", "");
             c.fileName = "Ynot idea: " + idea.description;
             c.title = "Original idea (Ynot)";
-            c.status = ynot::ClearanceStatus::Original;
+            c.status = kit ? ynot::ClearanceStatus::Unknown : ynot::ClearanceStatus::Original;
+            if (kit) c.title = "Idea played with sounds cut from \"" + referenceName + "\"";
             c.notes = "Written by Ynot from scratch in the style of \"" + referenceName + "\" (tempo, key, feel only). " +
                       "Melody similarity to the reference: " + std::to_string(static_cast<int>(std::lround(idea.similarity * 100))) + "%.";
             ynot::setCredit(p, c);

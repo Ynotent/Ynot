@@ -320,10 +320,15 @@ public:
     juce::String exportClearanceSheet(const juce::File& csv) const;  // error, or empty
 
     // ---- "Inspired by": analyse a reference song (background), then add original ideas.
+    // Also cuts the original's real sounds (drum hits, tones) into a kit, for "Sounds: your original".
     void analyzeReferenceFile(const juce::File& file,
-                              std::function<void(const ynot::ReferenceProfile&, const juce::String& error)> done);
-    std::vector<std::string> addIdea(const ynot::InspiredIdea& idea, bool useIdeaTempo, const std::string& referenceName);
-    std::string ideaToSampler(const ynot::InspiredIdea& idea, const std::string& referenceName);
+                              std::function<void(const ynot::ReferenceProfile&, std::shared_ptr<const ynot::ReferenceKit>,
+                                                 const juce::String& error)> done);
+    // `kit` null: Ynot's synths and drums; otherwise samplers playing the original's sounds.
+    std::vector<std::string> addIdea(const ynot::InspiredIdea& idea, bool useIdeaTempo, const std::string& referenceName,
+                                     const ynot::ReferenceKit* kit = nullptr);
+    std::string ideaToSampler(const ynot::InspiredIdea& idea, const std::string& referenceName,
+                              const ynot::ReferenceKit* kit = nullptr);
 
     // ---- Mix and mastering assistants (analysis renders in the background with the built-in
     // processors; third-party plugins are left out of what the assistant listens to).
