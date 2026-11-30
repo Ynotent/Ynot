@@ -532,7 +532,8 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                 continue;
             }
             if (auto proc = withChannels(host.load(pl, sr, opts.maxBlock), pl.channels)) {
-                if (opts.lowLatency && proc->latencySamples() > 0) ++lowLatencyBypassed_;
+                // The Master Suite stays on in Low Latency mode (its 3 ms look-ahead is too small to feel).
+                if (opts.lowLatency && proc->latencySamples() > 0 && pl.uid != kBuiltinMasterSuite) ++lowLatencyBypassed_;
                 else masterFx_.push_back(std::move(proc));
             } else
                 issues_.push_back({"", "Master effect '" + pl.name + "' is unavailable on this device and is bypassed."});

@@ -73,7 +73,8 @@ private:
     juce::Rectangle<int> spectrum_, meters_, tilesArea_, controlsArea_;
     static constexpr int kBins = 256;
     std::array<float, kBins> pre_{}, post_{};
-    uint32_t lastWritten_ = 0;
+    uint32_t lastWritten_ = 0, seenWritten_ = 0;
+    int silentTicks_ = 0;
     int dragBand_ = -1;
     float inPeak_ = 0, outPeak_ = 0;
 };

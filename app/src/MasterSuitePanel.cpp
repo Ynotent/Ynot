@@ -430,7 +430,10 @@ void MasterSuitePanel::feedForTesting() {
 }
 
 void MasterSuitePanel::timerCallback() {
+    const uint32_t before = live_->written.load();
     updateSpectrum();
+    silentTicks_ = session_.isPlaying() && before == seenWritten_ ? silentTicks_ + 1 : 0;
+    seenWritten_ = before;
     inPeak_ = std::max(live_->inPeak.load(), inPeak_ * 0.92f);
     outPeak_ = std::max(live_->outPeak.load(), outPeak_ * 0.92f);
     if (dirty_ && !isMouseButtonDownAnywhere() && ++quietTicks_ > 15) commit();  // saved half a second after a change
@@ -532,6 +535,15 @@ void MasterSuitePanel::paint(juce::Graphics& g) {
     g.setFont(juce::FontOptions(12.f));
     g.drawText(live_->compare ? "COMPARE: the original, at the same loudness" : "Before (blue)   After (glow)", spectrum_.reduced(12, 8),
                juce::Justification::topLeft);
+    if (silentTicks_ > 30) {  // playing, but no audio is reaching the suite: say why
+        const auto* pl = findSuite(session_.project(), pid_);
+        const juce::String why = !pl ? "The suite isn't on the Stereo Out any more."
+                                 : pl->bypassed ? "The suite is switched off (Suite on/off, top right)."
+                                                : "No audio is reaching the suite. Check the Stereo Out and that the song is playing.";
+        g.setColour(juce::Colour(0xffff9a3c));
+        g.setFont(juce::FontOptions(15.f, juce::Font::bold));
+        g.drawText(why, spectrum_.reduced(20), juce::Justification::centred);
+    }
     // ---- meters
     const auto m = meters_.toFloat();
     g.setColour(juce::Colour(0xff10131d));

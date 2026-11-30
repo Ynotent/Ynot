@@ -1281,6 +1281,7 @@ static int runSmokeTest(const juce::File& dir) {
                 for (int i = 0; i < block; ++i) peak = std::max({peak, std::abs(outL[static_cast<size_t>(i)]), std::abs(outR[static_cast<size_t>(i)])});
             }
         };
+        session.setLowLatency(true);  // the suite must keep running in Low Latency mode too
         const uint32_t before = live->written.load();
         float peak = 0;
         run(200, peak);
@@ -1301,6 +1302,7 @@ static int runSmokeTest(const juce::File& dir) {
             panel.feedForTesting();
         }
         session.stop();
+        session.setLowLatency(false);
         session.edit([&](ynot::Project& p) {
             p.masterInserts.erase(std::remove_if(p.masterInserts.begin(), p.masterInserts.end(),
                                                  [&](const ynot::PluginInstance& x) { return x.id == pid; }),
