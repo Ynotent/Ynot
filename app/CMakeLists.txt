@@ -43,6 +43,8 @@ set(YNOT_APP_SOURCES
     src/PreampPanel.cpp
     src/LoopBrowser.cpp
     src/PlayControls.cpp
+    src/AiStudio.cpp
+    src/AiEngine.cpp
     src/MasterSuitePanel.cpp
     src/ScoreView.cpp
     src/MidiFileIO.cpp

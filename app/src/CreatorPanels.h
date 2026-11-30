@@ -46,7 +46,7 @@ private:
 class InspirePanel : public juce::Component {
 public:
     InspirePanel(Session& session, const Theme& theme, ynot::ReferenceProfile ref, std::string referenceName,
-                 std::shared_ptr<const ynot::ReferenceKit> kit = nullptr);
+                 std::shared_ptr<const ynot::ReferenceKit> kit = nullptr, juce::File referenceFile = {});
     // Self test: "Sounds" choice (1 = Ynot synths, 2 = your original's sounds).
     void setSoundsForTesting(int id) { sounds_.setSelectedId(id, juce::sendNotificationSync); }
     const ynot::ReferenceKit* kitInUse() const { return sounds_.getSelectedId() == 2 ? kit_.get() : nullptr; }
@@ -67,6 +67,7 @@ private:
     ynot::InspiredIdea idea_;
     juce::ComboBox bars_, sounds_;
     std::shared_ptr<const ynot::ReferenceKit> kit_;
+    juce::File refFile_;
     juce::ToggleButton useTempo_{"Set the song to this tempo"};
     juce::TextButton preview_{"Preview"}, another_{"Try another idea"}, addTracks_{"Add as tracks (editable)"},
         toSampler_{"Make it a sample (Sampler)"}, close_{"Close"};

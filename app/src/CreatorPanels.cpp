@@ -1,5 +1,7 @@
 #include "CreatorPanels.h"
 
+#include "AiStudio.h"
+
 #include "AudioImporter.h"
 
 namespace ynotapp {
@@ -196,13 +198,24 @@ void ClearancePanel::show(Session& session, const Theme& theme) {
 // ================================================================ inspired by
 
 InspirePanel::InspirePanel(Session& session, const Theme& theme, ynot::ReferenceProfile ref, std::string referenceName,
-                           std::shared_ptr<const ynot::ReferenceKit> kit)
-    : session_(session), theme_(theme), ref_(std::move(ref)), refName_(std::move(referenceName)), kit_(std::move(kit)) {
+                           std::shared_ptr<const ynot::ReferenceKit> kit, juce::File referenceFile)
+    : session_(session), theme_(theme), ref_(std::move(ref)), refName_(std::move(referenceName)), kit_(std::move(kit)),
+      refFile_(std::move(referenceFile)) {
     sounds_.addItem("Sounds: Ynot synths and drums", 1);
     sounds_.addItem("Sounds: your original's real sounds", 2);
+    sounds_.addItem("Sounds: AI generated (new realistic audio, in AI Studio)", 3);
     sounds_.setItemEnabled(2, kit_ != nullptr);
+    sounds_.setItemEnabled(3, refFile_.existsAsFile());
     sounds_.setSelectedId(1, juce::dontSendNotification);
     sounds_.onChange = [this] {
+        if (sounds_.getSelectedId() == 3) {  // a remix of the reference by the AI engine, in AI Studio
+            session_.stopPreview();
+            AiStudio::openWithSource(session_, theme_, refFile_, static_cast<int>(ynot::AiTask::Remix));
+            status_.setText("Opened AI Studio with the reference as the source: describe the sound and press Generate.",
+                            juce::dontSendNotification);
+            sounds_.setSelectedId(1, juce::dontSendNotification);
+            return;
+        }
         session_.stopPreview();
         preview_.setButtonText("Preview");
         status_.setText(kitInUse() ? "Drums and tones cut from your original play the idea." : juce::String(),
@@ -326,7 +339,7 @@ void InspirePanel::chooseReferenceAndShow(Session& session, const Theme& theme) 
                          [chooser, &session, &theme](const juce::FileChooser& fc) {
                              const auto f = fc.getResult();
                              if (f == juce::File()) return;
-                             session.analyzeReferenceFile(f, [&session, &theme, name = f.getFileNameWithoutExtension()](
+                             session.analyzeReferenceFile(f, [&session, &theme, name = f.getFileNameWithoutExtension(), file = f](
                                                                  const ynot::ReferenceProfile& ref,
                                                                  std::shared_ptr<const ynot::ReferenceKit> kit, const juce::String& err) {
                                  if (err.isNotEmpty()) {
@@ -334,7 +347,7 @@ void InspirePanel::chooseReferenceAndShow(Session& session, const Theme& theme) 
                                                                             "Can't read the reference", err);
                                      return;
                                  }
-                                 launch(new InspirePanel(session, theme, ref, name.toStdString(), kit),
+                                 launch(new InspirePanel(session, theme, ref, name.toStdString(), kit, file),
                                         "Ynot AI - Original Idea", theme);
                              });
                          });

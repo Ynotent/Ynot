@@ -22,6 +22,8 @@
 #include "LyricsRecognizer.h"
 #include "MovieReader.h"
 #include "ProjectEditors.h"
+#include "AiStudio.h"
+#include "AiEngine.h"
 #include "PluginWindow.h"
 #include "NewSongPanel.h"
 #include "MoodLight.h"
@@ -1509,6 +1511,208 @@ juce::File pluginCacheFile() {
         .getChildFile("Ynot").getChildFile("plugins.xml");
 }
 
+
+// ---- AI Studio self test: drives the window step by step (each step waits for the last).
+namespace {
+struct StepRunner : juce::Timer {
+    std::vector<std::function<bool()>> steps;  // true when the step is finished
+    size_t at = 0;
+    int waited = 0;
+    std::function<void()> onTimeout, onDone;
+    void timerCallback() override {
+        if (at >= steps.size()) {
+            stopTimer();
+            onDone();
+            return;
+        }
+        if (steps[at]()) {
+            ++at;
+            waited = 0;
+        } else if (++waited > 1200) {  // 2 minutes
+            stopTimer();
+            onTimeout();
+        }
+    }
+};
+
+void runAiStudioTest(Session& session, juce::DocumentWindow& window, const juce::File& shot, std::function<void(int)> finish) {
+    auto* runner = new StepRunner();
+    auto failures = std::make_shared<int>(0);
+    auto expect = [failures](bool ok, const juce::String& what) {
+        std::cout << (ok ? "  ok   " : "  FAIL ") << what << std::endl;
+        *failures += ok ? 0 : 1;
+    };
+    juce::ignoreUnused(window);
+    auto reqLog = juce::File(juce::SystemStats::getEnvironmentVariable("YNOT_AI_TEST_OUT", "/tmp")).getChildFile("requests.jsonl");
+    auto lastRequest = [reqLog] {
+        juce::StringArray lines;
+        reqLog.readLines(lines);
+        lines.removeEmptyStrings();
+        return lines.isEmpty() ? juce::String() : lines[lines.size() - 1];
+    };
+    auto panel = [] { return AiStudio::panelForTesting(); };
+    // A 4 s source: chords over a pulse.
+    ynot::AudioBuffer src;
+    src.sampleRate = 48000;
+    src.channels = 2;
+    for (int i = 0; i < 4 * 48000; ++i) {
+        const double t = i / 48000.0;
+        const float v = static_cast<float>(0.2 * (std::sin(2 * 3.14159265 * 220 * t) + std::sin(2 * 3.14159265 * 277.2 * t)) *
+                                           (0.6 + 0.4 * std::cos(2 * 3.14159265 * 2 * t)));
+        src.samples.push_back(v);
+        src.samples.push_back(v);
+    }
+    auto tracks0 = std::make_shared<size_t>(0);
+    auto& st = runner->steps;
+    st.push_back([&session, panel] {
+        AiStudio::open(session, Theme::load(true));
+        return panel() != nullptr;
+    });
+    st.push_back([] { return AiEngine::get().state() == AiEngine::State::Ready; });
+    st.push_back([panel, expect, tracks0, &session] {
+        expect(true, "AI Studio opens and finds the AI engine ready");
+        *tracks0 = session.project().tracks.size();
+        panel()->setPromptForTesting("dark melodic trap, 808s, airy vocals", "Verse 1:\nfirst line\nHook\nsecond line (yeah)");
+        panel()->generateForTesting();
+        return true;
+    });
+    st.push_back([panel] { return !panel()->busyForTesting(); });
+    st.push_back([panel, expect, lastRequest, &session, tracks0] {
+        const auto req = lastRequest();
+        expect(panel()->resultCountForTesting() == 1, "Generate: a song comes back from the engine (" + panel()->statusForTesting() + ")");
+        expect(req.contains("dark melodic trap") && req.contains("[Verse 1]") && req.contains("[Chorus]") && req.contains("(yeah)"),
+               "the prompt and the lyrics (with section tags and ad-libs) are sent");
+        panel()->playResultForTesting(0);
+        expect(session.isPreviewing() && panel()->visualLevelForTesting() > 0.01f, "Play: it plays and the live display moves");
+        panel()->addResultToTimelineForTesting(0);
+        expect(session.project().tracks.size() == *tracks0 + 1, "Add to timeline: the result becomes a track");
+        return true;
+    });
+    auto srcCopy = std::make_shared<ynot::AudioBuffer>(src);
+    st.push_back([panel, srcCopy] {
+        panel()->setSourceForTesting(*srcCopy, "Test Song");
+        panel()->showPage(1);
+        panel()->separateForTesting(true);
+        return true;
+    });
+    st.push_back([panel] { return !panel()->busyForTesting(); });
+    st.push_back([panel, expect, srcCopy, &session, shot] {
+        expect(panel()->stemCountForTesting() == 6, "Stems (exact): 6 stems (" + panel()->statusForTesting() + ")");
+        const auto mix = panel()->stemMixForTesting();
+        float err = 0;
+        for (size_t i = 0; i < std::min(mix.samples.size(), srcCopy->samples.size()); i += 7)
+            err = std::max(err, std::abs(mix.samples[i] - srcCopy->samples[i]));
+        expect(mix.frames() == srcCopy->frames() && err < 1e-4f, "the stems line up and add back up to the source");
+        panel()->toggleStemForTesting(0, true, false);
+        const auto muted = panel()->stemMixForTesting();
+        panel()->toggleStemForTesting(1, false, true);
+        const auto solo = panel()->stemMixForTesting();
+        expect(std::abs(muted.samples[1000] - 0.7f * srcCopy->samples[1000]) < 1e-4f && std::abs(solo.samples[1000] - 0.25f * srcCopy->samples[1000]) < 1e-4f,
+               "mute and solo change what plays");
+        panel()->toggleStemForTesting(0, false, false);
+        panel()->toggleStemForTesting(1, false, false);
+        const auto n0 = session.project().tracks.size();
+        const auto ids = panel()->addStemsToTimelineForTesting();
+        bool aligned = ids.size() == 6;
+        int64_t start = -1;
+        for (const auto& id : ids)
+            if (const auto* t = session.project().findTrack(id)) {
+                if (start < 0) start = t->audioClips.at(0).startTick;
+                aligned = aligned && t->audioClips.size() == 1 && t->audioClips[0].startTick == start;
+            }
+        expect(aligned && session.project().tracks.size() == n0 + 6, "Add all to timeline: 6 tracks starting at the same tick");
+        const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ynot-stem-export");
+        dir.deleteRecursively();
+        const bool ok = panel()->exportStemsForTesting(dir);
+        juce::MemoryBlock head;
+        const auto files = dir.findChildFiles(juce::File::findFiles, false, "*.wav");
+        if (!files.isEmpty()) files[0].loadFileAsData(head);
+        expect(ok && files.size() == 6 && head.getSize() > 44 && static_cast<uint8_t>(head[34]) == 24, "Export: 6 stems as 24-bit WAV");
+        dir.deleteRecursively();
+        panel()->playResultForTesting(0);
+        panel()->visualLevelForTesting();
+        if (shot != juce::File()) {
+            auto img = panel()->createComponentSnapshot(panel()->getLocalBounds(), true, 1.0f);
+            shot.deleteFile();
+            juce::FileOutputStream os(shot);
+            juce::PNGImageFormat().writeImageToStream(img, os);
+        }
+        panel()->separateForTesting(false);
+        return true;
+    });
+    st.push_back([panel] { return !panel()->busyForTesting(); });
+    st.push_back([panel, expect, shot] {
+        expect(panel()->stemCountForTesting() == 10, "Stems (detailed): 12 extracted, the 2 silent ones left out (" + panel()->statusForTesting() + ")");
+        if (shot != juce::File()) {
+            auto img = panel()->createComponentSnapshot(panel()->getLocalBounds(), true, 1.0f);
+            const auto f = shot.getSiblingFile(shot.getFileNameWithoutExtension() + "-stems.png");
+            f.deleteFile();
+            juce::FileOutputStream os(f);
+            juce::PNGImageFormat().writeImageToStream(img, os);
+        }
+        panel()->showPage(2);
+        panel()->analyzeForTesting();
+        return true;
+    });
+    st.push_back([panel] { return !panel()->busyForTesting(); });
+    st.push_back([panel, expect, shot] {
+        const auto a = panel()->analysisForTesting();
+        expect(a.contains("Tempo") && a.contains("Key") && a.contains("Chord") && a.contains("structure") && a.contains("Instrumentation"),
+               "Analyze: tempo, key, chords, structure and instruments are listed");
+        if (shot != juce::File()) {
+            auto img = panel()->createComponentSnapshot(panel()->getLocalBounds(), true, 1.0f);
+            const auto f = shot.getSiblingFile(shot.getFileNameWithoutExtension() + "-analyze.png");
+            f.deleteFile();
+            juce::FileOutputStream os(f);
+            juce::PNGImageFormat().writeImageToStream(img, os);
+        }
+        panel()->showPage(0);
+        panel()->setTask(static_cast<int>(ynot::AiTask::Reconstruct));
+        panel()->generateForTesting();
+        return true;
+    });
+    st.push_back([panel] { return !panel()->busyForTesting(); });
+    st.push_back([panel, expect, lastRequest] {
+        const auto req = lastRequest();
+        expect(panel()->resultCountForTesting() == 2 && req.contains("\"cover\"") && req.contains("\"_src_existed\": true"),
+               "Reconstruct: the source goes to the engine and a new performance comes back");
+        panel()->showPage(1);
+        panel()->regenerateStemForTesting(0);
+        return true;
+    });
+    st.push_back([panel] { return !panel()->busyForTesting(); });
+    st.push_back([panel, expect, lastRequest, shot] {
+        expect(panel()->statusForTesting().contains("New part") && lastRequest().contains("\"lego\""),
+               "Regenerate a stem: the engine plays a new part over the others");
+        panel()->showPage(0);
+        panel()->setTask(static_cast<int>(ynot::AiTask::Song));
+        panel()->setPromptForTesting("Dark melodic trap at 140 BPM, hard 808s, rolling hi-hats, airy female vocals with harmonies, piano and strings",
+                                     "[Verse]\nCity lights and I'm still up\n\n[Pre-Chorus]\nHold on...\n\n[Chorus]\nWe don't stop (yeah)\n\n[Bridge]\n...");
+        panel()->playResultForTesting(0);
+        panel()->visualLevelForTesting();
+        if (shot != juce::File()) {
+            auto img = panel()->createComponentSnapshot(panel()->getLocalBounds(), true, 1.0f);
+            const auto f = shot.getSiblingFile(shot.getFileNameWithoutExtension() + "-generate.png");
+            f.deleteFile();
+            juce::FileOutputStream os(f);
+            juce::PNGImageFormat().writeImageToStream(img, os);
+        }
+        return true;
+    });
+    runner->onTimeout = [runner, failures, finish] {
+        std::cout << "  FAIL a step timed out" << std::endl;
+        std::cout << "AI STUDIO TEST FAILED" << std::endl;
+        finish(1);
+        juce::ignoreUnused(runner);
+    };
+    runner->onDone = [failures, finish] {
+        std::cout << (*failures ? "AI STUDIO TEST FAILED" : "ai studio test passed") << std::endl;
+        finish(*failures);
+    };
+    runner->startTimer(100);
+}
+}  // namespace
+
 class YnotApplication : public juce::JUCEApplication {
 public:
     const juce::String getApplicationName() override { return "Ynot"; }
@@ -2143,6 +2347,15 @@ public:
             std::cout << (failures ? "VIDEO TEST FAILED" : "video test passed") << std::endl;
             setApplicationReturnValue(failures ? 1 : 0);
             quit();
+            return;
+        }
+        if (args.contains("--ai-studio-test") && session_->hasProject()) {  // AI Studio against a stand-in engine
+            static juce::File shot;
+            shot = juce::File(args[args.indexOf("--ai-studio-test") + 1].unquoted());
+            runAiStudioTest(*session_, *window_, shot, [this](int failures) {
+                setApplicationReturnValue(failures ? 1 : 0);
+                quit();
+            });
             return;
         }
         if (args.contains("--tutorial-test")) {  // every tutorial button works, even with no song open

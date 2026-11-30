@@ -2,6 +2,7 @@
 
 #include "LoopBrowser.h"
 #include "MasterSuitePanel.h"
+#include "AiStudio.h"
 
 #include "YnotFolders.h"
 
@@ -68,6 +69,7 @@ MainComponent::MainComponent(Session& session, JucePluginHost& host)
       keyboard_(session.keyboardState(), juce::KeyboardComponentBase::horizontalKeyboard),
       playControls_(session, theme_),
       controllerView_(session, theme_) {
+    setAiStudioSelectionProvider([this] { return std::make_pair(arrange_.selectedTrackId(), arrange_.selectedClipId()); });
     theme_.apply(lnf_);
     setLookAndFeel(&lnf_);
     setWantsKeyboardFocus(true);
@@ -2035,6 +2037,7 @@ void MainComponent::newSamplerTrack() {
 void MainComponent::addAiItems(juce::PopupMenu& m) {
     const bool hasSong = session_.hasProject();
     m.addSectionHeader("Ynot AI (runs on this device)");
+    m.addItem("AI Studio: generate songs, reconstruct, stems...", hasSong, false, [this] { AiStudio::open(session_, theme_); });
     m.addItem("Master Suite (master my song, live)...", hasSong, false, [this] { MasterSuitePanel::open(session_, theme_); });
     m.addItem("Mix Assistant (suggestions for each track)...", hasSong, false, [this] { MixAssistantPanel::show(session_, theme_); });
     m.addItem("Make an Original Idea from a Reference Song...", hasSong, false,
@@ -2056,10 +2059,10 @@ void MainComponent::addAiItems(juce::PopupMenu& m) {
         const auto id = session_.sendClipToSampler(tid, cid);
         if (!id.empty()) openSampler(id);
     });
-    m.addSeparator();
-    m.addSectionHeader("Coming later (need Ynot's cloud service)");
-    for (auto f : {ynot::AiFeature::StemSeparation, ynot::AiFeature::TextToMidiIdeas})
-        m.addItem(juce::String(ynot::toString(f)), false, false, [] {});
+    m.addItem("Separate Stems (AI Studio)...", hasSong, false, [this] {
+        AiStudio::open(session_, theme_);
+        if (auto* p = AiStudio::panelForTesting()) p->showPage(1);
+    });
 }
 
 void MainComponent::openPattern(const std::string& trackId, const std::string& clipId) {
