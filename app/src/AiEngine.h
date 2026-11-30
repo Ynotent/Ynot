@@ -59,6 +59,16 @@ public:
     bool runCommand(const ynot::ToolCommand& c, const std::atomic<bool>& cancel, juce::String& tail);
 
     int port() const { return port_; }
+    // The engine's language-model runtime here: MLX on Apple silicon, PyTorch elsewhere.
+    static std::string lmBackend() {
+#if JUCE_MAC && JUCE_ARM
+        return "mlx";
+#elif JUCE_MAC
+        return juce::SystemStats::getCpuModel().containsIgnoreCase("Apple") ? "mlx" : "pt";
+#else
+        return "pt";
+#endif
+    }
 
 private:
     AiEngine();

@@ -1157,6 +1157,7 @@ ynot::AiMusicRequest AiStudioPanel::buildRequest() const {
     r.regionEnd = std::max(regionStart_.getValue() + 1, regionEnd_.getValue());
     r.variations = variations_.getSelectedId();
     r.quality = quality_.getToggleState();
+    r.lmBackend = AiEngine::lmBackend();
     return r;
 }
 
@@ -1200,6 +1201,10 @@ void AiStudioPanel::generate() {
                 if (!safe) return;
                 safe->setRunning(false, o.ok ? "Done: " + juce::String(static_cast<int>(audio.size())) + " new version(s). Press Play to hear it."
                                              : "Couldn't make it: " + o.error);
+                if (!o.ok && !o.error.startsWith("Cancelled"))
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::MessageBoxIconType::WarningIcon, "AI Studio couldn't make it",
+                        o.error + "\n\nLast lines from the engine:\n" + AiEngine::get().recentLog(12).joinIntoString("\n").getLastCharacters(1500));
                 int n = 1;
                 for (const auto& a : audio) {
                     safe->results_.push_back({baseName + (audio.size() > 1 ? " #" + juce::String(n++) : juce::String()), a});
@@ -1262,7 +1267,7 @@ void AiStudioPanel::generate() {
                 if (req.task == ynot::AiTask::VocalsOnly) {
                     progress("Keeping only the vocals...");
                     const auto f = writeSourceWav(a, "song");
-                    auto v = eng.runTask(ynot::aiExtractBody("vocals", f.getFullPathName().toStdString()), cancel, progress);
+                    auto v = eng.runTask(ynot::aiExtractBody("vocals", f.getFullPathName().toStdString(), AiEngine::lmBackend()), cancel, progress);
                     f.deleteFile();
                     if (!v.ok || v.audio.empty()) {
                         out.ok = false;
@@ -1327,7 +1332,7 @@ void AiStudioPanel::separate(bool exact) {
                     break;
                 }
                 progress("Stem " + juce::String(i + 1) + " of 12: " + t.label + "...");
-                auto o = eng.runTask(ynot::aiExtractBody(t.id, input.getFullPathName().toStdString()), cancel, progress);
+                auto o = eng.runTask(ynot::aiExtractBody(t.id, input.getFullPathName().toStdString(), AiEngine::lmBackend()), cancel, progress);
                 if (!o.ok || o.audio.empty()) {
                     error = o.error;
                     break;

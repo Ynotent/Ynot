@@ -48,6 +48,7 @@ struct AiMusicRequest {
     int seed = -1;
     int variations = 1;  // 1..4
     bool quality = true;  // more steps
+    std::string lmBackend = "pt";  // the engine's language model runtime: "mlx" on Apple silicon
 };
 
 // The 12 kinds of track the engine knows (for Instrument and 12-stem extraction), with labels.
@@ -70,7 +71,7 @@ std::string aiFormatLyrics(const std::string& lyrics);
 // The JSON body for POST /release_task.
 Json aiTaskBody(const AiMusicRequest& r);
 // Extract one stem (task "extract") from `sourcePath` with the base model.
-Json aiExtractBody(const std::string& trackId, const std::string& sourcePath);
+Json aiExtractBody(const std::string& trackId, const std::string& sourcePath, const std::string& lmBackend = "pt");
 // Vocals kept: generate the accompaniment for a vocal stem (task "complete").
 Json aiAccompanimentBody(const AiMusicRequest& r, const std::string& vocalsPath);
 
@@ -83,6 +84,10 @@ struct AiTaskStatus {
 };
 AiTaskStatus aiParseQueryResult(const std::string& responseBody, const std::string& taskId);
 std::string aiParseTaskId(const std::string& responseBody);  // "" when refused
+// Why the engine refused a request (FastAPI's "detail", or the reply's "error"); "" if unknown.
+std::string aiRefusalReason(const std::string& responseBody);
+// The same request without the optional language-model planning (a fallback when it fails).
+Json aiWithoutPlanning(Json body);
 
 struct ToolCommand {
     std::string label;

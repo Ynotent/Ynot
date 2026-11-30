@@ -40,7 +40,10 @@ juce::File AiEngine::dir() const {
 }
 
 juce::File AiEngine::workDir() const {
-    auto d = dir().getChildFile("work");
+    // The engine only reads audio from the system's temporary folder (it refuses any other
+    // absolute path), so audio for it goes there: $TMPDIR, as the engine itself sees it.
+    const auto tmp = juce::SystemStats::getEnvironmentVariable("TMPDIR", {});
+    auto d = (tmp.isNotEmpty() ? juce::File(tmp) : juce::File("/tmp")).getChildFile("ynot-ai");
     d.createDirectory();
     return d;
 }
@@ -324,7 +327,9 @@ AiEngine::Outcome AiEngine::runTask(const ynot::Json& body, const std::atomic<bo
     const auto rel = http("POST", "/release_task", body.dump(), 60000);
     const auto id = ynot::aiParseTaskId(rel.body);
     if (rel.status != 200 || id.empty()) {
-        o.error = "The AI engine refused the request: " + juce::String(rel.error.empty() ? rel.body.substr(0, 400) : rel.error);
+        o.error = "The AI engine refused the request: " +
+                  juce::String(rel.error.empty() ? ynot::aiRefusalReason(rel.body) : rel.error);
+        log(o.error);
         return o;
     }
     const double t0 = juce::Time::getMillisecondCounterHiRes();
@@ -347,6 +352,13 @@ AiEngine::Outcome AiEngine::runTask(const ynot::Json& body, const std::atomic<bo
     }
     if (st.status != 1) {
         o.error = juce::String(st.error);
+        log("The AI engine couldn't make it: " + o.error);
+        // Once more without the optional planning step (the engine's language model), which
+        // is what fails when that model can't load on this computer.
+        if (body.getBool("thinking", false) || body.contains("sample_mode")) {
+            progress("Trying again without the planning step...");
+            return runTask(ynot::aiWithoutPlanning(body), cancel, progress);
+        }
         return o;
     }
     progress("Downloading the result...");

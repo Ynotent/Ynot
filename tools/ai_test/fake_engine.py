@@ -52,6 +52,12 @@ class H(BaseHTTPRequestHandler):
             log.write(json.dumps({"init": body}) + "\n"); log.flush()
             return self.reply({"data": {"message": "ok", "loaded_model": body.get("model")}, "code": 200})
         if u.path == "/release_task":
+            # Like the real engine: audio paths must be in the system temp folder.
+            tmp = os.path.realpath(__import__("tempfile").gettempdir())
+            for key in ("src_audio_path", "reference_audio_path"):
+                p = body.get(key)
+                if p and os.path.isabs(p) and os.path.commonpath([tmp, os.path.realpath(p)]) != tmp:
+                    return self.reply({"detail": "absolute audio file paths are not allowed"}, 400)
             src = body.get("src_audio_path")
             body["_src_existed"] = bool(src and os.path.exists(src))
             log.write(json.dumps(body) + "\n"); log.flush()
@@ -63,7 +69,8 @@ class H(BaseHTTPRequestHandler):
                 p = os.path.join(OUT, tid + "-%d.wav" % k)
                 wav16(p, 3.0, [] if silent else [220 * (k + 1), 330, 440])
                 files.append(p)
-            tasks[tid] = {"polls": 0, "files": files}
+            fail = os.environ.get("FAKE_FAIL_THINKING") == "1" and (body.get("thinking") or body.get("sample_mode"))
+            tasks[tid] = {"polls": 0, "files": files, "fail": bool(fail)}
             return self.reply({"data": {"task_id": tid, "status": "queued", "queue_position": 1}, "code": 200})
         if u.path == "/query_result":
             out = []
@@ -73,6 +80,8 @@ class H(BaseHTTPRequestHandler):
                 t["polls"] += 1
                 if t["polls"] < 2:
                     out.append({"task_id": tid, "status": 0, "result": ""})
+                elif t["fail"]:
+                    out.append({"task_id": tid, "status": 2, "result": json.dumps([{"file": "", "status": 2, "error": "LLM backend vllm is not available"}])})
                 else:
                     res = [{"file": "/v1/audio?path=" + urllib.parse.quote(f, safe=""), "status": 1,
                             "metas": {"bpm": 120, "keyscale": "A minor"}} for f in t["files"]]

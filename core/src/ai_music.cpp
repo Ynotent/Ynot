@@ -53,6 +53,7 @@ std::string caption(const AiMusicRequest& r) {
 
 void common(Json& b, const AiMusicRequest& r, const std::string& model) {
     b["model"] = model;
+    b["lm_backend"] = r.lmBackend;
     b["audio_format"] = std::string("wav");
     b["batch_size"] = static_cast<int64_t>(std::clamp(r.variations, 1, 4));
     b["use_random_seed"] = r.seed < 0;
@@ -203,8 +204,9 @@ Json aiTaskBody(const AiMusicRequest& r) {
     return b;
 }
 
-Json aiExtractBody(const std::string& trackId, const std::string& sourcePath) {
+Json aiExtractBody(const std::string& trackId, const std::string& sourcePath, const std::string& lmBackend) {
     Json b = Json::object();
+    b["lm_backend"] = lmBackend;
     b["model"] = std::string(kAiBaseModel);
     b["task_type"] = std::string("extract");
     b["src_audio_path"] = sourcePath;
@@ -226,6 +228,28 @@ Json aiAccompanimentBody(const AiMusicRequest& r, const std::string& vocalsPath)
     b["instruction"] = "Complete the input track with " + parts + ":";
     b["prompt"] = caption(r);
     b["thinking"] = true;
+    return b;
+}
+
+std::string aiRefusalReason(const std::string& body) {
+    try {
+        const auto j = Json::parse(body);
+        if (const auto* d = j.find("detail")) {
+            if (d->isString()) return d->asString();
+            return d->dump();
+        }
+        if (const auto* e = j.find("error"); e && e->isString()) return e->asString();
+    } catch (...) {
+    }
+    return body.substr(0, 300);
+}
+
+Json aiWithoutPlanning(Json b) {
+    b["thinking"] = false;
+    b.erase("sample_mode");
+    b.erase("sample_query");
+    b["use_cot_caption"] = false;
+    b["use_cot_language"] = false;
     return b;
 }
 
