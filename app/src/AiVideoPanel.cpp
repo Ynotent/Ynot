@@ -313,12 +313,17 @@ void AiVideoPanel::setUp() {
         return;
     }
     log("---- " + juce::Time::getCurrentTime().toString(true, true) + ": setting up AI Video in " + dir.getFullPathName());
-    // Room: the download (~24 GB) and the converted model (6-11 GB) exist together for a while.
+    // Room: the download (~24 GB) and the converted model (~6 GB at 4-bit, ~11 GB at 8-bit) exist
+    // together for a while. Whatever is already downloaded counts as done.
     const auto freeGB = dir.getBytesFreeOnVolume() / (1024LL * 1024 * 1024);
-    const bool already = dir.getChildFile("Wan2.2-TI2V-5B").isDirectory();
-    if (freeGB < 36 && !already && !juce::SystemStats::getEnvironmentVariable("YNOT_AI_VIDEO_TEST", {}).isNotEmpty()) {
-        const auto msg = "Not enough free disk space: setup needs about 36 GB free while it downloads and converts (" +
-                         juce::String(freeGB) + " GB free now). Free some space and click Set Up again.";
+    juce::int64 downloaded = 0;
+    for (const auto& e : juce::RangedDirectoryIterator(dir.getChildFile("Wan2.2-TI2V-5B"), true, "*", juce::File::findFiles))
+        downloaded += e.getFileSize();
+    const auto needGB = (precision_.getSelectedItemIndex() == 0 ? 36 : 31) - downloaded / (1024LL * 1024 * 1024);
+    if (freeGB < needGB && !juce::SystemStats::getEnvironmentVariable("YNOT_AI_VIDEO_TEST", {}).isNotEmpty()) {
+        const auto msg = "Not enough free disk space: setup needs about " + juce::String(needGB) +
+                         " GB free while it downloads and converts (" + juce::String(freeGB) +
+                         " GB free now). Free some space, or choose the 4-bit model, and click Set Up again.";
         log(msg);
         status_.setText(msg, juce::dontSendNotification);
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "AI Video", msg);
