@@ -312,6 +312,8 @@ public:
                 row->addButton("Play", [this, i] { p_.playStem(i); });
                 row->addToggle("M", s.mute, [this, i](bool on) { p_.toggleStemForTesting(i, on, p_.stems_[static_cast<size_t>(i)].solo); });
                 row->addToggle("S", s.solo, [this, i](bool on) { p_.toggleStemForTesting(i, p_.stems_[static_cast<size_t>(i)].mute, on); });
+                if (s.original.frames() > 0) row->addButton("Restore", [this, i] { p_.restoreStem(i); });
+                else row->addButton("Loop bars", [this, i] { p_.loopStem(i); });
                 row->addButton("Regenerate", [this, i] { p_.regenerateStem(i); });
                 row->addButton("Replace...", [this, i] { p_.replaceStem(i); });
                 row->onDrag = [this, i] { p_.dragStem(i); };
@@ -767,6 +769,33 @@ AiStudioPanel::AiStudioPanel(Session& session, const Theme& theme) : session_(se
                               });
     };
     for (auto* b : {&separate_, &playMix_, &stopButton_, &addAll_, &exportStems_}) addAndMakeVisible(*b);
+    loopLabel_.setText("Loop bars", juce::dontSendNotification);
+    loopToLabel_.setText("to", juce::dontSendNotification);
+    for (auto* l : {&loopLabel_, &loopToLabel_}) {
+        l->setColour(juce::Label::textColourId, kMuted);
+        l->setJustificationType(juce::Justification::centredRight);
+        addChildComponent(*l);
+    }
+    for (auto* sl : {&loopFrom_, &loopTo_, &loopBpm_}) {
+        sl->setSliderStyle(juce::Slider::IncDecButtons);
+        sl->setTextBoxStyle(juce::Slider::TextBoxLeft, false, 46, 24);
+        sl->setColour(juce::Slider::textBoxTextColourId, kInk);
+        sl->setColour(juce::Slider::textBoxBackgroundColourId, kCardHi);
+        addChildComponent(*sl);
+    }
+    loopFrom_.setRange(1, 999, 1);
+    loopTo_.setRange(1, 999, 1);
+    loopFrom_.setValue(1, juce::dontSendNotification);
+    loopTo_.setValue(4, juce::dontSendNotification);
+    loopFrom_.onValueChange = [this] { if (loopTo_.getValue() < loopFrom_.getValue()) loopTo_.setValue(loopFrom_.getValue()); };
+    loopTo_.onValueChange = [this] { if (loopFrom_.getValue() > loopTo_.getValue()) loopFrom_.setValue(loopTo_.getValue()); };
+    loopBpm_.setRange(0, 300, 0.1);
+    loopBpm_.setValue(0, juce::dontSendNotification);
+    loopBpm_.textFromValueFunction = [](double v) { return v <= 0 ? juce::String("auto BPM") : juce::String(v, 1) + " BPM"; };
+    loopBpm_.valueFromTextFunction = [](const juce::String& t) { return t.retainCharacters("0123456789.").getDoubleValue(); };
+    loopBpm_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 80, 24);
+    loopBpm_.updateText();
+    loopBpm_.setTooltip("The song's tempo for the bars (auto: from the song, or the timeline's tempo for a region)");
 
     // ---- analyze
     styleButton(analyze_, juce::Colour(0xffd9822b));
@@ -835,7 +864,8 @@ void AiStudioPanel::showPage(int page) {
              &keepMelody_, &keepChords_, &keepRhythm_, &keepVocals_, &lockTempoKey_, &quality_, &keepLabel_, &excludeLabel_, &regionLabel_,
              &regionStart_, &regionEnd_, &generate_})
         c->setVisible(g);
-    for (juce::Component* c : std::initializer_list<juce::Component*>{&stemMode_, &separate_, &playMix_, &stopButton_, &addAll_, &exportStems_})
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&stemMode_, &separate_, &playMix_, &stopButton_, &addAll_, &exportStems_,
+                                                                      &loopLabel_, &loopToLabel_, &loopFrom_, &loopTo_, &loopBpm_})
         c->setVisible(s);
     openFolder_.setVisible(page_ == 3);
     refreshLibrary_.setVisible(page_ == 3);
@@ -965,6 +995,14 @@ void AiStudioPanel::resized() {
         row.removeFromLeft(8);
         for (auto* b : {&separate_, &playMix_, &stopButton_, &addAll_, &exportStems_})
             b->setBounds(row.removeFromLeft(b == &addAll_ ? 150 : b == &exportStems_ ? 160 : 92).reduced(3, 0));
+        r.removeFromTop(6);
+        auto loop = r.removeFromTop(28);
+        loopLabel_.setBounds(loop.removeFromLeft(80));
+        loopFrom_.setBounds(loop.removeFromLeft(110).reduced(2, 1));
+        loopToLabel_.setBounds(loop.removeFromLeft(28));
+        loopTo_.setBounds(loop.removeFromLeft(110).reduced(2, 1));
+        loop.removeFromLeft(10);
+        loopBpm_.setBounds(loop.removeFromLeft(150).reduced(2, 1));
     } else if (page_ == 3) {
         auto row = r.removeFromTop(32);
         openFolder_.setBounds(row.removeFromLeft(130).reduced(2, 0));
@@ -1325,6 +1363,67 @@ void AiStudioPanel::regenerateStem(int i) {
             safe->setRunning(false, o.ok ? juce::String("New part made; the other stems are untouched.") : "Couldn't regenerate: " + o.error);
         });
     });
+}
+
+void AiStudioPanel::loopStem(int i) {
+    if (running_ || i < 0 || i >= static_cast<int>(stems_.size()) || !source_.audio) return;
+    const int from = static_cast<int>(loopFrom_.getValue()), to = std::max(from, static_cast<int>(loopTo_.getValue()));
+    double startSec = 0, lenSec = 0;
+    juce::String how;
+    if (source_.startTick >= 0 && session_.hasProject() && loopBpm_.getValue() <= 0) {
+        // A region on the timeline: bars from the region's start, on the song's tempo map.
+        const auto& p = session_.project();
+        const double t0 = p.tickToSeconds(static_cast<double>(source_.startTick));
+        startSec = p.tickToSeconds(static_cast<double>(source_.startTick + (from - 1) * p.barTicks())) - t0;
+        lenSec = p.tickToSeconds(static_cast<double>(source_.startTick + to * p.barTicks())) - t0 - startSec;
+        how = "on the song's tempo";
+    } else {
+        double bpm = loopBpm_.getValue();
+        if (bpm <= 0) bpm = analysis_.done && analysis_.bpm > 0 ? analysis_.bpm : ynot::analyzeReference(*source_.audio).bpm;
+        const int beats = session_.hasProject() ? std::max(1, session_.project().timeSigNumerator) : 4;
+        const double bar = 60.0 / std::max(20.0, bpm) * beats * (session_.hasProject() ? 4.0 / std::max(1, session_.project().timeSigDenominator) : 1.0);
+        // Bar 1 starts where the music starts (any silence before it is skipped).
+        const auto& a = *source_.audio;
+        const int ch = std::max(1, a.channels);
+        float peak = 0;
+        for (size_t k = 0; k < a.samples.size(); k += 4) peak = std::max(peak, std::abs(a.samples[k]));
+        double first = 0;
+        for (int64_t f = 0; f < a.frames(); ++f)
+            if (std::abs(a.samples[static_cast<size_t>(f * ch)]) > 0.1f * peak) {
+                first = static_cast<double>(f) / a.sampleRate;
+                break;
+            }
+        if (first > bar) first = 0;
+        startSec = first + (from - 1) * bar;
+        lenSec = (to - from + 1) * bar;
+        loopBpm_.setValue(bpm, juce::dontSendNotification);
+        how = "at " + juce::String(bpm, 1) + " BPM";
+    }
+    auto& s = stems_[static_cast<size_t>(i)];
+    const double total = static_cast<double>(s.audio.frames()) / s.audio.sampleRate;
+    if (startSec + lenSec > total || lenSec <= 0.05) {
+        status_.setText("Bars " + juce::String(from) + "-" + juce::String(to) + " are past the end of this stem.", juce::dontSendNotification);
+        return;
+    }
+    if (s.original.frames() == 0) s.original = s.audio;
+    s.audio = ynot::loopSection(s.original, startSec, lenSec);
+    s.label = s.label.upToFirstOccurrenceOf(" (bars", false, false) + " (bars " + juce::String(from) + "-" + juce::String(to) + " looped)";
+    rebuildRows();
+    status_.setText(s.label.upToFirstOccurrenceOf(" (", false, false) + ": bars " + juce::String(from) + "-" + juce::String(to) + " (" +
+                        juce::String(lenSec, 2) + " s, " + how + ") now repeat to the end. Play mix to hear it with the rest; Restore undoes it.",
+                    juce::dontSendNotification);
+    if (playing_ && session_.isPreviewing()) play(std::make_shared<ynot::AudioBuffer>(stemMix()), "Stem mix (mute/solo applied)");
+}
+
+void AiStudioPanel::restoreStem(int i) {
+    if (i < 0 || i >= static_cast<int>(stems_.size())) return;
+    auto& s = stems_[static_cast<size_t>(i)];
+    if (s.original.frames() == 0) return;
+    s.audio = std::move(s.original);
+    s.original = {};
+    s.label = s.label.upToFirstOccurrenceOf(" (bars", false, false);
+    rebuildRows();
+    status_.setText(s.label + " is back to the original.", juce::dontSendNotification);
 }
 
 void AiStudioPanel::replaceStem(int i) {

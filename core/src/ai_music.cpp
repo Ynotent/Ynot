@@ -423,6 +423,33 @@ std::vector<uint8_t> encodeWavPcm24(const AudioBuffer& a) {
     return out;
 }
 
+AudioBuffer loopSection(const AudioBuffer& a, double startSec, double lengthSec, double fadeSec) {
+    AudioBuffer out = a;
+    const int ch = std::max(1, a.channels);
+    const int64_t n = a.frames();
+    const auto start = std::clamp<int64_t>(std::llround(startSec * a.sampleRate), 0, n);
+    const auto len = std::clamp<int64_t>(std::llround(lengthSec * a.sampleRate), 0, n - start);
+    if (len < 16) return out;
+    const int64_t fade = std::min<int64_t>(len / 4, std::max<int64_t>(1, std::llround(fadeSec * a.sampleRate)));
+    for (int64_t f = start + len; f < n; ++f) {
+        const int64_t pos = (f - start) % len;  // where in the section this frame plays
+        const int64_t src = start + pos;
+        for (int c = 0; c < ch; ++c) {
+            float v = a.samples[static_cast<size_t>(src * ch + c)];
+            if (pos < fade) {  // the join: fade in the section over the audio that led into it
+                const int64_t prev = start + len + pos;  // what originally followed the section
+                const float tail = prev < n ? a.samples[static_cast<size_t>(prev * ch + c)] : 0.f;
+                const double x = (static_cast<double>(pos) + 0.5) / static_cast<double>(fade);
+                const float gin = static_cast<float>(std::sin(x * 1.5707963267948966));
+                const float gout = static_cast<float>(std::cos(x * 1.5707963267948966));
+                v = v * gin + tail * gout;
+            }
+            out.samples[static_cast<size_t>(f * ch + c)] = v;
+        }
+    }
+    return out;
+}
+
 AudioBuffer mixBuffers(const std::vector<const AudioBuffer*>& parts) {
     AudioBuffer out;
     out.channels = 2;

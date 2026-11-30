@@ -46,6 +46,14 @@ public:
     void separateForTesting(bool exact) { separate(exact); }
     void analyzeForTesting() { analyze(); }
     void regenerateStemForTesting(int i) { regenerateStem(i); }
+    void loopStemForTesting(int i, int from, int to, double bpm) {
+        loopFrom_.setValue(from);
+        loopTo_.setValue(to);
+        loopBpm_.setValue(bpm);
+        loopStem(i);
+    }
+    void restoreStemForTesting(int i) { restoreStem(i); }
+    const ynot::AudioBuffer& stemAudioForTesting(int i) const { return stems_[static_cast<size_t>(i)].audio; }
     bool busyForTesting() const { return running_; }
     int resultCountForTesting() const { return static_cast<int>(results_.size()); }
     int stemCountForTesting() const { return static_cast<int>(stems_.size()); }
@@ -81,6 +89,7 @@ public:
         juce::Colour colour;
         ynot::AudioBuffer audio;
         bool mute = false, solo = false;
+        ynot::AudioBuffer original;  // before "Loop bars" (empty when not looped)
     };
 
 private:
@@ -91,6 +100,8 @@ private:
     void separate(bool exact);
     void analyze();
     void regenerateStem(int i);
+    void loopStem(int i);
+    void restoreStem(int i);
     void replaceStem(int i);
     void dragStem(int i);
     void playStem(int i);
@@ -157,6 +168,8 @@ private:
     juce::TextButton generate_{"Generate"};
     // stems
     juce::ComboBox stemMode_;
+    juce::Label loopLabel_, loopToLabel_;
+    juce::Slider loopFrom_, loopTo_, loopBpm_;
     juce::TextButton separate_{"Separate"}, playMix_{"Play mix"}, stopButton_{"Stop"}, addAll_{"Add all to timeline"},
         exportStems_{"Export 24-bit WAV..."};
     // analyze

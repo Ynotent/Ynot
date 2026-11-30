@@ -1616,6 +1616,20 @@ void runAiStudioTest(Session& session, juce::DocumentWindow& window, const juce:
                "mute and solo change what plays");
         panel()->toggleStemForTesting(0, false, false);
         panel()->toggleStemForTesting(1, false, false);
+        {   // Loop bars: drums bar 1 (1 s at 240 BPM) repeats to the end; Restore brings the original back.
+            const auto before = panel()->stemAudioForTesting(1);
+            panel()->loopStemForTesting(1, 1, 1, 240);
+            const auto& looped = panel()->stemAudioForTesting(1);
+            const int64_t len = static_cast<int64_t>(looped.sampleRate);
+            bool periodic = looped.frames() == before.frames();
+            for (int64_t f = static_cast<int64_t>(2.1 * looped.sampleRate); periodic && f < static_cast<int64_t>(2.9 * looped.sampleRate); f += 97)
+                periodic = std::abs(looped.samples[static_cast<size_t>(f * looped.channels)] -
+                                    looped.samples[static_cast<size_t>((f + len) * looped.channels)]) < 1e-6f;
+            const bool changed = looped.samples != before.samples;
+            panel()->restoreStemForTesting(1);
+            expect(periodic && changed && panel()->stemAudioForTesting(1).samples == before.samples,
+                   "Loop bars: the chosen bars repeat in time to the end; Restore undoes it");
+        }
         const auto n0 = session.project().tracks.size();
         const auto ids = panel()->addStemsToTimelineForTesting();
         bool aligned = ids.size() == 6;

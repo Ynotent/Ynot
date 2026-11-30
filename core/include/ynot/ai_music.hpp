@@ -112,6 +112,12 @@ std::vector<std::string> addStemTracks(Project& p, const std::string& packageDir
 // 24-bit PCM WAV (for stem export), with TPDF dither.
 std::vector<uint8_t> encodeWavPcm24(const AudioBuffer& audio);
 
+// Keeps everything up to the end of the section [startSec, startSec + lengthSec), then repeats
+// the section to the end of `a` (same length as `a`). Each repeat starts exactly one section
+// length after the last; a short crossfade from the audio that originally followed the
+// section hides the joins. Used to carry e.g. the first 4 bars of drums through a whole song.
+AudioBuffer loopSection(const AudioBuffer& a, double startSec, double lengthSec, double fadeSec = 0.004);
+
 // Mixes buffers (same rate) into one, longest length (e.g. kept vocals + new accompaniment).
 AudioBuffer mixBuffers(const std::vector<const AudioBuffer*>& parts);
 

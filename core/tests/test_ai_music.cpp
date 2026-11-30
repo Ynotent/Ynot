@@ -122,3 +122,23 @@ TEST("ai music: setup and commands point inside the engine folder") {
     CHECK_EQ(st.argv.front(), aiEnginePython("/e"));
     CHECK(exactStemsScript().find("htdemucs_6s") != std::string::npos);
 }
+
+TEST("ai music: bars loop through the rest of the song, in time") {
+    AudioBuffer a;
+    a.sampleRate = 48000;
+    a.channels = 2;
+    const int64_t bar = 96000;  // 2 s bars (120 BPM, 4/4)
+    a.samples.assign(static_cast<size_t>(bar * 10 * 2), 0.f);
+    // A click at the start of every bar in bars 1-4, nothing after: like drums that stop.
+    for (int b = 0; b < 4; ++b)
+        for (int c = 0; c < 2; ++c) a.samples[static_cast<size_t>((b * bar + 1000) * 2 + c)] = 1.f;
+    const auto out = loopSection(a, 0.0, 8.0);  // bars 1-4
+    CHECK_EQ(out.frames(), a.frames());
+    for (int b = 0; b < 10; ++b) CHECK(std::abs(out.samples[static_cast<size_t>((b * bar + 1000) * 2)] - 1.f) < 1e-6);
+    // Nothing doubled or shifted between the clicks.
+    int clicks = 0;
+    for (int64_t f = 0; f < out.frames(); ++f) clicks += out.samples[static_cast<size_t>(f * 2)] > 0.5f;
+    CHECK_EQ(clicks, 10);
+    // The part before the section end is untouched.
+    CHECK(std::equal(a.samples.begin(), a.samples.begin() + bar * 4 * 2, out.samples.begin()));
+}
