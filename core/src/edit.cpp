@@ -136,6 +136,7 @@ std::optional<std::string> splitClip(Project& p, const std::string& trackId, con
         right.lengthTick = e - atTick;
         right.sourceOffsetFrames = c->sourceOffsetFrames + framesSpanning(p, s, atTick - s, mediaRate(p, *c));
         c->lengthTick = atTick - s;
+        c->loopTick = right.loopTick = 0;  // splitting ends a region loop
         std::string id = right.id;
         if (std::find(t->mutedClips.begin(), t->mutedClips.end(), clipId) != t->mutedClips.end())
             t->mutedClips.push_back(id);  // both halves of a muted region stay muted
@@ -154,6 +155,7 @@ std::optional<std::string> splitClip(Project& p, const std::string& trackId, con
         for (auto& n : right.notes) n.tick -= atTick - s;
         for (auto& m : right.controls) m.tick -= atTick - s;
         c->lengthTick = atTick - s;
+        c->loopTick = right.loopTick = 0;  // splitting ends a region loop
         std::string id = right.id;
         if (std::find(t->mutedClips.begin(), t->mutedClips.end(), clipId) != t->mutedClips.end())
             t->mutedClips.push_back(id);
@@ -321,6 +323,21 @@ bool nudgeClipsBySeconds(Project& p, const std::vector<ClipRef>& clips, double s
         }
     }
     return any;
+}
+
+bool setClipLoop(Project& p, const std::string& trackId, const std::string& clipId, int64_t endTick) {
+    auto* t = p.findTrack(trackId);
+    if (!t) return false;
+    auto apply = [&](auto& c) {
+        const int64_t loop = endTick - c.startTick;
+        c.loopTick = loop > c.lengthTick ? loop : 0;
+        return true;
+    };
+    for (auto& c : t->audioClips)
+        if (c.id == clipId) return apply(c);
+    for (auto& c : t->midiClips)
+        if (c.id == clipId) return apply(c);
+    return false;
 }
 
 bool nudgeClipsBySamples(Project& p, const std::vector<ClipRef>& clips, int64_t samples) {

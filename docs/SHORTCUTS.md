@@ -453,3 +453,9 @@ Settings are saved with the song and undoable.
 - Click the ruler (or empty space): **Left / Right** move the playhead by the snap value, **Shift+Left / Right** by a bar. The playhead glows while the arrows control it.
 - AI Studio > Stems: **Loop bars** (bars 1 to 32 by default, any range within 1-32) repeats those bars of a stem in time to the end of the song; **Restore** undoes it.
 - AI Studio: finished tracks are in **My AI Tracks** (and the Music > Ynot AI Tracks folder).
+
+## Region loop (drag to repeat)
+
+- Hover over the **top of a region's right edge**: the cursor turns into a loop arrow. Drag right and the region repeats as far as you drag (snaps to the grid). The repeats show lighter, with a dot where each one starts.
+- Drag the end of the repeats to make the loop longer or shorter; drag it back to the region's end to turn the loop off.
+- Repeats are played, not copies: edit the region and every repeat follows. The lower part of the right edge still trims.

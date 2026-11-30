@@ -111,6 +111,9 @@ public:
     void setPlayheadFocus(bool on);
     bool playheadFocused() const { return playheadFocus_; }
     bool movePlayheadBy(int dir, bool bar);
+    // Screen position of a region's loop handle (top of its right edge), for the mouse test.
+    std::optional<juce::Point<int>> loopHandleScreenPos(const std::string& trackId, const std::string& clipId) const;
+    double tickToXForTesting(int64_t tick) const { return tickToX(tick); }
     bool quantizeSelection();      // Q
     bool reverseSelection();
     bool normalizeSelection();

@@ -61,3 +61,48 @@ TEST("nudge: playback follows a sample nudge exactly") {
     CHECK_EQ(clickAt(), f0 - 2);
     std::filesystem::remove_all(dir);
 }
+
+TEST("region loop: a region repeats to where its loop is dragged, and saves") {
+    const auto dir = (std::filesystem::temp_directory_path() / "ynot-loop-test").string();
+    std::filesystem::remove_all(dir);
+    Project p;
+    p.tempoBpm = 120;  // a bar = 2 s = 96000 frames at 48 kHz
+    AudioBuffer a;
+    a.sampleRate = 48000;
+    a.channels = 1;
+    a.samples.assign(96000, 0.f);
+    a.samples[0] = 1.f;  // a click at the start of the bar
+    const auto tid = addTrack(p, TrackKind::Audio, "Audio");
+    importAudioClip(p, dir, tid, a, 0);
+    auto& clip = p.findTrack(tid)->audioClips.at(0);
+    clip.lengthTick = p.barTicks();
+    CHECK(setClipLoop(p, tid, clip.id, p.barTicks() * 3 + p.barTicks() / 2));  // 3.5 bars
+    CHECK_EQ(p.endTick(), p.barTicks() * 3 + p.barTicks() / 2);
+    PackageMediaProvider media(dir);
+    BuiltinPluginHost host;
+    const auto out = renderProject(p, media, host, 48000, 0.0);
+    std::vector<int64_t> clicks;
+    for (int64_t f = 0; f < out.frames(); ++f)
+        if (std::abs(out.samples[static_cast<size_t>(f * out.channels)]) > 0.5f) clicks.push_back(f);
+    CHECK_EQ(clicks.size(), size_t(4));
+    for (size_t i = 0; i < clicks.size(); ++i) CHECK_EQ(clicks[i], static_cast<int64_t>(i) * 96000);
+    // A MIDI region: one note per repeat.
+    const auto mid = addTrack(p, TrackKind::Instrument, "Keys");
+    MidiClip m;
+    m.id = "m1";
+    m.startTick = 0;
+    m.lengthTick = p.barTicks();
+    m.notes.push_back({0, 480, 60, 100});
+    p.findTrack(mid)->midiClips.push_back(m);
+    CHECK(setClipLoop(p, mid, "m1", p.barTicks() * 2));
+    CHECK_EQ(p.findTrack(mid)->midiClips[0].loopTick, p.barTicks() * 2);
+    // Saved and read back.
+    const auto j = projectToJson(p);
+    const auto q = projectFromJson(j);
+    CHECK_EQ(q.findTrack(tid)->audioClips.at(0).loopTick, p.barTicks() * 3 + p.barTicks() / 2);
+    CHECK_EQ(q.findTrack(mid)->midiClips.at(0).loopTick, p.barTicks() * 2);
+    // Dragging back to the region's end turns the loop off.
+    CHECK(setClipLoop(p, mid, "m1", p.barTicks()));
+    CHECK_EQ(p.findTrack(mid)->midiClips[0].loopTick, int64_t(0));
+    std::filesystem::remove_all(dir);
+}

@@ -65,6 +65,9 @@ struct AudioClip {
     std::vector<int64_t> takeOffsets;
     int activeTake = 0;
     double fadeInMs = 0, fadeOutMs = 0;  // fades at the clip's edges (0 = none)
+    // Region loop: the region repeats until loopTick after its start (0 = not looped). The
+    // repeats are played, not copies: editing the region changes every repeat.
+    int64_t loopTick = 0;
 };
 
 struct MidiNote {
@@ -100,7 +103,13 @@ struct MidiClip {
     std::optional<StepPattern> steps;  // set for step-sequencer patterns
     std::vector<MidiControl> controls; // sorted by tick
     int transpose = 0;  // semitones, played (the notes themselves are unchanged), like a region's Transpose
+    int64_t loopTick = 0;  // region loop, as on AudioClip
 };
+// Where a region (with its loop repeats) ends.
+template <typename Clip>
+inline int64_t clipEndWithLoop(const Clip& c) {
+    return c.startTick + std::max(c.lengthTick, c.loopTick);
+}
 
 struct AutomationPoint {
     int64_t tick = 0;

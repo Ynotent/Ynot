@@ -886,10 +886,14 @@ public:
                                                   static_cast<float>(lane.getHeight())));
             }
             const auto color = Theme::hex(row.track->color);
-            for (auto& c : row.track->audioClips)
+            for (auto& c : row.track->audioClips) {
                 drawClip(g, *row.track, c.id, c.startTick, c.lengthTick, lane, color, &c, nullptr);
-            for (auto& c : row.track->midiClips)
+                drawLoopRepeats(g, *row.track, c.id, c.startTick, c.lengthTick, c.loopTick, lane, color, &c, nullptr);
+            }
+            for (auto& c : row.track->midiClips) {
                 drawClip(g, *row.track, c.id, c.startTick, c.lengthTick, lane, color, nullptr, &c);
+                drawLoopRepeats(g, *row.track, c.id, c.startTick, c.lengthTick, c.loopTick, lane, color, nullptr, &c);
+            }
             // Recording in progress: a red region grows from the record point to the playhead.
             if (row.track->armed && owner_.session_.isRecording()) {
                 const float x0 = static_cast<float>(owner_.tickToX(owner_.session_.recordStartTick()));
@@ -1218,19 +1222,44 @@ public:
     void mouseMove(const juce::MouseEvent& e) override {
         if (owner_.tool_ != Tool::Pointer && owner_.tool_ != Tool::Pencil) return;  // the tool's own cursor
         auto hit = clipAt(e.position);
-        setMouseCursor(!hit ? juce::MouseCursor::NormalCursor
-                       : hit->zone == DragMode::Move ? juce::MouseCursor::DraggingHandCursor
-                                                     : juce::MouseCursor::LeftRightResizeCursor);
+        setMouseCursor(!hit                          ? juce::MouseCursor(juce::MouseCursor::NormalCursor)
+                       : hit->zone == DragMode::Loop ? loopCursor()
+                       : hit->zone == DragMode::Move ? juce::MouseCursor(juce::MouseCursor::DraggingHandCursor)
+                                                     : juce::MouseCursor(juce::MouseCursor::LeftRightResizeCursor));
     }
 
 private:
-    enum class DragMode { None, Move, TrimStart, TrimEnd, Stretch, Pinch, Marquee, Fade };
+    enum class DragMode { None, Move, TrimStart, TrimEnd, Stretch, Pinch, Marquee, Fade, Loop };
     struct Hit {
         std::string trackId, clipId;
         DragMode zone;
         int64_t startTick, lengthTick;
         bool audio;
+        int64_t loopEnd = 0;  // where the region's loop repeats end (= its end when not looped)
     };
+    // While the loop handle is dragged: where the repeats will end.
+    int64_t loopDragEnd() const {
+        const int64_t end = drag_.clip.startTick + drag_.clip.lengthTick;
+        return std::max(end, ynot::snapTick(drag_.clip.loopEnd + dragDeltaTicks(), owner_.gridTicks()));
+    }
+    // A circular-arrow cursor, shown over a region's loop handle (top of its right edge).
+    static juce::MouseCursor loopCursor() {
+        static const juce::MouseCursor c = [] {
+            juce::Image img(juce::Image::ARGB, 28, 28, true);
+            juce::Graphics g(img);
+            juce::Path arc;
+            arc.addCentredArc(14.f, 14.f, 8.f, 8.f, 0.f, 0.6f, 5.6f, true);
+            juce::Path head;
+            head.addTriangle(19.5f, 5.5f, 23.5f, 12.5f, 15.5f, 12.f);
+            for (auto [col, w] : {std::pair{juce::Colours::black, 4.5f}, std::pair{juce::Colours::white, 2.2f}}) {
+                g.setColour(col);
+                g.strokePath(arc, juce::PathStrokeType(w));
+                g.fillPath(head);
+            }
+            return juce::MouseCursor(img, 14, 14);
+        }();
+        return c;
+    }
     struct Drag {
         DragMode mode = DragMode::None;
         Hit clip;
@@ -1464,6 +1493,34 @@ private:
         }
     }
 
+    // A looped region's repeats: lighter copies of it, each with a loop mark; the handle at the
+    // top of the region's right edge shows the loop can be dragged.
+    void drawLoopRepeats(juce::Graphics& g, const ynot::Track& t, const std::string& clipId, int64_t start, int64_t len, int64_t loop,
+                         juce::Rectangle<int> lane, juce::Colour color, const ynot::AudioClip* audio, const ynot::MidiClip* midi) {
+        if (len <= 0) return;
+        int64_t end = start + std::max(len, loop);
+        if (drag_.mode == DragMode::Loop && drag_.moved && drag_.clip.clipId == clipId) end = loopDragEnd();
+        for (int64_t at = start + len; at < end; at += len) {
+            const int64_t l = std::min(len, end - at);
+            g.beginTransparencyLayer(0.45f);
+            drawClip(g, t, clipId, at, l, lane, color, audio, midi);
+            g.endTransparencyLayer();
+            const float x = static_cast<float>(owner_.tickToX(at));
+            if (x > lane.getRight()) break;
+            g.setColour(color.brighter(0.6f));
+            g.fillEllipse(x + 3.f, static_cast<float>(lane.getY() + 6), 6.f, 6.f);  // a repeat starts here
+        }
+        // The loop handle: a small notch at the top of the region's right edge.
+        const float xe = static_cast<float>(owner_.tickToX(start + len));
+        if (xe >= lane.getX() && xe <= lane.getRight() && owner_.isSelected(t.id, clipId)) {
+            g.setColour(color.brighter(0.8f));
+            juce::Path notch;
+            notch.addTriangle(xe - 9.f, static_cast<float>(lane.getY() + 3), xe, static_cast<float>(lane.getY() + 3), xe,
+                              static_cast<float>(lane.getY() + 12));
+            g.fillPath(notch);
+        }
+    }
+
     void drawClip(juce::Graphics& g, const ynot::Track& t, const std::string& clipId, int64_t start, int64_t len,
                   juce::Rectangle<int> lane, juce::Colour color, const ynot::AudioClip* audio,
                   const ynot::MidiClip* midi) {
@@ -1580,18 +1637,25 @@ private:
         auto row = laneAt(pos);
         if (!row) return std::nullopt;
         const float edge = owner_.layout_.minTouchTargetDp >= 44 ? 16.f : 7.f;
-        auto test = [&](const std::string& id, int64_t s, int64_t l, bool audio) -> std::optional<Hit> {
+        // Like Logic: the top part of a region's right edge is its loop handle (drag it right to
+        // repeat the region); the lower part trims. Over the repeats, a drag moves the loop's end.
+        const float topPart = static_cast<float>(row->lane.getY()) + static_cast<float>(row->lane.getHeight()) * 0.42f;
+        auto test = [&](const std::string& id, int64_t s, int64_t l, int64_t loop, bool audio) -> std::optional<Hit> {
+            const int64_t loopEnd = s + std::max(l, loop);
             const float x0 = static_cast<float>(owner_.tickToX(s)), x1 = static_cast<float>(owner_.tickToX(s + l));
+            const float xl = static_cast<float>(owner_.tickToX(loopEnd));
+            if (pos.x > x1 && pos.x <= xl) return Hit{row->track->id, id, DragMode::Loop, s, l, audio, loopEnd};
             if (pos.x < x0 || pos.x > x1) return std::nullopt;
             const float e = std::min(edge, (x1 - x0) / 3.f);  // short clips stay movable
             DragMode zone = pos.x < x0 + e ? DragMode::TrimStart : pos.x > x1 - e ? DragMode::TrimEnd : DragMode::Move;
-            return Hit{row->track->id, id, zone, s, l, audio};
+            if (zone == DragMode::TrimEnd && pos.y < topPart) zone = DragMode::Loop;
+            return Hit{row->track->id, id, zone, s, l, audio, loopEnd};
         };
         // Later clips draw on top, so test them first.
         for (auto it = row->track->midiClips.rbegin(); it != row->track->midiClips.rend(); ++it)
-            if (auto h = test(it->id, it->startTick, it->lengthTick, false)) return h;
+            if (auto h = test(it->id, it->startTick, it->lengthTick, it->loopTick, false)) return h;
         for (auto it = row->track->audioClips.rbegin(); it != row->track->audioClips.rend(); ++it)
-            if (auto h = test(it->id, it->startTick, it->lengthTick, true)) return h;
+            if (auto h = test(it->id, it->startTick, it->lengthTick, it->loopTick, true)) return h;
         return std::nullopt;
     }
 
@@ -1638,6 +1702,7 @@ private:
             case DragMode::TrimStart: s = std::min(ynot::snapTick(s + dragDeltaTicks(), grid), e - ynot::kMinClipTicks); break;
             case DragMode::TrimEnd: e = std::max(ynot::snapTick(e + dragDeltaTicks(), grid), s + ynot::kMinClipTicks); break;
             case DragMode::Stretch: e = s + stretchedLength(); break;
+            case DragMode::Loop:  // drawn as the repeats themselves
             case DragMode::None:
             case DragMode::Pinch:
             case DragMode::Fade:
@@ -1718,6 +1783,9 @@ private:
                     break;
                 case DragMode::TrimEnd:
                     ynot::trimClipEnd(p, c.trackId, c.clipId, ynot::snapTick(c.startTick + c.lengthTick + delta, grid));
+                    break;
+                case DragMode::Loop:
+                    ynot::setClipLoop(p, c.trackId, c.clipId, loopDragEnd());
                     break;
                 case DragMode::Stretch:
                 case DragMode::None:
@@ -3124,6 +3192,17 @@ bool ArrangeView::toggleRegionMute() {
     const auto refs = selectionRefs();
     session_.edit([&](ynot::Project& p) { ynot::toggleRegionsMuted(p, refs); });
     return true;
+}
+
+std::optional<juce::Point<int>> ArrangeView::loopHandleScreenPos(const std::string& trackId, const std::string& clipId) const {
+    const auto clip = ynot::findClip(session_.project(), trackId, clipId);
+    if (!clip) return std::nullopt;
+    for (const auto& r : lanes_->rows())
+        if (r.track->id == trackId) {
+            const int x = static_cast<int>(tickToX(clip->startTick + clip->lengthTick)) - 2;
+            return lanes_->localPointToGlobal(juce::Point<int>(x, r.lane.getY() + 6));
+        }
+    return std::nullopt;
 }
 
 juce::String ArrangeView::nudgeName(NudgeUnit u) {

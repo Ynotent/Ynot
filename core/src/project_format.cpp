@@ -166,6 +166,7 @@ Json trackToJson(const Track& t) {
         cj["gainDb"] = c.gainDb;
         if (c.fadeInMs > 0) cj["fadeInMs"] = c.fadeInMs;
         if (c.fadeOutMs > 0) cj["fadeOutMs"] = c.fadeOutMs;
+        if (c.loopTick > c.lengthTick) cj["loopTick"] = c.loopTick;
         if (!c.takeOffsets.empty()) {
             Json tk = Json::object(), offs = Json::array();
             for (auto o : c.takeOffsets) offs.push(o);
@@ -191,6 +192,7 @@ Json trackToJson(const Track& t) {
         cj["startTick"] = c.startTick;
         cj["lengthTick"] = c.lengthTick;
         if (c.transpose != 0) cj["transpose"] = static_cast<int64_t>(c.transpose);
+        if (c.loopTick > c.lengthTick) cj["loopTick"] = c.loopTick;
         Json notes = Json::array();
         for (auto& n : c.notes) {
             // Compact [tick, length, pitch, velocity] tuples keep MIDI-heavy files small.
@@ -291,6 +293,7 @@ Track trackFromJson(const Json& j) {
             c.gainDb = cj.getNumber("gainDb", 0);
             c.fadeInMs = std::max(0.0, cj.getNumber("fadeInMs", 0));
             c.fadeOutMs = std::max(0.0, cj.getNumber("fadeOutMs", 0));
+            c.loopTick = std::max<int64_t>(0, cj.getInt("loopTick", 0));
             if (auto* tk = cj.find("takes"); tk && tk->isObject()) {
                 if (auto* offs = tk->find("offsets"); offs && offs->isArray())
                     for (auto& o : offs->asArray()) c.takeOffsets.push_back(o.asInt());
@@ -312,6 +315,7 @@ Track trackFromJson(const Json& j) {
             c.startTick = cj.getInt("startTick", 0);
             c.lengthTick = cj.getInt("lengthTick", 0);
             c.transpose = static_cast<int>(std::clamp<int64_t>(cj.getInt("transpose", 0), -48, 48));
+            c.loopTick = std::max<int64_t>(0, cj.getInt("loopTick", 0));
             if (auto* notes = cj.find("notes"); notes && notes->isArray())
                 for (auto& n : notes->asArray()) {
                     auto& a = n.asArray();

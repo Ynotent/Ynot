@@ -408,19 +408,22 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             }
             // Clip edges are rounded to whole output samples, but the source position is
             // computed from the exact (fractional) start time, so splitting a clip never
-            // shifts the audio after the split point.
-            const int64_t startFrame = tickToFrame(c.startTick);
-            const double exactStart = tempo_.tickToSeconds(static_cast<double>(c.startTick)) * sr;
-            const double ratio = b->sampleRate / sr;
-            const double srcOffset =
-                static_cast<double>(c.sourceOffsetFrames) + (static_cast<double>(startFrame) - exactStart) * ratio;
-            const int64_t endFrame = tickToFrame(c.startTick + c.lengthTick);
-            TrackState::ClipSrc src{startFrame, endFrame, srcOffset, ratio, dbToGain(c.gainDb), b};
-            // Fades never overlap: together they are at most the clip's length.
-            const int64_t len = std::max<int64_t>(0, endFrame - startFrame);
-            src.fadeIn = std::min<int64_t>(len, std::llround(c.fadeInMs * 0.001 * sr));
-            src.fadeOut = std::min<int64_t>(len - src.fadeIn, std::llround(c.fadeOutMs * 0.001 * sr));
-            ts->clips.push_back(src);
+            // shifts the audio after the split point. A looped region plays once per repeat.
+            const int64_t loopEnd = clipEndWithLoop(c);
+            for (int64_t at = c.startTick; c.lengthTick > 0 && at < loopEnd; at += c.lengthTick) {
+                const int64_t startFrame = tickToFrame(at);
+                const double exactStart = tempo_.tickToSeconds(static_cast<double>(at)) * sr;
+                const double ratio = b->sampleRate / sr;
+                const double srcOffset =
+                    static_cast<double>(c.sourceOffsetFrames) + (static_cast<double>(startFrame) - exactStart) * ratio;
+                const int64_t endFrame = tickToFrame(std::min(at + c.lengthTick, loopEnd));
+                TrackState::ClipSrc src{startFrame, endFrame, srcOffset, ratio, dbToGain(c.gainDb), b};
+                // Fades never overlap: together they are at most the clip's length.
+                const int64_t len = std::max<int64_t>(0, endFrame - startFrame);
+                src.fadeIn = std::min<int64_t>(len, std::llround(c.fadeInMs * 0.001 * sr));
+                src.fadeOut = std::min<int64_t>(len - src.fadeIn, std::llround(c.fadeOutMs * 0.001 * sr));
+                ts->clips.push_back(src);
+            }
         }
 
         if (t.instrument && !t.instrument->bypassed) {
@@ -445,8 +448,13 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
                                              ") is unavailable on this device; track is silent. "
                                              "Freeze it on a device that has the plugin."});
         }
-        for (auto& c : t.midiClips) {
-            if (regionMuted(c.id)) continue;
+        for (auto& c0 : t.midiClips) {
+            if (regionMuted(c0.id)) continue;
+            const int64_t loopEnd = clipEndWithLoop(c0);
+            for (int64_t base = c0.startTick; c0.lengthTick > 0 && base < loopEnd; base += c0.lengthTick) {
+            MidiClip c = c0;  // this repeat: the same notes from `base`, cut at the loop's end
+            c.startTick = base;
+            c.lengthTick = std::min(c0.lengthTick, loopEnd - base);
             int64_t clipEnd = c.startTick + c.lengthTick;
             for (auto& n : c.notes) {
                 if (n.tick < 0) continue;  // hidden by a start trim (kept, not deleted)
@@ -479,6 +487,7 @@ void Engine::prepare(const Project& project, MediaProvider& media, PluginHost& h
             if (bent) ts->events.push_back({endFrame, MidiEvent::bend(0, kPitchBendCentre)});
             if (held) ts->events.push_back({endFrame, MidiEvent::control(0, kCcSustain, 0)});
             if (modded) ts->events.push_back({endFrame, MidiEvent::control(0, kCcModWheel, 0)});
+            }
         }
         std::stable_sort(ts->events.begin(), ts->events.end(),
                          [](const TrackState::TimedEvent& a, const TrackState::TimedEvent& b) {

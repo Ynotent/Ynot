@@ -63,8 +63,8 @@ std::vector<const Track*> Project::orderedTracks() const {
 int64_t Project::endTick() const {
     int64_t end = 0;
     for (auto& t : tracks) {
-        for (auto& c : t.audioClips) end = std::max(end, c.startTick + c.lengthTick);
-        for (auto& c : t.midiClips) end = std::max(end, c.startTick + c.lengthTick);
+        for (auto& c : t.audioClips) end = std::max(end, clipEndWithLoop(c));
+        for (auto& c : t.midiClips) end = std::max(end, clipEndWithLoop(c));
     }
     return end;
 }

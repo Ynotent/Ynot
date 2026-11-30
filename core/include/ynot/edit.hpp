@@ -127,6 +127,9 @@ bool moveClips(Project& p, const std::vector<ClipRef>& clips, int64_t deltaTicks
 // Nudges clips by a time finer than a tick (down to one sample at `sampleRate`). Audio regions
 // land sample-exactly: the region starts on a whole tick and its media offset takes up the rest.
 // MIDI regions move by the nearest whole tick (at least one). Nothing moves before the song start.
+// Region loop (Logic-style): the region repeats until `endTick` (absolute); at or before the
+// region's own end turns the loop off.
+bool setClipLoop(Project& p, const std::string& trackId, const std::string& clipId, int64_t endTick);
 bool nudgeClipsBySeconds(Project& p, const std::vector<ClipRef>& clips, double seconds);
 // The same by `samples` of each audio region's own recording (MIDI regions: a tick).
 bool nudgeClipsBySamples(Project& p, const std::vector<ClipRef>& clips, int64_t samples);

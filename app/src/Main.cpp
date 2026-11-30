@@ -2430,6 +2430,64 @@ public:
             quit();
             return;
         }
+        if (args.contains("--loop-drag-test") && session_->hasProject()) {  // a real mouse drags a region's loop handle
+            auto* mc = dynamic_cast<MainComponent*>(window_->getContentComponent());
+            const juce::File coords(args[args.indexOf("--loop-drag-test") + 1].unquoted());
+            const juce::File png(args[args.indexOf("--loop-drag-test") + 2].unquoted());
+            std::string tid, cid;
+            for (const auto& t : session_->project().tracks)
+                if (t.name == "Keys" && !t.midiClips.empty()) {
+                    tid = t.id;
+                    cid = t.midiClips[0].id;
+                }
+            auto& av = mc->arrange();
+            av.focusTrack(tid);
+            session_->seekToTick(0);
+            av.clearSelection();
+            mc->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));  // select the Keys region
+            static int waited = 0;
+            static std::function<void()> poll;
+            poll = [this, mc, coords, png, tid, cid] {
+                auto& a = mc->arrange();
+                if (!coords.existsAsFile()) {
+                    const auto pos = a.loopHandleScreenPos(tid, cid);
+                    const auto span = ynot::findClip(session_->project(), tid, cid);
+                    if (pos && span) {
+                        const int barPx = static_cast<int>(a.tickToXForTesting(span->startTick + span->lengthTick + session_->project().barTicks() * 3) -
+                                                           a.tickToXForTesting(span->startTick + span->lengthTick));
+                        const int right = mc->getScreenBounds().getRight() - 30;  // stay inside the window
+                        coords.replaceWithText(juce::String(pos->x) + " " + juce::String(pos->y) + " " + juce::String(std::min(pos->x + barPx, right)));
+                    }
+                }
+                int64_t loop = 0, len = 0;
+                for (const auto& t : session_->project().tracks)
+                    for (const auto& c : t.midiClips)
+                        if (c.id == cid) {
+                            loop = c.loopTick;
+                            len = c.lengthTick;
+                        }
+                if (loop > 0 || ++waited > 600) {
+                    juce::Timer::callAfterDelay(400, [this, loop, len, png] {
+                        if (png != juce::File()) {
+                            auto img = window_->getContentComponent()->createComponentSnapshot(window_->getContentComponent()->getLocalBounds());
+                            png.deleteFile();
+                            juce::FileOutputStream os(png);
+                            juce::PNGImageFormat().writeImageToStream(img, os);
+                        }
+                        const bool ok = loop >= len + session_->project().barTicks() / 4;
+                        std::cout << (ok ? "  ok   " : "  FAIL ") << "dragging the loop handle repeats the region (loop "
+                                  << loop << " ticks, region " << len << ")" << std::endl;
+                        std::cout << (ok ? "loop drag test passed" : "LOOP DRAG TEST FAILED") << std::endl;
+                        setApplicationReturnValue(ok ? 0 : 1);
+                        quit();
+                    });
+                    return;
+                }
+                juce::Timer::callAfterDelay(100, poll);
+            };
+            juce::Timer::callAfterDelay(500, poll);
+            return;
+        }
         if (args.contains("--ai-studio-test") && session_->hasProject()) {  // AI Studio against a stand-in engine
             static juce::File shot;
             shot = juce::File(args[args.indexOf("--ai-studio-test") + 1].unquoted());
