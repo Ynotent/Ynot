@@ -45,8 +45,10 @@ std::vector<Command> aiVideoSetupCommands(const std::string& uv, const std::stri
 std::string aiVideoPython(const std::string& engineDir);   // the environment's python
 std::string aiVideoModelDir(const std::string& engineDir); // converted MLX model
 
-// The generate command for a request. `module` is the generator's module path (the project has
-// used both "mlx_video.wan2.generate" and "mlx_video.wan_2.generate"; the app tries each).
+// Python that runs the engine's Wan `tool` ("convert", "generate") wherever this version keeps it.
+std::string aiVideoModuleRunner(const std::string& tool);
+// The generate command for a request. `module` is the generator's module path, or "auto" to
+// find it (the engine has moved it between versions).
 Command aiVideoGenerateCommand(const std::string& engineDir, const std::string& module, const AiVideoRequest& r,
                                const std::string& outputPath);
 

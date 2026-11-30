@@ -54,6 +54,32 @@ std::string aiVideoPromptProblem(const std::string& prompt) {
 std::string aiVideoPython(const std::string& engineDir) { return engineDir + "/venv/bin/python"; }
 std::string aiVideoModelDir(const std::string& engineDir) { return engineDir + "/Wan2.2-TI2V-5B-MLX"; }
 
+std::string aiVideoModuleRunner(const std::string& tool) {
+    // The engine has kept its Wan tools in different places across versions (mlx_video.wan2,
+    // mlx_video.wan_2, mlx_video.models.wan_2...). Try the known ones, then search the package.
+    return "import importlib, importlib.util, pkgutil, runpy, sys\n"
+           "tool = '" + tool + "'\n"
+           "def has(m):\n"
+           "    try:\n"
+           "        return importlib.util.find_spec(m) is not None\n"
+           "    except Exception:\n"
+           "        return False\n"
+           "known = ['mlx_video.wan2.' + tool, 'mlx_video.wan_2.' + tool, 'mlx_video.models.wan_2.' + tool,\n"
+           "         'mlx_video.models.wan2.' + tool]\n"
+           "m = next((x for x in known if has(x)), None)\n"
+           "if m is None:\n"
+           "    import mlx_video\n"
+           "    for info in pkgutil.walk_packages(mlx_video.__path__, 'mlx_video.'):\n"
+           "        if info.name.endswith('.' + tool) and 'wan' in info.name:\n"
+           "            m = info.name\n"
+           "            break\n"
+           "if m is None:\n"
+           "    sys.exit('This mlx-video has no Wan ' + tool + ' tool')\n"
+           "print('Using ' + m, flush=True)\n"
+           "sys.argv = [m] + sys.argv[1:]\n"
+           "runpy.run_module(m, run_name='__main__', alter_sys=True)\n";
+}
+
 std::vector<Command> aiVideoSetupCommands(const std::string& uv, const std::string& engineDir, int bits) {
     const std::string py = aiVideoPython(engineDir), src = engineDir + "/Wan2.2-TI2V-5B";
     std::vector<Command> c;
@@ -67,20 +93,8 @@ std::vector<Command> aiVideoSetupCommands(const std::string& uv, const std::stri
                  {py, "-c",
                   "from huggingface_hub import snapshot_download; snapshot_download('Wan-AI/Wan2.2-TI2V-5B', local_dir='" +
                       src + "')"}});
-    // The engine has spelled its module both "wan2" and "wan_2": run whichever this version has.
-    const std::string pick =
-        "import importlib.util, runpy, sys\n"
-        "def has(m):\n"
-        "    try:\n"
-        "        return importlib.util.find_spec(m) is not None\n"
-        "    except Exception:\n"
-        "        return False\n"
-        "m = next((x for x in ('mlx_video.wan2.convert', 'mlx_video.wan_2.convert', 'mlx_video.models.wan_2.convert') if has(x)), None)\n"
-        "if m is None:\n"
-        "    sys.exit('mlx-video has no Wan converter module (checked wan2, wan_2)')\n"
-        "sys.argv = [m] + sys.argv[1:]\n"
-        "runpy.run_module(m, run_name='__main__', alter_sys=True)\n";
-    std::vector<std::string> convert = {py, "-c", pick, "--checkpoint-dir", src, "--output-dir", aiVideoModelDir(engineDir)};
+    std::vector<std::string> convert = {py, "-c", aiVideoModuleRunner("convert"), "--checkpoint-dir", src, "--output-dir",
+                                        aiVideoModelDir(engineDir)};
     if (bits == 4 || bits == 8) {
         convert.insert(convert.end(), {"--quantize", "--bits", std::to_string(bits), "--group-size", "64"});
     }
@@ -91,10 +105,15 @@ std::vector<Command> aiVideoSetupCommands(const std::string& uv, const std::stri
 Command aiVideoGenerateCommand(const std::string& engineDir, const std::string& module, const AiVideoRequest& r,
                                const std::string& outputPath) {
     const auto [w, h] = aiVideoSize(r.aspect);
-    Command c{"Generating", {aiVideoPython(engineDir), "-m", module, "--model-dir", aiVideoModelDir(engineDir), "--prompt",
+    // module "auto" (or empty): find the generator wherever this engine version keeps it.
+    std::vector<std::string> head = module.empty() || module == "auto"
+                                        ? std::vector<std::string>{aiVideoPython(engineDir), "-c", aiVideoModuleRunner("generate")}
+                                        : std::vector<std::string>{aiVideoPython(engineDir), "-m", module};
+    Command c{"Generating", {"--model-dir", aiVideoModelDir(engineDir), "--prompt",
                              r.prompt, "--width", std::to_string(w), "--height", std::to_string(h), "--num-frames",
                              std::to_string(aiVideoFrames(r.seconds)), "--steps", std::to_string(std::clamp(r.steps, 4, 60)),
                              "--seed", std::to_string(r.seed), "--output-path", outputPath}};
+    c.argv.insert(c.argv.begin(), head.begin(), head.end());
     if (!r.imagePath.empty()) c.argv.insert(c.argv.end(), {"--image", r.imagePath});
     if (!r.negativePrompt.empty()) c.argv.insert(c.argv.end(), {"--negative-prompt", r.negativePrompt});
     return c;

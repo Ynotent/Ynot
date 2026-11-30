@@ -45,4 +45,6 @@ TEST("ai video: setup and generate commands") {
     CHECK_EQ(at("--image"), std::string("/p/cover.png"));
     CHECK_EQ(at("--width"), std::string("704"));
     CHECK_EQ(g.argv[0], std::string("/eng/venv/bin/python"));
+    const auto a = aiVideoGenerateCommand("/eng", "auto", r, "/out/clip.mp4");
+    CHECK(a.argv[1] == "-c" && a.argv[2].find("generate") != std::string::npos && a.argv[3] == "--model-dir");
 }

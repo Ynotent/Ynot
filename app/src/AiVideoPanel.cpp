@@ -376,8 +376,8 @@ void AiVideoPanel::generate() {
     outputDir_.createDirectory();
     const auto out = outputDir_.getChildFile("ai-" + juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S") + ".mp4");
     const auto dir = aiVideoEngineDir().getFullPathName().toStdString();
-    // The project has used two module names; try the documented one, then the other.
-    std::vector<ynot::Command> first{ynot::aiVideoGenerateCommand(dir, "mlx_video.wan2.generate", r, out.getFullPathName().toStdString())};
+    // "auto": the generator is found wherever this engine version keeps it.
+    std::vector<ynot::Command> first{ynot::aiVideoGenerateCommand(dir, "auto", r, out.getFullPathName().toStdString())};
     first[0].label = "Generating " + std::to_string(r.seconds).substr(0, 3) + " s clip";
     juce::Component::SafePointer<AiVideoPanel> safe(this);
     auto finish = [safe, out](bool ok) {
@@ -390,16 +390,7 @@ void AiVideoPanel::generate() {
             safe->status_.setText("The clip wasn't made. See the log.", juce::dontSendNotification);
         }
     };
-    runSteps(first, [safe, r, out, dir, finish](bool ok, const juce::String& tail) {
-        if (!safe) return;
-        if (!ok && tail.contains("No module named")) {
-            std::vector<ynot::Command> retry{ynot::aiVideoGenerateCommand(dir, "mlx_video.wan_2.generate", r, out.getFullPathName().toStdString())};
-            retry[0].label = "Generating";
-            safe->runSteps(retry, [finish](bool ok2, const juce::String&) { finish(ok2); });
-            return;
-        }
-        finish(ok);
-    });
+    runSteps(first, [finish](bool ok, const juce::String&) { finish(ok); });
 }
 
 void AiVideoPanel::cancel() { cancelFlag_->store(true); }
