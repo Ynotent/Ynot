@@ -47,8 +47,8 @@ public:
     void analyzeForTesting() { analyze(); }
     void regenerateStemForTesting(int i) { regenerateStem(i); }
     void loopStemForTesting(int i, int from, int to, double bpm) {
-        loopFrom_.setValue(from);
-        loopTo_.setValue(to);
+        loopFrom_.setSelectedId(from, juce::sendNotificationSync);
+        loopTo_.setSelectedId(to, juce::sendNotificationSync);
         loopBpm_.setValue(bpm);
         loopStem(i);
     }
@@ -169,7 +169,8 @@ private:
     // stems
     juce::ComboBox stemMode_;
     juce::Label loopLabel_, loopToLabel_;
-    juce::Slider loopFrom_, loopTo_, loopBpm_;
+    juce::ComboBox loopFrom_, loopTo_;  // bars 1-32
+    juce::Slider loopBpm_;
     juce::TextButton separate_{"Separate"}, playMix_{"Play mix"}, stopButton_{"Stop"}, addAll_{"Add all to timeline"},
         exportStems_{"Export 24-bit WAV..."};
     // analyze

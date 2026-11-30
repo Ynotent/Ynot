@@ -776,19 +776,23 @@ AiStudioPanel::AiStudioPanel(Session& session, const Theme& theme) : session_(se
         l->setJustificationType(juce::Justification::centredRight);
         addChildComponent(*l);
     }
-    for (auto* sl : {&loopFrom_, &loopTo_, &loopBpm_}) {
-        sl->setSliderStyle(juce::Slider::IncDecButtons);
-        sl->setTextBoxStyle(juce::Slider::TextBoxLeft, false, 46, 24);
-        sl->setColour(juce::Slider::textBoxTextColourId, kInk);
-        sl->setColour(juce::Slider::textBoxBackgroundColourId, kCardHi);
-        addChildComponent(*sl);
+    for (auto* cb : {&loopFrom_, &loopTo_}) {
+        for (int b = 1; b <= 32; ++b) cb->addItem("Bar " + juce::String(b), b);
+        styleCombo(*cb);
+        addChildComponent(*cb);
     }
-    loopFrom_.setRange(1, 999, 1);
-    loopTo_.setRange(1, 999, 1);
-    loopFrom_.setValue(1, juce::dontSendNotification);
-    loopTo_.setValue(4, juce::dontSendNotification);
-    loopFrom_.onValueChange = [this] { if (loopTo_.getValue() < loopFrom_.getValue()) loopTo_.setValue(loopFrom_.getValue()); };
-    loopTo_.onValueChange = [this] { if (loopFrom_.getValue() > loopTo_.getValue()) loopFrom_.setValue(loopTo_.getValue()); };
+    loopFrom_.setSelectedId(1, juce::dontSendNotification);
+    loopTo_.setSelectedId(32, juce::dontSendNotification);
+    loopFrom_.onChange = [this] {
+        if (loopTo_.getSelectedId() < loopFrom_.getSelectedId()) loopTo_.setSelectedId(loopFrom_.getSelectedId(), juce::dontSendNotification);
+    };
+    loopTo_.onChange = [this] {
+        if (loopFrom_.getSelectedId() > loopTo_.getSelectedId()) loopFrom_.setSelectedId(loopTo_.getSelectedId(), juce::dontSendNotification);
+    };
+    loopBpm_.setSliderStyle(juce::Slider::IncDecButtons);
+    loopBpm_.setColour(juce::Slider::textBoxTextColourId, kInk);
+    loopBpm_.setColour(juce::Slider::textBoxBackgroundColourId, kCardHi);
+    addChildComponent(loopBpm_);
     loopBpm_.setRange(0, 300, 0.1);
     loopBpm_.setValue(0, juce::dontSendNotification);
     loopBpm_.textFromValueFunction = [](double v) { return v <= 0 ? juce::String("auto BPM") : juce::String(v, 1) + " BPM"; };
@@ -998,9 +1002,9 @@ void AiStudioPanel::resized() {
         r.removeFromTop(6);
         auto loop = r.removeFromTop(28);
         loopLabel_.setBounds(loop.removeFromLeft(80));
-        loopFrom_.setBounds(loop.removeFromLeft(110).reduced(2, 1));
+        loopFrom_.setBounds(loop.removeFromLeft(100).reduced(2, 1));
         loopToLabel_.setBounds(loop.removeFromLeft(28));
-        loopTo_.setBounds(loop.removeFromLeft(110).reduced(2, 1));
+        loopTo_.setBounds(loop.removeFromLeft(100).reduced(2, 1));
         loop.removeFromLeft(10);
         loopBpm_.setBounds(loop.removeFromLeft(150).reduced(2, 1));
     } else if (page_ == 3) {
@@ -1367,7 +1371,7 @@ void AiStudioPanel::regenerateStem(int i) {
 
 void AiStudioPanel::loopStem(int i) {
     if (running_ || i < 0 || i >= static_cast<int>(stems_.size()) || !source_.audio) return;
-    const int from = static_cast<int>(loopFrom_.getValue()), to = std::max(from, static_cast<int>(loopTo_.getValue()));
+    const int from = std::max(1, loopFrom_.getSelectedId()), to = std::max(from, loopTo_.getSelectedId());
     double startSec = 0, lenSec = 0;
     juce::String how;
     if (source_.startTick >= 0 && session_.hasProject() && loopBpm_.getValue() <= 0) {

@@ -451,5 +451,5 @@ Settings are saved with the song and undoable.
 - Click a region, then **Left / Right**: it moves one step per press.
 - **Nudge** drop-down (toolbar): Snap value, Bar, Beat, 1/8, 1/16, 1/32, 1/64, Tick, 10 ms, 1 ms, Sample (sample-exact). It also switches the arrows back to "select the next region" if you prefer that.
 - Click the ruler (or empty space): **Left / Right** move the playhead by the snap value, **Shift+Left / Right** by a bar. The playhead glows while the arrows control it.
-- AI Studio > Stems: **Loop bars** (e.g. 1 to 4) repeats those bars of a stem in time to the end of the song; **Restore** undoes it.
+- AI Studio > Stems: **Loop bars** (bars 1 to 32 by default, any range within 1-32) repeats those bars of a stem in time to the end of the song; **Restore** undoes it.
 - AI Studio: finished tracks are in **My AI Tracks** (and the Music > Ynot AI Tracks folder).
