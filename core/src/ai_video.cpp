@@ -20,6 +20,12 @@ int aiVideoFrames(double seconds) {
     return std::clamp(4 * n + 1, 9, 121);
 }
 
+std::vector<double> aiVideoParts(double totalSeconds) {
+    const double total = std::clamp(totalSeconds, 0.4, kAiVideoMaxTotalSeconds);
+    const int n = static_cast<int>(std::ceil(total / kAiVideoMaxSeconds - 1e-9));
+    return std::vector<double>(static_cast<size_t>(std::max(1, n)), total / std::max(1, n));
+}
+
 std::string aiVideoPromptProblem(const std::string& prompt) {
     std::string p;
     for (unsigned char c : prompt) p += static_cast<char>(std::tolower(c));

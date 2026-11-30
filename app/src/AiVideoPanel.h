@@ -35,6 +35,14 @@ private:
     void refresh();
     void setUp();
     void generate();
+    struct ChainState {
+        ynot::AiVideoRequest request;
+        std::vector<double> parts;
+        std::vector<juce::File> files;
+        juce::File out, work;
+    };
+    void generatePart(std::shared_ptr<ChainState> st, size_t index);
+    void joinParts(std::shared_ptr<ChainState> st);
     void cancel();
     // Runs commands one after another in the background, streaming their output to the log.
     void runSteps(std::vector<ynot::Command> steps, std::function<void(bool ok, const juce::String& lastOutput)> done);

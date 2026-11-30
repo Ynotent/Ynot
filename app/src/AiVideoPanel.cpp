@@ -1,5 +1,8 @@
 #include "AiVideoPanel.h"
 
+#include "MovieReader.h"
+#include "VideoWriter.h"
+
 namespace ynotapp {
 
 juce::File aiVideoEngineDir() {
@@ -68,7 +71,8 @@ AiVideoPanel::AiVideoPanel(const Theme& theme, juce::File outputDir, int aspect,
     aspect_.setSelectedItemIndex(std::clamp(aspect, 0, 2), juce::dontSendNotification);
     quality_.addItemList({"Final (40 steps, best)", "Draft (20 steps, about twice as fast)"}, 1);
     quality_.setSelectedItemIndex(0, juce::dontSendNotification);
-    seconds_.setRange(1, ynot::kAiVideoMaxSeconds, 0.5);
+    seconds_.setRange(1, ynot::kAiVideoMaxTotalSeconds, 0.5);
+    seconds_.setTooltip("Length: up to 30 s as one continuous shot (longer takes longer: about 6 times as long for 30 s as for 5 s)");
     seconds_.setValue(5, juce::dontSendNotification);
     seconds_.setTextValueSuffix(" s");
     seconds_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 20);
@@ -372,25 +376,130 @@ void AiVideoPanel::generate() {
     r.aspect = aspect_.getSelectedItemIndex();
     r.seconds = seconds_.getValue();
     r.steps = quality_.getSelectedItemIndex() == 1 ? 20 : 40;
+    r.seed = juce::Random::getSystemRandom().nextInt(1 << 30);  // one look for the whole shot
     if (usePhoto_.getToggleState() && photo_.existsAsFile()) r.imagePath = photo_.getFullPathName().toStdString();
     outputDir_.createDirectory();
-    const auto out = outputDir_.getChildFile("ai-" + juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S") + ".mp4");
+    const auto stamp = juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S");
+    const auto out = outputDir_.getChildFile("ai-" + stamp + ".mp4");
+    // A long shot is made as one continuous take: each part continues from the last frame
+    // of the one before, then they're joined into one file (no cuts).
+    const auto parts = ynot::aiVideoParts(r.seconds);
+    const auto work = outputDir_.getChildFile(".ai-parts-" + stamp);
+    work.createDirectory();
+    auto state = std::make_shared<ChainState>();
+    state->request = r;
+    state->parts = parts;
+    state->out = out;
+    state->work = work;
+    generatePart(state, 0);
+}
+
+void AiVideoPanel::generatePart(std::shared_ptr<ChainState> st, size_t index) {
+    juce::Component::SafePointer<AiVideoPanel> safe(this);
+    if (index >= st->parts.size()) {
+        joinParts(st);
+        return;
+    }
+    auto r = st->request;
+    r.seconds = st->parts[index];
+    if (index > 0) r.imagePath = st->work.getChildFile("part" + juce::String(static_cast<int>(index)) + "-last.png").getFullPathName().toStdString();
+    const auto partFile = st->work.getChildFile("part" + juce::String(static_cast<int>(index + 1)) + ".mp4");
     const auto dir = aiVideoEngineDir().getFullPathName().toStdString();
     // "auto": the generator is found wherever this engine version keeps it.
-    std::vector<ynot::Command> first{ynot::aiVideoGenerateCommand(dir, "auto", r, out.getFullPathName().toStdString())};
-    first[0].label = "Generating " + std::to_string(r.seconds).substr(0, 3) + " s clip";
-    juce::Component::SafePointer<AiVideoPanel> safe(this);
-    auto finish = [safe, out](bool ok) {
+    std::vector<ynot::Command> step{ynot::aiVideoGenerateCommand(dir, "auto", r, partFile.getFullPathName().toStdString())};
+    const auto total = juce::String(st->request.seconds, 1);
+    step[0].label = st->parts.size() == 1
+                        ? "Generating " + total.toStdString() + " s"
+                        : ("Generating " + total + " s: part " + juce::String(static_cast<int>(index + 1)) + " of " +
+                           juce::String(static_cast<int>(st->parts.size())))
+                              .toStdString();
+    runSteps(step, [safe, st, index, partFile](bool ok, const juce::String&) {
         if (!safe) return;
-        if (ok && out.existsAsFile()) {
-            safe->status_.setText("Made " + out.getFileName() + ". It's in the Browser: add it with E, W or Q.",
+        if (!ok || !partFile.existsAsFile()) {
+            safe->status_.setText("The video wasn't made. See the log (Copy log).", juce::dontSendNotification);
+            return;
+        }
+        st->files.push_back(partFile);
+        if (index + 1 < st->parts.size()) {
+            // The next part starts from this part's last frame.
+            juce::String err;
+            auto movie = openMovie(partFile, err);
+            juce::Image last;
+            if (!movie || !movie->frameAt(std::max(0.0, movie->duration - 0.5 / std::max(1.0, movie->fps)), last) || !last.isValid()) {
+                safe->status_.setText("Couldn't read the end of part " + juce::String(static_cast<int>(index + 1)) + ": " + err,
+                                      juce::dontSendNotification);
+                return;
+            }
+            const auto png = st->work.getChildFile("part" + juce::String(static_cast<int>(index + 1)) + "-last.png");
+            png.deleteFile();
+            juce::FileOutputStream os(png);
+            juce::PNGImageFormat().writeImageToStream(last, os);
+        }
+        safe->generatePart(st, index + 1);
+    });
+}
+
+void AiVideoPanel::joinParts(std::shared_ptr<ChainState> st) {
+    juce::Component::SafePointer<AiVideoPanel> safe(this);
+    auto done = [safe, st](bool ok, juce::String err) {
+        if (!safe) return;
+        if (ok && st->out.existsAsFile()) {
+            st->work.deleteRecursively();
+            safe->status_.setText("Made " + st->out.getFileName() + " (" + juce::String(st->request.seconds, 1) +
+                                      " s, one continuous shot). It's in the Browser: add it with E, W or Q.",
                                   juce::dontSendNotification);
-            if (safe->onClipMade) safe->onClipMade(out);
+            if (safe->onClipMade) safe->onClipMade(st->out);
         } else {
-            safe->status_.setText("The clip wasn't made. See the log.", juce::dontSendNotification);
+            safe->status_.setText("Couldn't join the parts: " + err, juce::dontSendNotification);
         }
     };
-    runSteps(first, [finish](bool ok, const juce::String&) { finish(ok); });
+    if (st->files.size() == 1) {  // one part: it is the video
+        const bool ok = st->files[0].moveFileTo(st->out);
+        done(ok, ok ? juce::String() : "couldn't move the file");
+        return;
+    }
+    status_.setText("Joining the parts into one " + juce::String(st->request.seconds, 1) + " s video...", juce::dontSendNotification);
+    juce::Thread::launch([st, done] {
+        juce::String err;
+        std::unique_ptr<VideoWriter> writer;
+        bool ok = true;
+        for (size_t i = 0; i < st->files.size() && ok; ++i) {
+            auto movie = openMovie(st->files[i], err);
+            if (!movie) {
+                ok = false;
+                break;
+            }
+            if (!writer) {
+                VideoSpec spec;
+                spec.codec = VideoCodec::H264;
+                spec.width = movie->width;
+                spec.height = movie->height;
+                spec.fps = static_cast<int>(std::lround(movie->fps > 1 ? movie->fps : ynot::kAiVideoFps));
+                spec.videoKbps = 20000;
+                writer = openVideoWriter(st->out, spec, err);
+                if (!writer) {
+                    ok = false;
+                    break;
+                }
+            }
+            const double fps = movie->fps > 1 ? movie->fps : ynot::kAiVideoFps;
+            const int frames = static_cast<int>(std::floor(movie->duration * fps + 1e-6));
+            juce::Image frame;
+            // Each part after the first starts on the previous part's last frame: skip it.
+            for (int f = i == 0 ? 0 : 1; f < frames; ++f) {
+                if (!movie->frameAt((f + 0.5) / fps, frame) || !writer->writeFrame(frame)) {
+                    ok = false;
+                    err = writer->error.isNotEmpty() ? writer->error : juce::String("couldn't read a frame");
+                    break;
+                }
+            }
+        }
+        if (writer && !writer->finish()) {
+            ok = false;
+            err = writer->error;
+        }
+        juce::MessageManager::callAsync([done, ok, err] { done(ok, err); });
+    });
 }
 
 void AiVideoPanel::cancel() { cancelFlag_->store(true); }

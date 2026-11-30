@@ -13,6 +13,7 @@ namespace ynot {
 
 inline constexpr int kAiVideoFps = 24;            // Wan 2.2 TI2V-5B makes 24 fps video
 inline constexpr double kAiVideoMaxSeconds = 5.0;  // per generation (longer: chain clips)
+inline constexpr double kAiVideoMaxTotalSeconds = 30.0;  // one continuous shot, made in parts
 
 struct AiVideoRequest {
     std::string prompt;
@@ -28,6 +29,10 @@ struct AiVideoRequest {
 std::pair<int, int> aiVideoSize(int aspect);
 // Frame count for a length: 4n+1 at 24 fps, clamped to 9..121 (0.4 to 5 s).
 int aiVideoFrames(double seconds);
+
+// A long shot in parts the model can make (each <= 5 s, all equal): 30 s -> six 5 s parts,
+// 12 s -> three 4 s parts. Each part starts from the last frame of the one before.
+std::vector<double> aiVideoParts(double totalSeconds);
 
 // Prompts that ask for sexual or explicit content, or that sexualise minors, are refused.
 // Returns an empty string when the prompt is fine, otherwise the reason to show.

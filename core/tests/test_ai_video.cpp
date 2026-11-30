@@ -48,3 +48,14 @@ TEST("ai video: setup and generate commands") {
     const auto a = aiVideoGenerateCommand("/eng", "auto", r, "/out/clip.mp4");
     CHECK(a.argv[1] == "-c" && a.argv[2].find("generate") != std::string::npos && a.argv[3] == "--model-dir");
 }
+
+TEST("ai video: long shots are made in equal parts of 5 s or less, up to 30 s") {
+    auto p = aiVideoParts(30);
+    CHECK_EQ(p.size(), size_t(6));
+    CHECK(std::abs(p[0] - 5.0) < 1e-9);
+    p = aiVideoParts(12);
+    CHECK_EQ(p.size(), size_t(3));
+    CHECK(std::abs(p[2] - 4.0) < 1e-9);
+    CHECK_EQ(aiVideoParts(5).size(), size_t(1));
+    CHECK_EQ(aiVideoParts(90).size(), size_t(6));  // capped at 30 s
+}
