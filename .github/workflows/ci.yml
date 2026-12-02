@@ -270,3 +270,34 @@ jobs:
           path: Ynot-iOS-Simulator.zip
           if-no-files-found: ignore
           retention-days: 30
+
+  # Public download page: every successful push puts the installers on the "ynot-latest" release,
+  # so they download without a GitHub account (build artifacts need one). Stable links:
+  #   https://github.com/<owner>/<repo>/releases/download/ynot-latest/Ynot-Setup.exe (Windows)
+  #   .../Ynot-macOS-AppleSilicon.dmg (Mac), .../Ynot-Android.apk (Android)
+  publish:
+    name: Publish downloads (ynot-latest release)
+    needs: [app-macos, app-windows, app-android]
+    if: always() && github.event_name == 'push' && needs.app-windows.result == 'success' && needs.app-macos.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+      - name: Upload to the ynot-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          ls -R dl
+          files="dl/Ynot-Windows-Installer/Ynot-Setup.exe dl/Ynot-Windows-x64/Ynot.exe dl/Ynot-macOS-AppleSilicon-dmg/Ynot-macOS-AppleSilicon.dmg"
+          [ -f dl/Ynot-Android/Ynot-Android.apk ] && files="$files dl/Ynot-Android/Ynot-Android.apk"
+          if ! gh release view ynot-latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create ynot-latest -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+              --title "Ynot - latest build" \
+              --notes "The newest Ynot build. Windows: Ynot-Setup.exe. Mac (Apple silicon): Ynot-macOS-AppleSilicon.dmg. Android: Ynot-Android.apk."
+          fi
+          gh release upload ynot-latest -R "$GITHUB_REPOSITORY" $files --clobber
+          gh release edit ynot-latest -R "$GITHUB_REPOSITORY" --notes "The newest Ynot build ($(echo $GITHUB_SHA | cut -c1-7), $(date -u '+%Y-%m-%d %H:%M UTC')). Windows: Ynot-Setup.exe. Mac (Apple silicon): Ynot-macOS-AppleSilicon.dmg. Android: Ynot-Android.apk."
